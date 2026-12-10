@@ -5,10 +5,12 @@
 // per real-world activity: a watch workout is primary with its linked
 // Fitbit session's fields inline as a supplement ("supplement, never
 // duplicate"), a Fitbit-only workout (imported by HealthLoom as an
-// `HKWorkout`) is a full entry of its own, and a deferred Fitbit session
-// whose watch workout isn't readable (read access denied, or the workout
-// was deleted from Apple Health after deferral) still renders standalone
-// rather than vanishing.
+// `HKWorkout`) is a full entry of its own, a session whose link is missing
+// or stale folds into the readable workout the sync resolver's own rule
+// matches it to, and a session belonging to no readable workout (read
+// access denied, the workout deleted from Apple Health after deferral, or
+// workouts turned off in Health settings) still renders standalone rather
+// than vanishing.
 //
 // Everything in this file is HealthKit-free on purpose: `WorkoutSummary` is
 // built *from* `HKWorkout` by `ActivitiesProvider` (the one HealthKit-
@@ -112,9 +114,11 @@ struct WorkoutSummary: Identifiable, Hashable {
     let end: Date
     /// `HKSource.name` -- e.g. "Workout" (Apple's watch app), "HealthLoom".
     let sourceName: String
-    /// This app wrote it (external-ID metadata present) ⇒ an imported
-    /// Fitbit-only activity, not a watch recording.
-    let isHealthLoomImport: Bool
+    /// The Google session ID HealthLoom stamped on the workout when it
+    /// imported it (`MappedMetadata.externalIDKey`); nil for a workout
+    /// anything else recorded. The same ID as that session's
+    /// `LocalSample.externalID`.
+    let externalID: String?
     /// Source device is an Apple Watch (same classification rule as
     /// SyncKit's `ProductTypeWorkoutSourceClassifier`).
     let isAppleWatch: Bool
@@ -125,6 +129,20 @@ struct WorkoutSummary: Identifiable, Hashable {
     var swimLocation: SwimLocation? = nil
 
     var id: UUID { uuid }
+
+    /// This app wrote it ⇒ an imported Fitbit-only activity, not a watch
+    /// recording. Derived from `externalID`, so the two can't disagree.
+    var isHealthLoomImport: Bool { externalID != nil }
+
+    /// The workout as the sync resolver sees Apple Health coverage
+    /// (`WatchCoverageWindow`), or nil for HealthLoom's own import -- the
+    /// resolver never defers a session to a workout HealthLoom wrote.
+    var coverageWindow: WatchCoverageWindow? {
+        guard !isHealthLoomImport else { return nil }
+        return WatchCoverageWindow(
+            workoutUUID: uuid, start: start, end: end, source: isAppleWatch ? .appleWatch : .otherApp
+        )
+    }
 
     /// A HealthLoom import is a Google session; otherwise the watch or the
     /// app that saved it.
@@ -190,9 +208,9 @@ struct ActivityEntry: Identifiable, Hashable {
         /// A workout read from HealthKit -- watch-recorded, or a Fitbit-only
         /// activity HealthLoom itself imported.
         case workout(WorkoutSummary)
-        /// A deferred Fitbit session whose linked watch workout wasn't
-        /// among the readable workouts (see this file's header) -- rendered
-        /// standalone so the activity never silently disappears.
+        /// A Google session that belongs to none of the readable workouts
+        /// (see this file's header) -- rendered standalone so the activity
+        /// never silently disappears.
         case unlinkedFitbitSession
     }
 
@@ -354,46 +372,68 @@ struct ActivitySummary: Equatable {
 
 enum ActivityConsolidator {
     /// One entry per activity: every readable workout becomes an entry, with
-    /// any `LocalSample` session linked to its UUID attached as the inline
-    /// supplement; sessions linked to no readable workout become standalone
-    /// entries. Newest first.
+    /// the Google sessions that belong to it attached as the inline
+    /// supplement; every other session becomes a standalone entry. Newest
+    /// first.
+    ///
+    /// A session belongs to a workout when:
+    ///   1. sync linked it to that workout (`linkedWatchWorkoutUUID`, the
+    ///      resolver's ground truth) and the workout is readable; or
+    ///   2. it carries no usable link but the resolver's own session rule
+    ///      (`WatchCoverageIndex.matchingWorkout`, `policy`) matches it to a
+    ///      readable workout HealthLoom didn't write. The link goes missing
+    ///      whenever the exercise run that deferred the session failed (a
+    ///      failed run used to drop every link), or the link names a workout
+    ///      that's since been replaced -- and the session then listed again
+    ///      next to the workout it duplicates.
+    /// A session HealthLoom also imported as a workout (same external ID)
+    /// is that workout's entry already and is not listed again.
     static func consolidate(
         workouts: [WorkoutSummary],
-        supplements: [FitbitActivitySupplement]
+        supplements: [FitbitActivitySupplement],
+        policy: WatchConflictPolicy = .default
     ) -> [ActivityEntry] {
-        // Several sessions can link to one workout: Google Health can hold
+        let readable = Set(workouts.map(\.uuid))
+        let imported = Set(workouts.compactMap(\.externalID))
+        let coverage = WatchCoverageIndex(windows: workouts.compactMap(\.coverageWindow), policy: policy)
+
+        // Several sessions can belong to one workout: Google Health can hold
         // two copies of one activity (a Hydrow row the tracker also logged),
         // and the resolver defers both to the same Apple Health workout.
         // They are one activity, so the workout's entry shows the most
         // complete of them and the rest fold away -- rendering the others
         // standalone listed the same row twice.
-        var linked: [UUID: [FitbitActivitySupplement]] = [:]
-        var unlinked: [FitbitActivitySupplement] = []
+        var byWorkout: [UUID: [FitbitActivitySupplement]] = [:]
+        var byUnreadableWorkout: [UUID: [FitbitActivitySupplement]] = [:]
+        var standalone: [FitbitActivitySupplement] = []
         for supplement in supplements {
-            if let uuid = supplement.linkedWatchWorkoutUUID {
-                linked[uuid, default: []].append(supplement)
+            if imported.contains(supplement.externalID) { continue }
+            // The link is ground truth (the resolver matched this session to
+            // a real workout by coverage), while `isAppleWatch` is a
+            // source-name heuristic that diverges from the classifier
+            // whenever `productType` is nil at read time -- so a readable
+            // link always attaches, whatever recorded the workout.
+            if let uuid = supplement.linkedWatchWorkoutUUID, readable.contains(uuid) {
+                byWorkout[uuid, default: []].append(supplement)
+            } else if let match = coverage.matchingWorkout(forSessionStart: supplement.start, end: supplement.end) {
+                byWorkout[match.workoutUUID, default: []].append(supplement)
+            } else if let uuid = supplement.linkedWatchWorkoutUUID {
+                byUnreadableWorkout[uuid, default: []].append(supplement)
             } else {
-                unlinked.append(supplement)
+                standalone.append(supplement)
             }
         }
-        var supplementsByWorkoutUUID = linked.compactMapValues(mostComplete)
+        let supplementsByWorkoutUUID = byWorkout.compactMapValues(mostComplete)
 
         var entries: [ActivityEntry] = workouts.map { workout in
-            // Always consume AND always attach: the link is ground truth
-            // (the resolver matched this session to a real watch workout
-            // by coverage), while `isAppleWatch` is a source-name heuristic
-            // that diverges from the classifier whenever `productType` is
-            // nil at read time. Gating the attach on the heuristic dropped
-            // the "+ 8.0 km" detail row exactly when the link was real.
-            let supplement = supplementsByWorkoutUUID.removeValue(forKey: workout.uuid)
-            return ActivityEntry(
+            ActivityEntry(
                 id: workout.uuid.uuidString,
                 kind: .workout(workout),
                 title: workout.activityName,
                 start: workout.start,
                 end: workout.end,
                 sourceLabel: workout.sourceLabel,
-                supplement: supplement,
+                supplement: supplementsByWorkoutUUID[workout.uuid],
                 family: workout.family,
                 distanceMeters: workout.distanceMeters,
                 averageHeartRate: workout.averageHeartRate,
@@ -401,12 +441,11 @@ enum ActivityConsolidator {
             )
         }
 
-        // Whatever's left points at a workout we couldn't read -- surface it
-        // standalone (header note). Supplements consumed above are gone from
-        // the dictionary; ones never consumed join the unlinked list -- one
-        // per workout, so copies of an unreadable workout still show once.
-        unlinked.append(contentsOf: supplementsByWorkoutUUID.values)
-        entries.append(contentsOf: unlinked.map { supplement in
+        // Linked to a workout we couldn't read and matching none we can --
+        // surface it standalone (header note), once per workout, so copies
+        // of an unreadable workout still show once.
+        standalone.append(contentsOf: byUnreadableWorkout.values.compactMap(mostComplete))
+        entries.append(contentsOf: standalone.map { supplement in
             // Standalone: the session's own distance is the ENTRY's
             // distance (it used to be dropped here, so an 8 km Fitbit run
             // rendered as "40 min" alone).
@@ -423,7 +462,7 @@ enum ActivityConsolidator {
             )
         })
 
-        // Round-7 item 12: deterministic tiebreak. `supplementsByWorkoutUUID`
+        // Round-7 item 12: deterministic tiebreak. `byUnreadableWorkout`
         // iterates in per-process hash order, so equal-start entries
         // reordered across launches (snapshot flake — the same
         // nondeterminism `KnowledgeStore` sorted away at :359-361).

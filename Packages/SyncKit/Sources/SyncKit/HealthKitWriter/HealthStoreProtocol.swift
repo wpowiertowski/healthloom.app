@@ -117,6 +117,15 @@ public protocol HealthStoreProtocol: Sendable {
     func deleteAllAppData(
         ofType objectType: HKObjectType
     ) async throws(HealthKitWriterError) -> Int
+
+    /// This app's current share (write) authorization for `objectType` --
+    /// `HKHealthStore.authorizationStatus(for:)`, untranslated. Write
+    /// status only: read denial stays invisible (HealthKitAuth.swift's
+    /// header). Lets the writer leave out a type the user turned off
+    /// instead of failing the whole save with HealthKit's "Not authorized"
+    /// (a denied cycling/swimming/rowing distance used to fail every
+    /// exercise run that met such a session, forever).
+    func sharingStatus(for objectType: HKObjectType) -> HKAuthorizationStatus
 }
 
 /// The real `HealthStoreProtocol` adapter: every method here is a thin,
@@ -269,6 +278,10 @@ public final class HealthKitStore: HealthStoreProtocol, Sendable {
         } catch {
             throw HealthKitWriterError(wrapping: error)
         }
+    }
+
+    public func sharingStatus(for objectType: HKObjectType) -> HKAuthorizationStatus {
+        healthStore.authorizationStatus(for: objectType)
     }
 
     // MARK: - Private

@@ -46,6 +46,12 @@ final class MockHealthStore: HealthStoreProtocol, @unchecked Sendable {
     var deleteObjectsError: HealthKitWriterError?
     var deleteAllAppDataError: HealthKitWriterError?
 
+    /// Share status per `HKObjectType.identifier`; absent means
+    /// `.sharingAuthorized` (the granted install every pre-existing test
+    /// assumes). Set `.sharingDenied` to stand in for a type the user
+    /// turned off in Health settings.
+    var sharingStatuses: [String: HKAuthorizationStatus] = [:]
+
     /// One entry per sample currently "in the store". `isAppWritten` stands
     /// in for HealthKit's real per-object `HKSource` attribution (which a
     /// test process cannot fabricate -- see this file's header) so
@@ -178,6 +184,10 @@ final class MockHealthStore: HealthStoreProtocol, @unchecked Sendable {
             entry.sample.sampleType == objectType && entry.isAppWritten
         }
         return before - entries.count
+    }
+
+    func sharingStatus(for objectType: HKObjectType) -> HKAuthorizationStatus {
+        sharingStatuses[objectType.identifier] ?? .sharingAuthorized
     }
 }
 #endif

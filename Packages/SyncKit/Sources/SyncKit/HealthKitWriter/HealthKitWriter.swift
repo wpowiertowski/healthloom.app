@@ -100,6 +100,14 @@ public final class HealthKitWriter: Sendable {
         try await store.save(batch)
     }
 
+    /// Whether HealthKit lets this app write `type` right now: only
+    /// `.sharingAuthorized` counts. `.notDetermined` and `.sharingDenied`
+    /// both fail a save ("Authorization not determined" / "Not authorized"),
+    /// so a caller that can do without the type leaves it out instead.
+    func canShare(_ type: HKObjectType) -> Bool {
+        store.sharingStatus(for: type) == .sharingAuthorized
+    }
+
     /// Delete every object of `type` whose external ID is in `externalIDs`.
     /// Used for "update" (delete-by-external-ID + re-insert, since HK samples
     /// are immutable — architecture.md D4).
@@ -233,7 +241,9 @@ public final class HealthKitWriter: Sendable {
     /// energy quantity samples (`HKQuantityTypeIdentifierDistanceWalkingRunning`
     /// / `HKQuantityTypeIdentifierActiveEnergyBurned`, stamped with the same
     /// metadata as the workout itself) are attached only when `workout`
-    /// reports them; metadata (architecture.md D4) is stamped via
+    /// reports them AND the user lets HealthLoom write that type
+    /// (`canShare`; the value stays in the workout metadata either way);
+    /// metadata (architecture.md D4) is stamped via
     /// `addMetadata` before finishing, satisfying WP-12 step 4.
     ///
     /// **Return value:** mirrors `HKWorkoutBuilder.finishWorkout()`'s own
@@ -306,9 +316,17 @@ public final class HealthKitWriter: Sendable {
             // workout object — no duplication there). Roles come from
             // `MappedMetadata.workoutAttachmentRoles` (round-8 item 2)
             // so the cleanup deletes exactly what was stamped.
+            // An attachment type the user hasn't let HealthLoom write
+            // (Health settings: swimming distance off, say) is left out:
+            // its value already rides the workout metadata above, and
+            // attaching it made HealthKit refuse the whole workout ("Not
+            // authorized") -- which failed the exercise run every time,
+            // froze its cursor and dropped every deferred-session link
+            // with it (the duplicated rows in Activities).
             if let distanceMeters = workout.distanceMeters,
                let distanceIdentifier = Self.distanceIdentifier(for: workout.activityType),
-               let distanceType = HKObjectType.quantityType(forIdentifier: distanceIdentifier) {
+               let distanceType = HKObjectType.quantityType(forIdentifier: distanceIdentifier),
+               canShare(distanceType) {
                 samples.append(
                     HKQuantitySample(
                         type: distanceType,
@@ -320,7 +338,8 @@ public final class HealthKitWriter: Sendable {
                 )
             }
             if let energyKilocalories = workout.energyKilocalories,
-               let energyType = HKObjectType.quantityType(forIdentifier: .activeEnergyBurned) {
+               let energyType = HKObjectType.quantityType(forIdentifier: .activeEnergyBurned),
+               canShare(energyType) {
                 samples.append(
                     HKQuantitySample(
                         type: energyType,

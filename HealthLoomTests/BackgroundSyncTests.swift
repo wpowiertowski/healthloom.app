@@ -74,6 +74,8 @@ private final class BGRecordingHealthStore: HealthStoreProtocol, @unchecked Send
     func deleteAllAppData(
         ofType objectType: HKObjectType
     ) async throws(HealthKitWriterError) -> Int { 0 }
+
+    func sharingStatus(for objectType: HKObjectType) -> HKAuthorizationStatus { .sharingAuthorized }
 }
 
 @Suite("BackgroundSync toggle filtering")

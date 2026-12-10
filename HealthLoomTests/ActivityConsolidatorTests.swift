@@ -33,14 +33,18 @@ struct ActivityConsolidatorTests {
     ) -> WorkoutSummary {
         WorkoutSummary(
             uuid: uuid, activityName: "Run", family: .onFoot, start: start, end: end,
-            sourceName: "Workout", isHealthLoomImport: false, isAppleWatch: true
+            sourceName: "Workout", externalID: nil, isAppleWatch: true
         )
     }
 
-    static func fitbitImportedWorkout(start: Date = at(7), end: Date = at(7.75)) -> WorkoutSummary {
+    static func fitbitImportedWorkout(
+        externalID: String = "fitbit-import-1",
+        start: Date = at(7),
+        end: Date = at(7.75)
+    ) -> WorkoutSummary {
         WorkoutSummary(
             uuid: UUID(), activityName: "Run", family: .onFoot, start: start, end: end,
-            sourceName: "HealthLoom", isHealthLoomImport: true, isAppleWatch: false
+            sourceName: "HealthLoom", externalID: externalID, isAppleWatch: false
         )
     }
 
@@ -162,13 +166,65 @@ struct ActivityConsolidatorTests {
         #expect(entries.map(\.id) == [rich.externalID])
     }
 
+    // MARK: - Sessions without a usable link
+
+    // catches: the reported duplicate -- a failed exercise run dropped the
+    // session's link, and the Google run was listed again beside the Apple
+    // Watch run it duplicates (same start, 34 vs 40 min).
+    @Test func unlinkedSessionOverlappingAWatchWorkoutFoldsIntoIt() {
+        let supplement = FitbitActivitySupplement(sample: Self.deferredSession(linkedTo: nil))
+
+        let entries = ActivityConsolidator.consolidate(workouts: [Self.watchWorkout()], supplements: [supplement])
+
+        #expect(entries.map(\.id) == [Self.watchUUID.uuidString])
+        #expect(entries.first?.supplement == supplement)
+    }
+
+    // catches: a link naming a workout no longer readable winning over a
+    // readable workout the session matches -- listed twice again.
+    @Test func sessionLinkedToAnUnreadableWorkoutFoldsIntoTheReadableOneItMatches() {
+        let supplement = FitbitActivitySupplement(sample: Self.deferredSession(linkedTo: UUID()))
+
+        let entries = ActivityConsolidator.consolidate(workouts: [Self.watchWorkout()], supplements: [supplement])
+
+        #expect(entries.map(\.id) == [Self.watchUUID.uuidString])
+        #expect(entries.first?.supplement == supplement)
+    }
+
+    // catches: an unlinked session folded into a workout it doesn't
+    // overlap (the fallback must be the resolver's rule, not "same day").
+    @Test func unlinkedSessionMatchingNoWorkoutStaysStandalone() {
+        let supplement = FitbitActivitySupplement(sample: Self.deferredSession(
+            linkedTo: nil, start: Self.at(18), end: Self.at(18.5)
+        ))
+
+        let entries = ActivityConsolidator.consolidate(workouts: [Self.watchWorkout()], supplements: [supplement])
+
+        #expect(entries.count == 2)
+        #expect(entries.first?.kind == .unlinkedFitbitSession)
+        #expect(entries.last?.supplement == nil)
+    }
+
+    // catches: a session kept in HealthLoom while workouts were turned off
+    // in Health settings, then imported once they were turned back on,
+    // listed twice -- as the import and as the stored session.
+    @Test func sessionAlsoImportedAsAWorkoutIsListedOnce() {
+        let imported = Self.fitbitImportedWorkout(externalID: "fitbit-run-1", start: Self.at(10.03), end: Self.at(10.72))
+        let supplement = FitbitActivitySupplement(sample: Self.deferredSession(linkedTo: nil))
+
+        let entries = ActivityConsolidator.consolidate(workouts: [imported], supplements: [supplement])
+
+        #expect(entries.map(\.id) == [imported.uuid.uuidString])
+        #expect(entries.first?.supplement == nil)
+    }
+
     // catches: a source named differently in one place -- "Fitbit" or
     // "Other app" in a chart legend, a bare app name on a row, HealthLoom
     // named as an import's source, Google Health doubled on a session.
     @Test func everySourceIsNamedOneWay() {
         let hydrow = WorkoutSummary(
             uuid: UUID(), activityName: "Rowing", family: .endurance, start: Self.at(22), end: Self.at(22.25),
-            sourceName: "Hydrow", isHealthLoomImport: false, isAppleWatch: false
+            sourceName: "Hydrow", externalID: nil, isAppleWatch: false
         )
         #expect(Self.watchWorkout().source == .appleWatch)
         #expect(hydrow.source == .appleHealth)

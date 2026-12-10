@@ -257,6 +257,83 @@ nonisolated struct StubWatchPriorityPreference: WatchPriorityPreferenceReading {
         )
     }
 
+    // MARK: - Health settings with a workout type turned off
+
+    /// A Fitbit-only pool swim: nothing in Apple Health covers 14:00.
+    static func uncoveredSwim(id: String = "fitbit-swim-1") -> GoogleDataPoint {
+        TypeMapperFixtures.exercisePoint(
+            id: id, start: at("14:00:00"), end: at("14:45:00"),
+            wireActivityType: "SWIMMING_POOL", distanceMeters: 1500
+        )
+    }
+
+    // catches: the reported bug end to end -- swimming distance turned off
+    // in Health settings made the swim's workout save fail ("Not
+    // authorized"), the run errored every time, and the deferred run's
+    // link was dropped with it, so Activities listed the Google run again
+    // next to the Apple Watch run.
+    @Test func deniedAttachmentTypeNeitherFailsTheRunNorDropsDeferredLinks() async throws {
+        let harness = try Self.makeHarness(windows: [Self.morningRunWindow()])
+        let swimDistance = try #require(HKObjectType.quantityType(forIdentifier: .distanceSwimming))
+        harness.store.sharingStatuses[swimDistance.identifier] = .sharingDenied
+        harness.builderFactory.builder.authorizingStore = harness.store
+        let deferred = TypeMapperFixtures.exercisePoint(
+            id: "fitbit-run-1", start: Self.at("10:02:00"), end: Self.at("10:43:00")
+        )
+        harness.mock.setPage(type: .exercise, pageToken: nil, page: Page(points: [deferred], nextPageToken: "p2"))
+        harness.mock.setPage(type: .exercise, pageToken: "p2", page: Page(points: [Self.uncoveredSwim()], nextPageToken: nil))
+
+        let outcome = await harness.engine.sync(type: .exercise)
+
+        #expect(outcome.status == .ok)
+        #expect(outcome.suppressedCount == 1)
+        #expect(outcome.itemCount == 2)
+        #expect(harness.builderFactory.requestedActivityTypes == [.swimming])
+        #expect(harness.builderFactory.builder.calls.last == .finishWorkout)
+        let samples = try Self.localSamples(harness.container)
+        #expect(samples.map(\.externalID) == ["fitbit-run-1"])
+        #expect(samples.first?.linkedWatchWorkoutUUID == Self.watchWorkoutUUID)
+    }
+
+    // catches: workouts turned off in Health settings failing every
+    // exercise run at the first session nothing covers, instead of keeping
+    // that session in HealthLoom.
+    @Test func workoutsTurnedOffKeepTheSessionLocalInsteadOfFailingTheRun() async throws {
+        let harness = try Self.makeHarness(windows: [])
+        harness.store.sharingStatuses[HKObjectType.workoutType().identifier] = .sharingDenied
+        harness.builderFactory.builder.authorizingStore = harness.store
+        harness.mock.setPage(type: .exercise, pageToken: nil, page: Page(points: [Self.uncoveredSwim()], nextPageToken: nil))
+
+        let outcome = await harness.engine.sync(type: .exercise)
+
+        #expect(outcome.status == .ok)
+        #expect(outcome.itemCount == 1)
+        #expect(harness.builderFactory.requestedActivityTypes.isEmpty)
+        let samples = try Self.localSamples(harness.container)
+        #expect(samples.map(\.externalID) == ["fitbit-swim-1"])
+        #expect(samples.first?.linkedWatchWorkoutUUID == nil)
+    }
+
+    // catches: a failed run dropping the links of the rows it still
+    // commits (round-10 item 14 persists the completed pages' rows) -- the
+    // deferred session stayed unlinked and was listed twice in Activities
+    // for as long as the type kept failing.
+    @Test func failedRunStillLinksTheRowsItCommits() async throws {
+        let harness = try Self.makeHarness(windows: [Self.morningRunWindow()])
+        let deferred = TypeMapperFixtures.exercisePoint(
+            id: "fitbit-run-1", start: Self.at("10:02:00"), end: Self.at("10:43:00")
+        )
+        harness.mock.setPage(type: .exercise, pageToken: nil, page: Page(points: [deferred], nextPageToken: "p2"))
+        harness.mock.setScript(type: .exercise, pageToken: "p2", results: [.failure(.server(status: 500))])
+
+        let outcome = await harness.engine.sync(type: .exercise)
+
+        #expect(outcome.status == .error)
+        let samples = try Self.localSamples(harness.container)
+        #expect(samples.map(\.externalID) == ["fitbit-run-1"])
+        #expect(samples.first?.linkedWatchWorkoutUUID == Self.watchWorkoutUUID)
+    }
+
     // MARK: - Stream suppression + split (D13.3)
 
     @Test func heartRateInsideCoverageIsSuppressedAndCounted() async throws {

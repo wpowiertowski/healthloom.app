@@ -524,21 +524,30 @@ public actor BackfillCoordinator {
             // the cancellation branch below (same wrapper hazard as
             // SyncEngine's catch).
             let effective = (error as? PageWalkPartial)?.underlying ?? error
+            var upserted: [GoogleDataPoint] = []
             if let walk = error as? PageWalkPartial {
                 for point in walk.localOnly {
-                    try? PagePipeline.upsertLocalSample(for: point, context: context)
+                    do {
+                        try PagePipeline.upsertLocalSample(for: point, context: context)
+                        upserted.append(point)
+                    } catch {
+                        continue // unencodable: never persisted, so never linked
+                    }
                 }
             }
             // Round-8 item 12 + round-9 item 7: drain on the failure
             // path too (converging on SyncEngine's catch shape) —
             // otherwise a failed chunk leaks the coverage index +
-            // run entry. But drain WITHOUT applying or persisting:
-            // the old shape applied the drained links and then `try?`
-            // saved them onto SURVIVING (pre-existing) rows — and the
-            // upsert never resets `linkedWatchWorkoutUUID`, so a stale
-            // link went PERMANENT, contradicting the 'drops silently'
-            // contract. Drained here means DROPPED here.
-            _ = await conflictFilter.drainDeferredSessionLinks(for: type)
+            // run entry. Apply ONLY the links of rows committed just
+            // above (`committedLinks`, same rule as SyncEngine's catch):
+            // the throwing page's links would land on SURVIVING
+            // pre-existing rows (round-9 item 7's permanent stale link),
+            // while dropping them all left deferred sessions unlinked and
+            // listed twice in Activities.
+            PagePipeline.applyDeferredSessionLinks(
+                PagePipeline.committedLinks(await conflictFilter.drainDeferredSessionLinks(for: type), for: upserted),
+                context: context
+            )
             _ = await conflictFilter.drainSuppressedCount(for: type)
             // Cancellation is a stop, not a failure: no error status, the
             // cursor stays where the last durable save left it.

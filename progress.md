@@ -7068,3 +7068,46 @@ records the reported model and the caption shows it; a reply that failed mid-str
 none (mutant: reading the model regardless fails it); the caption shows only for assistant
 turns with a recorded tier. `LiveCoachSession.servedModelID()` itself needs a real provider
 response, so it is checked on device.
+
+## WP-88 — A denied Health type no longer stalls exercise sync or duplicates activities
+
+**What the user saw:** Activities listed each Google Health run/swim again next to the Apple
+Watch workout it duplicates. The sync log showed every `exercise` run failing with HealthKit
+`Code=4 "Not authorized"` after "N deferred to Apple Health".
+
+**Cause, from the log + code:** the first failing run reported `50 item(s) · 10 deferred` —
+two full 25-session pages, then a throw on page 3, so the failure was a workout save
+(`PagePipeline` → `saveWorkout`), not the cleanup in `beginRun` (that would report 0/0).
+Workouts themselves saved (40 that run), so an attachment type was denied (a
+cycling/swimming/rowing distance bucket; walking/running distance and active energy write
+fine in their own runs). Every run then failed on the same session with the cursor frozen,
+and the failure path drained the deferred-session links without applying them — while still
+committing the completed pages' `LocalSample` rows. Those rows stayed unlinked, and the
+Activities consolidator, which trusted only the stored link, listed them standalone.
+
+- **Writer:** `HealthStoreProtocol.sharingStatus(for:)` (real: `authorizationStatus(for:)`);
+  `HealthKitWriter.canShare`. `saveWorkout` attaches a distance/energy sample only for a
+  `.sharingAuthorized` type; the value already rides the workout metadata.
+- **Pipeline:** with workouts themselves not writable, an unmatched session is kept as a
+  `LocalSample` (standalone in Activities) instead of failing the run.
+- **Failure path (SyncEngine + Backfill):** links are applied to exactly the rows the catch
+  commits (`PagePipeline.committedLinks`); the throwing page's links are still dropped, so
+  round-9 item 7's stale-link-on-a-survivor stays fixed.
+- **Activities:** a session with no usable link folds into the readable non-HealthLoom
+  workout the resolver's own `WatchCoverageIndex.matchingWorkout` matches; a session that
+  HealthLoom also imported as a workout (same external ID) isn't listed twice.
+  `WorkoutSummary.externalID` replaces the stored `isHealthLoomImport` (now derived).
+
+**Tests:** SyncKit: denied swim distance / undetermined energy left out, workout still saves
+(the builder double refuses what the store's status table denies); end to end, a denied
+attachment neither fails the run nor drops the deferred link; workouts denied keeps the
+session local; a failed run links the rows it commits; the backfill round-9 test now pins
+both sides (committed row linked, throwing page's survivor not). App: unlinked and
+stale-linked sessions fold into the matching watch workout; a non-overlapping one stays
+standalone; an imported session lists once.
+
+**Not done (follow-ups):** a type whose share is denied still reports a permanent error
+when the run's existence query fails (`respiratory_rate_sleep_summary` in the same log);
+`WatchConflictResolver.retroactiveCleanup` still sweeps every distance bucket, so a denied
+bucket fails that run's cleanup; Activities reads 30 days of workouts but every stored
+session.
