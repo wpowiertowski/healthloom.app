@@ -163,6 +163,32 @@ import Testing
         #expect(share.contains { $0 == HKObjectType.workoutType() })
     }
 
+    // catches: the launch "still unasked?" check asking about a narrower
+    // set than the sheet requests -- the reported strays were exactly the
+    // types only the full request carries: the workout distance buckets
+    // (via the workout union) and respiratory rate.
+    @Test func launchCheckAsksAboutTheSameSetsTheSheetRequests() throws {
+        let auth = HealthKitAuth()
+        let (toShare, toRead) = try auth.shareAndReadRequest(
+            share: [.steps, .respiratoryRateSleepSummary, .food],
+            read: [.exercise],
+            includingWorkoutShare: true
+        )
+        let shareIDs = Set(toShare.map(\.identifier))
+        #expect(shareIDs.contains(HKQuantityTypeIdentifier.distanceSwimming.rawValue))
+        #expect(shareIDs.contains(HKQuantityTypeIdentifier.respiratoryRate.rawValue))
+        #expect(!toShare.contains { $0 is HKCorrelationType })
+        #expect(Set(toRead.map(\.identifier)) == [HKObjectType.workoutType().identifier])
+    }
+
+    // catches: the launch check raising a sheet (or throwing) on a device
+    // without Health data -- it must just say there's nothing to ask.
+    @Test func launchCheckAsksNothingWhenHealthDataIsUnavailable() async throws {
+        let auth = HealthKitAuth()
+        guard !auth.isAvailable else { return } // only meaningful on the gated test host
+        #expect(try await auth.needsShareAndReadRequest(share: [.steps], read: [.steps]) == false)
+    }
+
     @Test func partitionExcludesCorrelationFromBothSets() throws {
         // Catches (second crash): the first fix moved share-listed Food to `read` —
         // this platform disallows it there too (same termination frame), so

@@ -81,6 +81,12 @@ nonisolated public struct SyncEngineLogRecorder: SyncRunRecording {
             logger.log(
                 "Sync cancelled for \(entry.dataType.rawValue, privacy: .public): will retry next run"
             )
+        case .needsPermission:
+            // A state the user must change, not a fault: `.notice`, never
+            // `.error` (it would flag every run until they do).
+            logger.notice(
+                "Sync needs Apple Health permission for \(entry.dataType.rawValue, privacy: .public)"
+            )
         }
     }
 }

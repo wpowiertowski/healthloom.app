@@ -439,10 +439,18 @@ enum HealthLoomBackgroundSync {
     /// (a legitimate, non-error outcome) when nothing is due.
     /// Maps BG outcomes to `setTaskCompleted` (round-6 item 7):
     /// `.cancelled` counts as success — a clean stop, never a failure.
-    /// Pure so tests pin the table (empty/all-ok/cancelled → true;
-    /// any `.error` → false).
+    /// So does `.needsPermission`: only the user can change it, so the
+    /// system retrying the task sooner fixes nothing.
+    /// Pure so tests pin the table (empty/all-ok/cancelled/needs-permission
+    /// → true; any `.error` → false).
     nonisolated static func backgroundTaskSucceeded(_ outcomes: [SyncOutcome]) -> Bool {
-        outcomes.allSatisfy { $0.status == .ok || $0.status == .cancelled }
+        // Exhaustive, so a new status must be classified here on purpose.
+        outcomes.allSatisfy { outcome in
+            switch outcome.status {
+            case .ok, .cancelled, .needsPermission: return true
+            case .error: return false
+            }
+        }
     }
 
     /// Internal (not private) so the background-path toggle test drives

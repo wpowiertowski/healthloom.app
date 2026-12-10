@@ -321,13 +321,22 @@ public final class HealthKitStore: HealthStoreProtocol, Sendable {
 extension HealthKitWriterError {
     /// Wraps a HealthKit failure, classifying the locked-device refusal
     /// (`HKError.errorDatabaseInaccessible`) as `.protectedDataUnavailable`
-    /// so it can't reach the Sync Log as an opaque error string. Every
-    /// HealthKit call site in the writer wraps through here.
+    /// and an authorization refusal (denied, or never asked) as
+    /// `.notAuthorized`, so neither reaches the Sync Log as an opaque error
+    /// string. Every HealthKit call site in the writer wraps through here.
     init(wrapping error: any Error) {
         let nsError = error as NSError
-        if nsError.domain == HKErrorDomain, nsError.code == HKError.Code.errorDatabaseInaccessible.rawValue {
+        guard nsError.domain == HKErrorDomain else {
+            self = .underlying(String(describing: error))
+            return
+        }
+        switch nsError.code {
+        case HKError.Code.errorDatabaseInaccessible.rawValue:
             self = .protectedDataUnavailable
-        } else {
+        case HKError.Code.errorAuthorizationDenied.rawValue,
+             HKError.Code.errorAuthorizationNotDetermined.rawValue:
+            self = .notAuthorized
+        default:
             self = .underlying(String(describing: error))
         }
     }

@@ -59,6 +59,12 @@ nonisolated public struct SyncLogEntry: Sendable, Equatable, Codable, Identifiab
         return "\(suppressedCount) deferred to Apple Health"
     }
 
+    /// `SyncStatus.needsPermissionText` for a run HealthKit refused for
+    /// authorization, else `nil` -- for the Sync Log screen and its export.
+    public var needsPermissionText: String? {
+        status == .needsPermission ? SyncStatus.needsPermissionText : nil
+    }
+
     /// "‹n› skipped", or `nil` when nothing was: the wording for the Sync
     /// Log screen and its export (WP-64).
     public var skippedText: String? {

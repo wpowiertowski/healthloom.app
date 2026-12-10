@@ -257,6 +257,19 @@ nonisolated public enum SyncStatus: String, Sendable, Equatable, Codable {
     /// a red row for the system winding the run down; the cursor is
     /// untouched and the next run retries the same window.
     case cancelled
+    /// HealthKit refused for authorization (`HealthKitWriterError
+    /// .notAuthorized`): the type is turned off in Health settings, or was
+    /// never asked about on this install. Not a failure retrying can fix,
+    /// so no red error row: the cursor holds (the window re-pulls once
+    /// allowed) and the row shows `needsPermissionText` instead.
+    case needsPermission
+
+    /// What a row shows for `.needsPermission` -- THE wording for the Data
+    /// tab, the Sync Log and its export. Names the in-app repair (Settings
+    /// → Apple Health Sharing re-asks only for still-unasked types) and
+    /// the system screen for a type that was turned off.
+    public static let needsPermissionText =
+        "Needs Apple Health access: tap Update Apple Health Sharing in Settings, or turn it on in iOS Settings › Privacy & Security › Health › HealthLoom."
 }
 
 /// One type's outcome from `SyncEngine.sync(type:)`/`.syncAll(types:)` (WP-09

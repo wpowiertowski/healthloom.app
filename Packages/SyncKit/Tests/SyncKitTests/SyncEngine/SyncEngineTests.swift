@@ -465,18 +465,54 @@ import Testing
     @Test func healthKitLockRefusalIsClassifiedWhereItIsWrapped() {
         let locked = NSError(domain: HKErrorDomain, code: HKError.Code.errorDatabaseInaccessible.rawValue)
         #expect(HealthKitWriterError(wrapping: locked) == .protectedDataUnavailable)
-        let denied = NSError(domain: HKErrorDomain, code: HKError.Code.errorAuthorizationDenied.rawValue)
-        #expect(HealthKitWriterError(wrapping: denied) == .underlying(String(describing: denied)))
+        let invalid = NSError(domain: HKErrorDomain, code: HKError.Code.errorInvalidArgument.rawValue)
+        #expect(HealthKitWriterError(wrapping: invalid) == .underlying(String(describing: invalid)))
         let otherDomain = NSError(domain: "elsewhere", code: HKError.Code.errorDatabaseInaccessible.rawValue)
         #expect(HealthKitWriterError(wrapping: otherDomain) != .protectedDataUnavailable)
+    }
+
+    // catches: HealthKit's authorization refusals ("Not authorized" for a
+    // type turned off, "Authorization not determined" for one never asked
+    // about) wrapped as an opaque string the engine can't tell apart -- and
+    // the same codes from another domain misread as one.
+    @Test func healthKitAuthorizationRefusalIsClassifiedWhereItIsWrapped() {
+        let denied = NSError(domain: HKErrorDomain, code: HKError.Code.errorAuthorizationDenied.rawValue)
+        #expect(HealthKitWriterError(wrapping: denied) == .notAuthorized)
+        let unasked = NSError(domain: HKErrorDomain, code: HKError.Code.errorAuthorizationNotDetermined.rawValue)
+        #expect(HealthKitWriterError(wrapping: unasked) == .notAuthorized)
+        let otherDomain = NSError(domain: "elsewhere", code: HKError.Code.errorAuthorizationDenied.rawValue)
+        #expect(HealthKitWriterError(wrapping: otherDomain) != .notAuthorized)
+    }
+
+    // catches: a type HealthKit won't let HealthLoom touch reported as a red
+    // error every run (respiratory rate: "error 0 item(s) -- Not
+    // authorized"), or the window skipped -- the cursor must hold so it
+    // re-pulls once access is allowed.
+    @Test func authorizationRefusalReportsNeedsPermissionAndHoldsTheCursor() async throws {
+        let container = try CoreModel.makeContainer(inMemory: true)
+        let store = MockHealthStore()
+        store.existingExternalIDsError = .notAuthorized
+        let engine = SyncEngine(
+            client: MockGoogleReconcileClient(),
+            writer: HealthKitWriter(store: store),
+            modelContainer: container,
+            clock: TestSyncClock(Self.fixedNow)
+        )
+        let outcome = await engine.sync(type: .steps)
+        #expect(outcome.status == .needsPermission)
+        #expect(outcome.errorMessage == nil)
+        let state = try #require(try Self.syncState(container, type: .steps))
+        #expect(state.lastStatus == SyncStatus.needsPermission.rawValue)
+        #expect(state.lastError == nil)
+        #expect(state.lastSyncedAt == nil)
     }
 
     // catches: a HealthKit error reaching the Data tab as "[REDACTED](Error
     // Domain=...)" -- the redactor took the 31-character type-name prefix
     // for a token (WP-53).
     @Test func healthKitErrorsSurviveRedactionReadably() {
-        let denied = NSError(domain: HKErrorDomain, code: HKError.Code.errorAuthorizationDenied.rawValue)
-        let shown = SyncLogRedactor.redact(String(describing: HealthKitWriterError(wrapping: denied)))
+        let invalid = NSError(domain: HKErrorDomain, code: HKError.Code.errorInvalidArgument.rawValue)
+        let shown = SyncLogRedactor.redact(String(describing: HealthKitWriterError(wrapping: invalid)))
         #expect(!shown.contains(SyncLogRedactor.redactedMarker), "\(shown)")
         #expect(shown.hasPrefix("HealthKit: "))
     }

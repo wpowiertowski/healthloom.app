@@ -540,6 +540,21 @@ public actor SyncEngine {
                 return stopped
             }
 
+            // HealthKit refused for authorization (the type is off in Health
+            // settings, or was never asked about): a state only the user can
+            // change, so not a red error repeated every run. Cursor held like
+            // any failure, so the window re-pulls once access is allowed;
+            // the old error text is cleared -- the status carries its own
+            // copy (`SyncStatus.needsPermissionText`).
+            if (effective as? HealthKitWriterError) == .notAuthorized {
+                syncState.lastStatus = SyncStatus.needsPermission.rawValue
+                syncState.lastError = nil
+                try? context.save()
+                let blocked = outcome(.needsPermission)
+                await runRecorder?.record(blocked)
+                return blocked
+            }
+
             // Partial-span failure: `lastSyncedAt` deliberately stays at the
             // last committed span (architecture.md D3) so the failed span --
             // including whatever pages already succeeded in it -- is safely

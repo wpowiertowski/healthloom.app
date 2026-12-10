@@ -179,11 +179,54 @@ public final class HealthKitAuth: Sendable {
         read: [GoogleDataType],
         includingWorkoutShare: Bool = false
     ) async throws(HealthKitAuthError) {
+        let (toShare, toRead) = try shareAndReadRequest(
+            share: share, read: read, includingWorkoutShare: includingWorkoutShare
+        )
+        guard isAvailable else { throw .healthDataUnavailable }
+        do {
+            try await store.requestAuthorization(toShare: toShare, read: toRead)
+        } catch {
+            throw .underlying(String(describing: error))
+        }
+    }
+
+    /// Whether `requestShareAndRead` with the same arguments still has
+    /// something to ask: true when HealthKit reports any type in the exact
+    /// same sets as never asked about (`.shouldRequest`). Asks without
+    /// prompting. Exists because the request only ever ran at onboarding or
+    /// from a Settings button: a type the share set gained in a later
+    /// version (a workout distance bucket, respiratory rate) stayed unasked
+    /// for good -- absent from Health settings, so nothing there looked off
+    /// -- and every write or query of it failed "Not authorized". False when
+    /// Health data is unavailable, and when HealthKit can't say (`.unknown`,
+    /// or the status call fails): never raise a sheet on a guess.
+    public func needsShareAndReadRequest(
+        share: [GoogleDataType],
+        read: [GoogleDataType],
+        includingWorkoutShare: Bool = false
+    ) async throws(HealthKitAuthError) -> Bool {
+        let (toShare, toRead) = try shareAndReadRequest(
+            share: share, read: read, includingWorkoutShare: includingWorkoutShare
+        )
+        guard isAvailable else { return false }
+        let status = try? await store.statusForAuthorizationRequest(toShare: toShare, read: toRead)
+        return status == .shouldRequest
+    }
+
+    /// The exact sets `requestShareAndRead` asks for -- shared with
+    /// `needsShareAndReadRequest` so the "still unasked?" check can never
+    /// ask about a different set than the sheet requests. Validates every
+    /// type first (same order as the separate calls).
+    func shareAndReadRequest(
+        share: [GoogleDataType],
+        read: [GoogleDataType],
+        includingWorkoutShare: Bool
+    ) throws(HealthKitAuthError) -> (toShare: Set<HKSampleType>, toRead: Set<HKObjectType>) {
         var shareTypes = try resolveSampleTypes(for: share)
         if includingWorkoutShare {
             // Workout-attachment buckets (cycling/swimming/rowing distance) are
             // unreachable from `GoogleDataType.writability`, so no type list
-            // can ever authorize them -- without this union every cycled/swam/
+            // can ever authorize them (rationale on `authorizedShareTypes`).
             shareTypes.formUnion(HealthKitWriter.workoutShareTypes)
         }
         let readTypes = try resolveSampleTypes(for: read)
@@ -192,15 +235,7 @@ public final class HealthKitAuth: Sendable {
         // fix's move-to-read merely relocated the termination). Same
         // `authorizedShareTypes` subset lands in `toShare` (workout union included);
         // correlations stay covered by predicate deletion, never by the prompt.
-        let (toShare, toRead) = Self.partitionedAuthorization(share: shareTypes, read: readTypes)
-        // Workout-attachment rationale lives on `authorizedShareTypes`
-        // above -- this call site just uses the shared computation.
-        guard isAvailable else { throw .healthDataUnavailable }
-        do {
-            try await store.requestAuthorization(toShare: toShare, read: toRead)
-        } catch {
-            throw .underlying(String(describing: error))
-        }
+        return Self.partitionedAuthorization(share: shareTypes, read: readTypes)
     }
 
     /// Request read authorization for `types`.

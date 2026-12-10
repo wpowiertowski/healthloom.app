@@ -43,6 +43,9 @@ nonisolated public enum SyncLogTextExporter {
         if let skipped = entry.skippedText {
             line += "  \u{00B7} \(skipped)"
         }
+        if let needsPermission = entry.needsPermissionText {
+            line += "  \u{2014} \(needsPermission)"
+        }
         if let errorMessage = entry.errorMessage {
             line += "  \u{2014} \(errorMessage)"
         }

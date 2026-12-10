@@ -43,6 +43,21 @@ import Testing
         #expect(lines[olderLineIndex].contains("10 item(s)"))
     }
 
+    // catches: a needs-permission run exported as a bare status with no
+    // way for support (or the user) to see what to do about it.
+    @Test func exportSaysWhatANeedsPermissionRunNeeds() {
+        let entry = SyncLogEntry(
+            timestamp: Date(timeIntervalSince1970: 1_000),
+            dataType: .respiratoryRateSleepSummary,
+            status: .needsPermission,
+            itemCount: 0
+        )
+        let text = SyncLogTextExporter.export([entry], generatedAt: Date(timeIntervalSince1970: 2_000))
+        let line = text.components(separatedBy: "\n").first { $0.contains("respiratory_rate_sleep_summary") }
+        #expect(line?.contains(SyncStatus.needsPermission.rawValue) == true)
+        #expect(line?.contains(SyncStatus.needsPermissionText) == true)
+    }
+
     @Test func exportOfNoEntriesStillProducesAValidHeader() {
         let text = SyncLogTextExporter.export([], generatedAt: Date(timeIntervalSince1970: 0))
         #expect(text.contains("Entries: 0"))

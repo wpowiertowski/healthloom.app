@@ -7111,3 +7111,35 @@ when the run's existence query fails (`respiratory_rate_sleep_summary` in the sa
 `WatchConflictResolver.retroactiveCleanup` still sweeps every distance bucket, so a denied
 bucket fails that run's cleanup; Activities reads 30 days of workouts but every stored
 session.
+
+### WP-88 (cont.) — launch-time permission catch-up + `needsPermission` status
+
+The user confirmed every toggle in iOS Settings › Health › HealthLoom was on. iOS lists
+only the types an app has requested, so the refused types were most likely **never asked
+for**, not denied. Examples are the workout-attachment distances that `includingWorkoutShare`
+adds, and types added after onboarding. The app asked only at onboarding or from the
+manual Settings button.
+
+- **Launch catch-up:** `HealthKitAuth.needsShareAndReadRequest` asks
+  `statusForAuthorizationRequest` about exactly the sets `requestShareAndRead` would
+  request. Both go through the shared `shareAndReadRequest`. `RootView` runs it once
+  `HomeView` appears, on onboarded, non-UI-test launches, and shows the system sheet only
+  for `.shouldRequest`. `SyncPreferences.requestHealthSharing` is now the single request
+  used by onboarding, Settings and the launch check.
+- **`needsPermission` status:** `HealthKitWriterError.init(wrapping:)` maps HK codes 4/5
+  (`errorAuthorizationDenied`/`NotDetermined`) to `.notAuthorized`. `SyncEngine` records
+  `SyncStatus.needsPermission`, clears `lastError` and holds the cursor; a later run with
+  access retries the span. The dashboard row and the Sync Log show
+  `SyncStatus.needsPermissionText` as the single copy. Background tasks treat the status as
+  success, because retrying won't help without the user.
+
+**Tests:** codes 4/5 classify as `.notAuthorized`, while other HK codes stay `.underlying`
+(the lock and redaction tests no longer use code 4 as their "other" example). An
+authorization refusal reports needsPermission with no error and no cursor advance. The
+exporter prints the guidance. The launch check asks about the same sets the sheet
+requests, and asks nothing without health data. Background success includes needsPermission.
+
+**Not done:** backfill still reports `.notAuthorized` as an error string, because
+`BackfillTypeStatus` has no permission state. `FirstSyncView` counts needsPermission as not
+succeeded. Nothing here was compiled locally (no Swift toolchain in this container), so the
+PR's CI is the first build.

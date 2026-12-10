@@ -42,6 +42,7 @@ import CoreModel
 import Foundation
 import GoogleHealthClient
 import Observation
+import SyncKit
 
 @MainActor
 @Observable
@@ -205,6 +206,33 @@ final class SyncPreferences {
         // one source, so they land everywhere at once.
         .dailyRestingHeartRate, .heartRateVariability,
     ]
+
+    /// THE Apple Health permission request. Onboarding, Settings' "Update
+    /// Apple Health Sharing" and the launch catch-up (RootView) all ask
+    /// through here, so no two of them can ask for different sets.
+    static func requestHealthSharing(_ auth: HealthKitAuth) async throws(HealthKitAuthError) {
+        try await auth.requestShareAndRead(
+            share: healthKitWritableTypes,
+            read: healthKitReadTypes,
+            // Workout saves (and their distance attachments) need share
+            // types no `GoogleDataType` maps to -- unioned into the same
+            // sheet, derived from the writer's table.
+            includingWorkoutShare: true
+        )
+    }
+
+    /// Whether `requestHealthSharing` would still ask about any type: a type
+    /// the request gained after this install last asked is never prompted
+    /// for otherwise, and stays absent from Health settings. Asks without
+    /// prompting; false whenever HealthKit can't say.
+    static func healthSharingNeedsRequest(_ auth: HealthKitAuth) async -> Bool {
+        let needs = try? await auth.needsShareAndReadRequest(
+            share: healthKitWritableTypes,
+            read: healthKitReadTypes,
+            includingWorkoutShare: true
+        )
+        return needs ?? false
+    }
 
     /// The manual-Sync-Now type list (round-6 item 9): every SYNCABLE
     /// type (not just the P0 four — an enabled non-P0 row must update
