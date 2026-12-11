@@ -688,8 +688,11 @@ nonisolated struct StubWatchPriorityPreference: WatchPriorityPreferenceReading {
     }
 
     // catches: the stream cleanup deleting in a type the app can no
-    // longer write -- the refused delete held the steps run as
-    // needsPermission on every run instead of syncing.
+    // longer write -- the refused delete failed the resolver's run, which
+    // held the type as needsPermission on every run. Driven through the
+    // resolver directly: SyncEngine no longer pulls a type the user
+    // turned off (`refusesEveryPulledPoint`), but the resolver is shared
+    // with Backfill and must not rely on its caller's check.
     @Test func streamCleanupSkipsATypeTheAppCannotWrite() async throws {
         let harness = try Self.makeHarness(windows: [])
         let point = TypeMapperFixtures.stepsPoint(
@@ -702,10 +705,13 @@ nonisolated struct StubWatchPriorityPreference: WatchPriorityPreferenceReading {
 
         harness.store.sharingStatuses[stepsType.identifier] = .sharingDenied
         harness.coverage.windows = [Self.morningRunWindow()]
-        harness.clock.set(Self.fixedNow.addingTimeInterval(3600))
-        let second = await harness.engine.sync(type: .steps)
+        let resolver = WatchConflictResolver(
+            coverageProvider: harness.coverage,
+            writer: HealthKitWriter(store: harness.store),
+            preference: StubWatchPriorityPreference(enabled: true)
+        )
+        try await resolver.beginRun(type: .steps, windowStart: Self.at("09:00:00"), windowEnd: Self.at("12:00:00"))
 
-        #expect(second.status == .ok)
         #expect(harness.store.deleteObjectsCalls.isEmpty)
         #expect(harness.store.sampleCount(ofType: stepsType) == 1)
     }

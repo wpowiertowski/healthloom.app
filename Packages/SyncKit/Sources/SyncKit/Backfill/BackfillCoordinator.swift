@@ -660,6 +660,10 @@ public actor BackfillCoordinator {
         if case .healthKit(let identifier) = writability {
             hkSampleType = try await sampleTypeResolver(identifier)
         }
+        // Same pre-pull check as SyncEngine (`refusesEveryPulledPoint`).
+        if let hkSampleType, await writer.refusesEveryPulledPoint(of: hkSampleType) {
+            throw HealthKitWriterError.notAuthorized
+        }
 
         // WP-12b: refresh the conflict filter's coverage cache + retroactive
         // cleanup for this chunk window, *before* the existence query --

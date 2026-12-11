@@ -189,9 +189,10 @@ extension HealthKitSourceDeleter {
         // third-party r9): whatever onboarding authorizes, the wipe covers — no
         // parallel source to drift. It is deliberately the UNFILTERED resolve set,
         // not `authorizedShareTypes`: the share-request set excludes correlations
-        // (HealthKit terminates the app for a share-requested Food type), but
-        // deletion requires no share grant — deriving membership from the share set
-        // would strand Food samples outside the wipe. Order is imposed here
+        // (HealthKit terminates the app for a share-requested Food type), and
+        // deriving membership from the share set would skip Food silently instead
+        // of attempting it (whether a delete needs a share grant: the NOTE on
+        // `HealthKitAuth.authorizedShareTypes`). Order is imposed here
         // (request order, then historical, then the writer-table order) because no
         // source promises sequence.
         let auth = HealthKitAuth()

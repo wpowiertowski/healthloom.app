@@ -319,6 +319,9 @@ public actor SyncEngine {
                 // the whole window reporting green `.ok`.
                 hkSampleType = try await sampleTypeResolver(identifier)
             }
+            if let hkSampleType, await writer.refusesEveryPulledPoint(of: hkSampleType) {
+                throw HealthKitWriterError.notAuthorized
+            }
             // WP-12b: give the conflict filter its per-run window *before*
             // the existence query below -- the real resolver
             // (`WatchConflictResolver`) refreshes its watch-coverage cache

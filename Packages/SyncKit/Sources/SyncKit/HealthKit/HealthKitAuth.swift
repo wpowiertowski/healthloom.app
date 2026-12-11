@@ -127,7 +127,7 @@ public final class HealthKitAuth: Sendable {
     /// Food correlation, `isShareRequestable`) or a run with no HealthKit
     /// type stays an error: telling the user to tap a button that asks for
     /// nothing relevant would leave them stuck for good.
-    public nonisolated static func refusalNeedsPermission(_ error: any Error, sampleType: HKSampleType?) -> Bool {
+    nonisolated static func refusalNeedsPermission(_ error: any Error, sampleType: HKSampleType?) -> Bool {
         guard (error as? HealthKitWriterError) == .notAuthorized, let sampleType else { return false }
         return isShareRequestable(sampleType)
     }
@@ -358,9 +358,11 @@ public final class HealthKitAuth: Sendable {
     }
 
     /// Every resolvable type in `types`, INCLUDING share-disallowed correlations
-    /// (third-party r9 crash fix): deletion requires no share grant, so the wipe
-    /// set must be a SUPERSET of the share-request set — deriving wipe membership
-    /// from `authorizedShareTypes` would strand Food samples outside the wipe.
+    /// (third-party r9 crash fix): the wipe set must be a SUPERSET of the
+    /// share-request set, so the wipe attempts every type this app could have
+    /// written — deriving it from `authorizedShareTypes` would skip Food silently.
+    /// Whether HealthKit accepts a delete without a share grant: see the NOTE on
+    /// `authorizedShareTypes` (the one place that says it).
     public func resolveAllSampleTypes(
         for types: [GoogleDataType]
     ) throws(HealthKitAuthError) -> Set<HKSampleType> {

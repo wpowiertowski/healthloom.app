@@ -7231,3 +7231,31 @@ Review of PR #98 (F1–F7):
 - Coach: an unlinked matching session counts once; an imported session counts once.
 - N4: a nutrition refusal stays an error; the refusal rule as a pure test.
 - N3: the Sync Now gates.
+
+### WP-88 (review round 3 fixes)
+
+- **R1:** Settings' Update Apple Health Sharing button (the one the guidance names) starts a
+  manual sync after a successful request, through `ForegroundSync.startManualSync`.
+- **R2:** `SessionWorkoutMatcher.placement` checks a readable link before the imported
+  check. A session deferred to the watch now stays with that workout even while the
+  cleanup keeps a HealthLoom copy that has its external ID.
+- **R3:** `HealthKitWriter.refusesEveryPulledPoint` runs before the pull in both
+  SyncEngine and Backfill.
+  - A non-workout type the user turned off (`.denied`) is not pulled. It reports
+    `needsPermission` and the cursor holds, so nothing is lost: the gap syncs in spans once
+    the type is allowed again. Before this, every run re-pulled a growing window and wrote
+    none of it.
+  - Workouts still pull, because their sessions have a local home.
+  - `.notAsked` still pulls (the launch catch-up asks).
+  - Correlations are never checked: their status can't be asked safely.
+  > Decided: a type the user turned off is held, not skipped. Unlike workouts (kept
+  > local), a refused stream point has nowhere to go, so holding the cursor is the only
+  > way not to lose it.
+- **R4:** `refusalNeedsPermission` is internal.
+- **R5:** the last two "deletion requires no share grant" comments now point to the single
+  note on `HealthKitAuth.authorizedShareTypes`.
+
+**Tests:**
+- A turned-off type is pulled by neither sync nor backfill; a never-asked type still pulls.
+- The stream cleanup's own guard is driven through the resolver directly.
+- Matcher: a readable link wins over both a coverage match and a kept HealthLoom copy.

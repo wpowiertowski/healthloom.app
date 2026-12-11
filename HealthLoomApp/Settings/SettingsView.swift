@@ -825,6 +825,10 @@ struct SettingsView: View {
                 // (pre-widening installs stayed narrow after repair).
                 try await SyncPreferences.requestHealthSharing(appEnvironment.healthKitAuth)
                 healthSharingMessage = "Health sharing is up to date."
+                // The button the needs-permission guidance names: sync now,
+                // so a type just allowed leaves its "Needs Apple Health
+                // access" row at once (same entry as the launch grant).
+                appEnvironment.foregroundSync.startManualSync()
             } catch {
                 healthSharingMessage = "Couldn't update Health sharing: \(SyncLogRedactor.redact(String(describing: error)))"
             }

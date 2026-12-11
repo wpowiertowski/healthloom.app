@@ -285,11 +285,23 @@ import Testing
         #expect(placement == .importedAsWorkout)
     }
 
-    // catches: a readable link overridden by the coverage guess.
-    @Test func readableLinkWins() throws {
+    // catches: a readable link overridden by the coverage guess -- the
+    // session overlaps the watch run, but sync linked it elsewhere.
+    @Test func readableLinkWinsOverACoverageMatch() throws {
+        let linked = try #require(Self.imported)
+        let placement = try Self.matcher().placement(
+            externalID: "g-1", linkedWorkoutUUID: linked, start: Self.at(0), end: Self.at(40)
+        )
+        #expect(placement == .workout(linked))
+    }
+
+    // catches: a session deferred to the watch dropped from its workout
+    // because the cleanup kept a HealthLoom copy with the same external ID
+    // (its attachment couldn't be deleted yet).
+    @Test func readableLinkWinsOverAKeptHealthLoomCopy() throws {
         let watch = try #require(Self.watch)
         let placement = try Self.matcher().placement(
-            externalID: "g-1", linkedWorkoutUUID: watch, start: Self.at(300), end: Self.at(330)
+            externalID: "g-swim", linkedWorkoutUUID: watch, start: Self.at(120), end: Self.at(170)
         )
         #expect(placement == .workout(watch))
     }

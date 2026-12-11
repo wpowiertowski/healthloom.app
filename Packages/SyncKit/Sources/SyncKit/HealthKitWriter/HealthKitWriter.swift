@@ -117,6 +117,22 @@ public final class HealthKitWriter: Sendable {
         }
     }
 
+    /// Whether a run of `sampleType` would pull points it can't put
+    /// anywhere: the user turned the type off (`.denied`), and only
+    /// workouts have a home for a refused point (`PagePipeline` keeps their
+    /// sessions in HealthLoom). SyncEngine and Backfill check this before
+    /// pulling and report `.notAuthorized` (`needsPermission`, cursor held)
+    /// instead -- otherwise every run re-pulled a window growing by a day
+    /// a day and wrote none of it. The held cursor loses nothing: once the
+    /// type is allowed again the gap syncs in spans. `.notAsked` still
+    /// pulls: the launch catch-up asks, and the write path holds it.
+    /// Correlations are never asked about (`isShareRequestable`) -- asking
+    /// HealthKit their status isn't safe -- so they always pull.
+    func refusesEveryPulledPoint(of sampleType: HKSampleType) -> Bool {
+        guard HealthKitAuth.isShareRequestable(sampleType), !(sampleType is HKWorkoutType) else { return false }
+        return shareAccess(for: sampleType) == .denied
+    }
+
     /// The attachment type `saveWorkout` writes for `identifier`, or `nil`
     /// to leave it out (no identifier, or the user turned the type off:
     /// its value still rides the workout metadata). A type never asked

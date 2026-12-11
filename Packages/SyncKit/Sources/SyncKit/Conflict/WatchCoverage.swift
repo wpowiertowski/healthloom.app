@@ -297,12 +297,12 @@ nonisolated public protocol WatchCoverageProviding: Sendable {
 ///
 /// A session belongs to a workout when sync linked it to that workout
 /// (`linkedWatchWorkoutUUID`, the resolver's ground truth) and the workout
-/// is readable, or, with no usable link, when the resolver's own session
-/// rule (`WatchCoverageIndex.matchingWorkout`) matches it to a readable
-/// workout HealthLoom didn't write. The link goes missing whenever the run
-/// that deferred the session failed before it could store it, or it names
-/// a workout since replaced. A session HealthLoom also imported as a
-/// workout (same external ID) is that workout already.
+/// is readable. Otherwise, a session HealthLoom also imported as a workout
+/// (same external ID) is that workout already; failing that, the
+/// resolver's own session rule (`WatchCoverageIndex.matchingWorkout`)
+/// matches it to a readable workout HealthLoom didn't write. The link goes
+/// missing whenever the run that deferred the session failed before it
+/// could store it, or it names a workout since replaced.
 nonisolated public struct SessionWorkoutMatcher: Sendable {
     /// One readable workout, as the matcher needs it.
     public struct Workout: Sendable, Equatable {
@@ -363,9 +363,13 @@ nonisolated public struct SessionWorkoutMatcher: Sendable {
         }
     }
 
+    /// A readable link is checked first: it is ground truth, and it can
+    /// coexist with a HealthLoom copy of the same session (one the
+    /// cleanup keeps while its attachment can't be deleted), where the
+    /// session still belongs with the workout it was deferred to.
     public func placement(externalID: String, linkedWorkoutUUID: UUID?, start: Date, end: Date) -> Placement {
-        if imported.contains(externalID) { return .importedAsWorkout }
         if let linkedWorkoutUUID, readable.contains(linkedWorkoutUUID) { return .workout(linkedWorkoutUUID) }
+        if imported.contains(externalID) { return .importedAsWorkout }
         if let matchSpan, start <= matchSpan.upperBound, end >= matchSpan.lowerBound,
            let match = coverage.matchingWorkout(forSessionStart: start, end: end) {
             return .workout(match.workoutUUID)

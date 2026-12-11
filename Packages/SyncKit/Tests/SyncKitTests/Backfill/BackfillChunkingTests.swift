@@ -593,6 +593,25 @@ extension BackfillChunkingTests {
         #expect(!status.isComplete)
     }
 
+    // catches: backfill pulling a chunk of a type the user turned off --
+    // nothing it pulls can be written, every round.
+    @Test func typeTurnedOffIsNotPulledByBackfill() async throws {
+        let container = try CoreModel.makeContainer(inMemory: true)
+        let store = MockHealthStore()
+        let stepsType = try #require(HKObjectType.quantityType(forIdentifier: .stepCount))
+        store.sharingStatuses[stepsType.identifier] = .sharingDenied
+        let mock = MockGoogleReconcileClient()
+        let coordinator = Self.makeCoordinator(
+            client: mock,
+            writer: HealthKitWriter(store: store),
+            container: container,
+            clock: TestSyncClock(Self.fixedNow)
+        )
+        let outcome = await coordinator.runNextChunk(for: .steps)
+        #expect(outcome == .suspendedNeedsPermission)
+        #expect(mock.calls.isEmpty)
+    }
+
     // catches: a locked device during a chunk painted as a red backfill
     // error ("HealthKit: device locked") instead of a stop, unlike the
     // same stop in SyncEngine.

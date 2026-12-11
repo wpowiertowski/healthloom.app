@@ -507,6 +507,47 @@ import Testing
         #expect(state.lastSyncedAt == nil)
     }
 
+    // catches: a type the user turned off pulled on every run -- the
+    // cursor holds, so each run re-pulled a window growing by a day a day
+    // and wrote none of it.
+    @Test func typeTurnedOffIsNotPulledAndHoldsItsCursor() async throws {
+        let container = try CoreModel.makeContainer(inMemory: true)
+        let store = MockHealthStore()
+        let stepsType = try #require(HKObjectType.quantityType(forIdentifier: .stepCount))
+        store.sharingStatuses[stepsType.identifier] = .sharingDenied
+        let mock = MockGoogleReconcileClient()
+        let engine = SyncEngine(
+            client: mock,
+            writer: HealthKitWriter(store: store),
+            modelContainer: container,
+            clock: TestSyncClock(Self.fixedNow)
+        )
+        let outcome = await engine.sync(type: .steps)
+        #expect(outcome.status == .needsPermission)
+        #expect(mock.calls.isEmpty)
+        let state = try #require(try Self.syncState(container, type: .steps))
+        #expect(state.lastSyncedAt == nil)
+    }
+
+    // catches: the pre-pull check holding a type that was only never
+    // asked about -- the launch catch-up asks, and until then the run
+    // should still pull (the write path holds what it can't save).
+    @Test func neverAskedTypeIsStillPulled() async throws {
+        let container = try CoreModel.makeContainer(inMemory: true)
+        let store = MockHealthStore()
+        let stepsType = try #require(HKObjectType.quantityType(forIdentifier: .stepCount))
+        store.sharingStatuses[stepsType.identifier] = .notDetermined
+        let mock = MockGoogleReconcileClient()
+        let engine = SyncEngine(
+            client: mock,
+            writer: HealthKitWriter(store: store),
+            modelContainer: container,
+            clock: TestSyncClock(Self.fixedNow)
+        )
+        _ = await engine.sync(type: .steps)
+        #expect(!mock.calls.isEmpty)
+    }
+
     // catches: a Food refusal (never share-requestable, so no sheet can
     // lift it) shown as needsPermission with advice that can't help,
     // instead of the error it is.
