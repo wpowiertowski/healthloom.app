@@ -565,8 +565,12 @@ public actor BackfillCoordinator {
             )
             _ = await conflictFilter.drainSuppressedCount(for: type)
             // Cancellation is a stop, not a failure: no error status, the
-            // cursor stays where the last durable save left it.
-            if effective is CancellationError || (effective as? GoogleHealthClientError) == .cancelled {
+            // cursor stays where the last durable save left it. A locked
+            // device too (HealthKit's store is unreadable until unlock),
+            // the same three-way test as SyncEngine's catch.
+            if effective is CancellationError
+                || (effective as? GoogleHealthClientError) == .cancelled
+                || (effective as? HealthKitWriterError) == .protectedDataUnavailable {
                 syncState.backfillStatus = SyncStatus.cancelled.rawValue
                 try? context.save()
                 return .suspendedCancelled

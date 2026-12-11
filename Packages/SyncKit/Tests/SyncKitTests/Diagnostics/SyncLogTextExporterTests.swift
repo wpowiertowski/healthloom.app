@@ -58,6 +58,13 @@ import Testing
         #expect(line?.contains(SyncStatus.needsPermissionText) == true)
     }
 
+    // catches: the guidance naming a Settings button that was renamed, or
+    // a row label that no longer opens the full guidance.
+    @Test func guidanceNamesTheButtonAndOpensWithTheLabel() {
+        #expect(SyncStatus.needsPermissionText.contains(SyncStatus.healthSharingButtonTitle))
+        #expect(SyncStatus.needsPermissionText.hasPrefix(SyncStatus.needsPermissionLabel))
+    }
+
     @Test func exportOfNoEntriesStillProducesAValidHeader() {
         let text = SyncLogTextExporter.export([], generatedAt: Date(timeIntervalSince1970: 0))
         #expect(text.contains("Entries: 0"))

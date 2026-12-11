@@ -151,6 +151,11 @@ final class MockHealthStore: HealthStoreProtocol, @unchecked Sendable {
             self.deleteObjectsError = nil
             throw deleteObjectsError
         }
+        // HealthKit refuses a delete in a type the app can't write, as it
+        // refuses a save (code 4, mapped to `.notAuthorized`).
+        guard sharingStatus(for: objectType) == .sharingAuthorized else {
+            throw .notAuthorized
+        }
         guard !externalIDs.isEmpty else { return 0 }
         let before = entries.count
         entries.removeAll { entry in

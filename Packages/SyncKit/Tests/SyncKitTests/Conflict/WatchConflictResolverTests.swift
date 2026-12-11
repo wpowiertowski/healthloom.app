@@ -314,6 +314,26 @@ nonisolated struct StubWatchPriorityPreference: WatchPriorityPreferenceReading {
         #expect(samples.first?.linkedWatchWorkoutUUID == nil)
     }
 
+    // catches: workouts never asked about kept local like a denial --
+    // the cursor moved past the session, and once the launch catch-up
+    // allowed workouts it never reached Apple Health.
+    @Test func neverAskedWorkoutsHoldTheRunForPermission() async throws {
+        let harness = try Self.makeHarness(windows: [])
+        harness.store.sharingStatuses[HKObjectType.workoutType().identifier] = .notDetermined
+        harness.builderFactory.builder.authorizingStore = harness.store
+        harness.mock.setPage(type: .exercise, pageToken: nil, page: Page(points: [Self.uncoveredSwim()], nextPageToken: nil))
+
+        let outcome = await harness.engine.sync(type: .exercise)
+
+        #expect(outcome.status == .needsPermission)
+        #expect(harness.builderFactory.requestedActivityTypes.isEmpty)
+        #expect(try Self.localSamples(harness.container).isEmpty)
+        let key = GoogleDataType.exercise.rawValue
+        let state = try ModelContext(harness.container)
+            .fetch(FetchDescriptor<SyncState>(predicate: #Predicate { $0.dataType == key })).first
+        #expect(state?.lastSyncedAt == nil, "the cursor holds so the window re-pulls once allowed")
+    }
+
     // catches: a failed run dropping the links of the rows it still
     // commits (round-10 item 14 persists the completed pages' rows) -- the
     // deferred session stayed unlinked and was listed twice in Activities
@@ -564,6 +584,83 @@ nonisolated struct StubWatchPriorityPreference: WatchPriorityPreferenceReading {
         #expect(harness.store.sampleCount(ofType: .workoutType()) == 0)
         #expect(harness.store.sampleCount(ofType: distanceType) == 0)
         #expect(harness.store.sampleCount(ofType: energyType) == 0)
+    }
+
+    // catches: the cleanup sweeping a distance bucket the app can't
+    // write -- HealthKit refuses that delete (code 4), so the exercise run
+    // reported needsPermission and held its cursor on every run.
+    @available(*, deprecated, message: "constructs a test-only fake HKWorkout via a deprecated initializer, see MockWorkoutBuilder.swift")
+    @Test func cleanupSkipsADistanceBucketTheAppCannotWrite() async throws {
+        let harness = try Self.makeHarness(windows: [])
+        let point = TypeMapperFixtures.exercisePoint(
+            id: "fitbit-run-4", start: Self.at("10:02:00"), end: Self.at("10:43:00")
+        )
+        harness.mock.setPage(type: .exercise, pageToken: nil, page: Page(points: [point], nextPageToken: nil))
+        harness.builderFactory.builder.storeToSeedOnFinish = harness.store
+        seedFinishResult(harness, point: point)
+        let first = await harness.engine.sync(type: .exercise)
+        #expect(first.status == .ok)
+        #expect(harness.store.sampleCount(ofType: .workoutType()) == 1)
+
+        let swimDistance = try #require(HKObjectType.quantityType(forIdentifier: .distanceSwimming))
+        harness.store.sharingStatuses[swimDistance.identifier] = .sharingDenied
+        harness.coverage.windows = [Self.morningRunWindow()]
+        harness.clock.set(Self.fixedNow.addingTimeInterval(3600))
+        let second = await harness.engine.sync(type: .exercise)
+
+        #expect(second.status == .ok)
+        #expect(harness.store.sampleCount(ofType: .workoutType()) == 0)
+        let sweptTypes = Set(harness.store.deleteObjectsCalls.map(\.objectType.identifier))
+        #expect(!sweptTypes.contains(swimDistance.identifier))
+        #expect(sweptTypes.contains(HKQuantityTypeIdentifier.distanceWalkingRunning.rawValue))
+    }
+
+    // catches: the cleanup deleting a HealthLoom workout (or only its
+    // attachments) after workouts were turned off -- the refused delete
+    // held every exercise run as needsPermission.
+    @available(*, deprecated, message: "constructs a test-only fake HKWorkout via a deprecated initializer, see MockWorkoutBuilder.swift")
+    @Test func workoutsTurnedOffSkipTheCleanupInsteadOfHoldingTheRun() async throws {
+        let harness = try Self.makeHarness(windows: [])
+        let point = TypeMapperFixtures.exercisePoint(
+            id: "fitbit-run-5", start: Self.at("10:02:00"), end: Self.at("10:43:00")
+        )
+        harness.mock.setPage(type: .exercise, pageToken: nil, page: Page(points: [point], nextPageToken: nil))
+        harness.builderFactory.builder.storeToSeedOnFinish = harness.store
+        seedFinishResult(harness, point: point)
+        let first = await harness.engine.sync(type: .exercise)
+        #expect(first.status == .ok)
+
+        harness.store.sharingStatuses[HKObjectType.workoutType().identifier] = .sharingDenied
+        harness.coverage.windows = [Self.morningRunWindow()]
+        harness.clock.set(Self.fixedNow.addingTimeInterval(3600))
+        let second = await harness.engine.sync(type: .exercise)
+
+        #expect(second.status == .ok)
+        #expect(harness.store.deleteObjectsCalls.isEmpty)
+        #expect(harness.store.sampleCount(ofType: .workoutType()) == 1)
+    }
+
+    // catches: the stream cleanup deleting in a type the app can no
+    // longer write -- the refused delete held the steps run as
+    // needsPermission on every run instead of syncing.
+    @Test func streamCleanupSkipsATypeTheAppCannotWrite() async throws {
+        let harness = try Self.makeHarness(windows: [])
+        let point = TypeMapperFixtures.stepsPoint(
+            id: "steps-conflict-2", start: Self.at("10:05:00"), end: Self.at("10:20:00"), count: 900
+        )
+        harness.mock.setPage(type: .steps, pageToken: nil, page: Page(points: [point], nextPageToken: nil))
+        let stepsType = try #require(HKObjectType.quantityType(forIdentifier: .stepCount))
+        let first = await harness.engine.sync(type: .steps)
+        #expect(first.status == .ok)
+
+        harness.store.sharingStatuses[stepsType.identifier] = .sharingDenied
+        harness.coverage.windows = [Self.morningRunWindow()]
+        harness.clock.set(Self.fixedNow.addingTimeInterval(3600))
+        let second = await harness.engine.sync(type: .steps)
+
+        #expect(second.status == .ok)
+        #expect(harness.store.deleteObjectsCalls.isEmpty)
+        #expect(harness.store.sampleCount(ofType: stepsType) == 1)
     }
 
     // MARK: - Toggle OFF (D13.5) + degradation

@@ -602,7 +602,7 @@ struct SettingsView: View {
                     refreshHealthSharing()
                 } label: {
                     HStack {
-                        Text("Update Apple Health Sharing")
+                        Text(SyncStatus.healthSharingButtonTitle)
                         Spacer()
                         if isRefreshingHealthSharing {
                             ProgressView()

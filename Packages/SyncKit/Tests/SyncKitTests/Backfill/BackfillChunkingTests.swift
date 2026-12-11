@@ -593,6 +593,29 @@ extension BackfillChunkingTests {
         #expect(!status.isComplete)
     }
 
+    // catches: a locked device during a chunk painted as a red backfill
+    // error ("HealthKit: device locked") instead of a stop, unlike the
+    // same stop in SyncEngine.
+    @Test func lockedDeviceStopsTheChunkWithoutAnErrorRow() async throws {
+        let container = try CoreModel.makeContainer(inMemory: true)
+        let store = MockHealthStore()
+        store.existingExternalIDsError = .protectedDataUnavailable
+        let mock = MockGoogleReconcileClient()
+        mock.setPage(type: .steps, pageToken: nil, page: Page(points: [], nextPageToken: nil))
+        let coordinator = Self.makeCoordinator(
+            client: mock,
+            writer: HealthKitWriter(store: store),
+            container: container,
+            clock: TestSyncClock(Self.fixedNow)
+        )
+        let outcome = await coordinator.runNextChunk(for: .steps)
+        #expect(outcome == .suspendedCancelled)
+        let state = try #require(try BackfillTestFixtures.syncState(container, type: .steps))
+        #expect(state.backfillStatus == SyncStatus.cancelled.rawValue)
+        #expect(state.backfillError == nil)
+        #expect(await coordinator.status(for: .steps).issue == nil)
+    }
+
     // catches: a status read that drops the error message, shows a stale
     // message after a clean chunk, or reads needsPermission as healthy.
     @Test func rowIssueFollowsThePersistedBackfillStatus() {

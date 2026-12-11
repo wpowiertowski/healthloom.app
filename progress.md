@@ -7108,8 +7108,7 @@ standalone; an imported session lists once.
 
 **Not done (follow-ups):** a type whose share is denied still reports a permanent error
 when the run's existence query fails (`respiratory_rate_sleep_summary` in the same log);
-`WatchConflictResolver.retroactiveCleanup` still sweeps every distance bucket, so a denied
-bucket fails that run's cleanup; Activities reads 30 days of workouts but every stored
+Activities reads 30 days of workouts but every stored
 session.
 
 ### WP-88 (cont.) — launch-time permission catch-up + `needsPermission` status
@@ -7160,3 +7159,39 @@ maps to its first-sync row.
 
 Nothing here was compiled locally (no Swift toolchain in this container), so the PR's CI
 is the first build.
+
+### WP-88 (review round 1 fixes)
+
+Review of PR #98 (F1–F7):
+
+- **F1 + F2 (permanent loss):** `HealthKitWriter.shareAccess(for:)` replaces `canShare`
+  and separates `.denied` (a final choice) from `.notAsked`, which the launch catch-up
+  will ask. Both treat an unknown future status as `.notAsked`.
+  - Never-asked Workouts: the pipeline throws `.notAuthorized`, the run reports
+    `needsPermission` and the cursor holds. Before this, the session was kept local and
+    the cursor moved past it, so it never reached Apple Health.
+  - Denied Workouts: the session is still kept local. Backfill's restart-history walk
+    is the recovery path.
+  - A never-asked distance/energy type: `saveWorkout` throws `.notAuthorized` before
+    `beginCollection`, instead of saving the workout without the attachment for good.
+- **F3:** the retroactive cleanup sweeps only types the app can write. With Workouts not
+  writable, the exercise sweep waits. The stream branch skips a non-writable type. The
+  test double's `deleteObjects` now refuses a non-authorized type, as HealthKit does.
+- **F4:** a locked device during backfill is a stop (`.suspendedCancelled`), the same
+  test as in SyncEngine's catch.
+- **F5 / F6:** single-source copy:
+  - `SyncStatus.healthSharingButtonTitle` is the Settings button title and is named by
+    the guidance.
+  - `SyncStatus.needsPermissionLabel` opens the guidance and labels the first-sync row.
+  - SyncTypeRow's status dot compares against `SyncStatus.ok.rawValue`.
+
+**Tests:**
+- A never-asked energy type holds the workout before anything is built.
+- Never-asked Workouts hold the run as needsPermission with no local row and no cursor
+  move.
+- The cleanup skips a denied distance bucket, skips entirely with Workouts off, and the
+  stream cleanup skips a denied type.
+- A backfill lock is a stop with no error.
+- The guidance names the button and opens with the label.
+
+**Not verified locally:** there is no Swift toolchain here (F7). CI is the build of record.

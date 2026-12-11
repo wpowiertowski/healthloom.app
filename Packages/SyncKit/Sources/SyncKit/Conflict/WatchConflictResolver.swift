@@ -300,6 +300,10 @@ public actor WatchConflictResolver: ConflictFiltering {
 
             let conflicting = records.filter { index.intersectsPaddedCoverage(start: $0.start, end: $0.end) }
             guard !conflicting.isEmpty else { return }
+            // HealthKit refuses a delete in a type the app can't write
+            // (code 4), which would hold the run as `.needsPermission`
+            // every time; the copies stay until the type is allowed again.
+            guard await writer.shareAccess(for: sampleType) == .allowed else { return }
             try await writer.delete(externalIDs: Set(conflicting.map(\.externalID)), type: sampleType)
         } else if type == .exercise {
             let workoutType = HKObjectType.workoutType()
@@ -323,14 +327,31 @@ public actor WatchConflictResolver: ConflictFiltering {
             // .distanceIdentifier's non-nil rows) -- sweeping only
             // walkingRunning would leave cycling/swimming/rowing
             // attachments behind as orphans.
-            var sweepTypes: [HKObjectType] = [workoutType]
+            //
+            // Only types the app can write right now: HealthKit refuses a
+            // delete in any other (code 4), and one refused bucket held
+            // the whole exercise run as `.needsPermission`, every run. A
+            // type the app can't write either never held a HealthLoom
+            // attachment (`saveWorkout` leaves it out) or holds one from
+            // before it was turned off, which no delete can reach anyway.
+            // Workouts themselves not writable: the HealthLoom copy can't
+            // go, and deleting only its attachments would strip it, so
+            // the sweep waits until workouts are allowed again.
+            guard await writer.shareAccess(for: workoutType) == .allowed else { return }
+            var candidateTypes: [HKObjectType] = []
             for identifier in HealthKitWriter.distanceIdentifiersForCleanup {
                 if let distanceType = HKObjectType.quantityType(forIdentifier: identifier) {
-                    sweepTypes.append(distanceType)
+                    candidateTypes.append(distanceType)
                 }
             }
             if let energyType = HKObjectType.quantityType(forIdentifier: .activeEnergyBurned) {
-                sweepTypes.append(energyType)
+                candidateTypes.append(energyType)
+            }
+            var sweepTypes: [HKObjectType] = [workoutType]
+            for candidate in candidateTypes {
+                if await writer.shareAccess(for: candidate) == .allowed {
+                    sweepTypes.append(candidate)
+                }
             }
             var deleteIDs = Set(conflicting.map(\.externalID))
             for base in conflicting.map(\.externalID) {

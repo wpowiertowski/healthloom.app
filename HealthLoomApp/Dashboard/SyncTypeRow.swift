@@ -100,7 +100,7 @@ struct SyncTypeRow: View {
     /// 2 pt bar and `Theme.accentDeep` error text, so the state is never
     /// carried by dot color alone. See ThemedChrome.swift's "Status colors".
     private var statusDotColor: Color {
-        state?.lastStatus == "ok" ? Theme.accent : Theme.gray
+        state?.lastStatus == SyncStatus.ok.rawValue ? Theme.accent : Theme.gray
     }
 
     private var lastSyncedText: String {

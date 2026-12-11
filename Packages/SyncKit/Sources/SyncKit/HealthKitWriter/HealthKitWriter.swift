@@ -100,12 +100,36 @@ public final class HealthKitWriter: Sendable {
         try await store.save(batch)
     }
 
-    /// Whether HealthKit lets this app write `type` right now: only
-    /// `.sharingAuthorized` counts. `.notDetermined` and `.sharingDenied`
-    /// both fail a save ("Authorization not determined" / "Not authorized"),
-    /// so a caller that can do without the type leaves it out instead.
-    func canShare(_ type: HKObjectType) -> Bool {
-        store.sharingStatus(for: type) == .sharingAuthorized
+    /// What HealthKit lets this app write for `type` right now. Both
+    /// `.denied` and `.notAsked` fail a save ("Not authorized" /
+    /// "Authorization not determined"); callers tell them apart because
+    /// only a denial is final: a type never asked about is asked by the
+    /// launch catch-up, so a write that leaves it out now would be skipped
+    /// for good once it's allowed.
+    func shareAccess(for type: HKObjectType) -> ShareAccess {
+        switch store.sharingStatus(for: type) {
+        case .sharingAuthorized: return .allowed
+        case .sharingDenied: return .denied
+        case .notDetermined: return .notAsked
+        // A future status: hold the write (the recoverable reading)
+        // rather than write around the type for good.
+        @unknown default: return .notAsked
+        }
+    }
+
+    /// The attachment type `saveWorkout` writes for `identifier`, or `nil`
+    /// to leave it out (no identifier, or the user turned the type off:
+    /// its value still rides the workout metadata). A type never asked
+    /// about holds the whole workout with `.notAuthorized` instead: saved
+    /// without the attachment, the workout would be "known" to every
+    /// later existence query and never get it once the type is allowed.
+    private func attachmentType(_ identifier: HKQuantityTypeIdentifier?) throws(HealthKitWriterError) -> HKQuantityType? {
+        guard let identifier, let type = HKObjectType.quantityType(forIdentifier: identifier) else { return nil }
+        switch shareAccess(for: type) {
+        case .allowed: return type
+        case .denied: return nil
+        case .notAsked: throw .notAuthorized
+        }
     }
 
     /// Delete every object of `type` whose external ID is in `externalIDs`.
@@ -242,7 +266,9 @@ public final class HealthKitWriter: Sendable {
     /// / `HKQuantityTypeIdentifierActiveEnergyBurned`, stamped with the same
     /// metadata as the workout itself) are attached only when `workout`
     /// reports them AND the user lets HealthLoom write that type
-    /// (`canShare`; the value stays in the workout metadata either way);
+    /// (`attachmentType`: a turned-off type is left out, its value kept in
+    /// the workout metadata; a never-asked type throws `.notAuthorized`
+    /// before anything is built, holding the workout until it's asked);
     /// metadata (architecture.md D4) is stamped via
     /// `addMetadata` before finishing, satisfying WP-12 step 4.
     ///
@@ -297,6 +323,13 @@ public final class HealthKitWriter: Sendable {
             metadataDictionary["healthloom.energyKilocalories"] = energyKilocalories
         }
 
+        // Decided before `beginCollection`, so a held workout leaves no
+        // half-built workout behind.
+        let distanceType = try attachmentType(
+            workout.distanceMeters == nil ? nil : Self.distanceIdentifier(for: workout.activityType)
+        )
+        let energyType = try attachmentType(workout.energyKilocalories == nil ? nil : .activeEnergyBurned)
+
         do {
             try await builder.beginCollection(at: workout.start)
 
@@ -316,17 +349,14 @@ public final class HealthKitWriter: Sendable {
             // workout object — no duplication there). Roles come from
             // `MappedMetadata.workoutAttachmentRoles` (round-8 item 2)
             // so the cleanup deletes exactly what was stamped.
-            // An attachment type the user hasn't let HealthLoom write
-            // (Health settings: swimming distance off, say) is left out:
+            // An attachment type the user turned off (Health settings:
+            // swimming distance off, say) is left out (`attachmentType`):
             // its value already rides the workout metadata above, and
             // attaching it made HealthKit refuse the whole workout ("Not
             // authorized") -- which failed the exercise run every time,
             // froze its cursor and dropped every deferred-session link
             // with it (the duplicated rows in Activities).
-            if let distanceMeters = workout.distanceMeters,
-               let distanceIdentifier = Self.distanceIdentifier(for: workout.activityType),
-               let distanceType = HKObjectType.quantityType(forIdentifier: distanceIdentifier),
-               canShare(distanceType) {
+            if let distanceMeters = workout.distanceMeters, let distanceType {
                 samples.append(
                     HKQuantitySample(
                         type: distanceType,
@@ -337,9 +367,7 @@ public final class HealthKitWriter: Sendable {
                     )
                 )
             }
-            if let energyKilocalories = workout.energyKilocalories,
-               let energyType = HKObjectType.quantityType(forIdentifier: .activeEnergyBurned),
-               canShare(energyType) {
+            if let energyKilocalories = workout.energyKilocalories, let energyType {
                 samples.append(
                     HKQuantitySample(
                         type: energyType,

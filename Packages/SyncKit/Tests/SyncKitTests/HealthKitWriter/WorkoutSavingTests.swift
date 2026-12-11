@@ -182,20 +182,19 @@ import Testing
         #expect(mockBuilder.calls.last == .finishWorkout)
     }
 
-    // catches: only `.sharingDenied` treated as unwritable -- a type never
-    // asked about (`.notDetermined`, e.g. added after onboarding) fails the
-    // save just the same.
-    @Test func undeterminedEnergyTypeIsLeftOutToo() async throws {
+    // catches: a type never asked about (`.notDetermined`, e.g. added
+    // after onboarding) treated like a denial -- the workout saved without
+    // its energy sample, and once the type is allowed the existence query
+    // skips that workout for good, so the sample never arrives.
+    @Test func undeterminedEnergyTypeHoldsTheWholeWorkout() async throws {
         let energy = try #require(HKObjectType.quantityType(forIdentifier: .activeEnergyBurned))
         let (writer, mockBuilder) = Self.writer(denying: [energy: .notDetermined])
 
-        _ = try await writer.saveWorkout(Self.workout(distanceMeters: 5000, energyKilocalories: 300))
+        await #expect(throws: HealthKitWriterError.notAuthorized) {
+            try await writer.saveWorkout(Self.workout(distanceMeters: 5000, energyKilocalories: 300))
+        }
 
-        #expect(mockBuilder.lastAddedSamples.count == 1) // distance only
-        #expect(mockBuilder.lastAddedSamples.first?.sampleType
-            == HKObjectType.quantityType(forIdentifier: .distanceWalkingRunning))
-        #expect(mockBuilder.lastMetadata["healthloom.energyKilocalories"] as? Double == 300.0)
-        #expect(mockBuilder.calls.last == .finishWorkout)
+        #expect(mockBuilder.calls.isEmpty, "held before beginCollection: no half-built workout")
     }
 
     @Test func neitherDistanceNorEnergySampleIsAddedWhenBothAreNil() async throws {

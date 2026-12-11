@@ -264,12 +264,21 @@ nonisolated public enum SyncStatus: String, Sendable, Equatable, Codable {
     /// allowed) and the row shows `needsPermissionText` instead.
     case needsPermission
 
+    /// The short label for a `.needsPermission` type, where a row has room
+    /// for a value only (the first-sync summary). Opens `needsPermissionText`.
+    public static let needsPermissionLabel = "Needs Apple Health access"
+
+    /// The Settings button that re-asks for still-unasked Health types --
+    /// THE title, shown on the button and named by `needsPermissionText`,
+    /// so a rename can't leave the guidance pointing at a missing button.
+    public static let healthSharingButtonTitle = "Update Apple Health Sharing"
+
     /// What a row shows for `.needsPermission` -- THE wording for the Data
-    /// tab, the Sync Log and its export. Names the in-app repair (Settings
-    /// → Apple Health Sharing re-asks only for still-unasked types) and
-    /// the system screen for a type that was turned off.
+    /// tab, Backfill, the first-sync summary, the Sync Log and its export.
+    /// Names the in-app repair and the system screen for a type that was
+    /// turned off.
     public static let needsPermissionText =
-        "Needs Apple Health access: tap Update Apple Health Sharing in Settings, or turn it on in iOS Settings › Privacy & Security › Health › HealthLoom."
+        "\(needsPermissionLabel): tap \(healthSharingButtonTitle) in Settings, or turn it on in iOS Settings › Privacy & Security › Health › HealthLoom."
 }
 
 /// One type's outcome from `SyncEngine.sync(type:)`/`.syncAll(types:)` (WP-09

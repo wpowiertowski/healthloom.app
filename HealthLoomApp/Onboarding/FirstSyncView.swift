@@ -67,7 +67,7 @@ struct FirstSyncView: View {
                 .padding(.top, 20)
                 .accessibilityIdentifier("onboarding.firstSync.summary")
                 // Once, under the rows: the step that unblocks every
-                // "Needs access" row.
+                // needs-permission row.
                 if outcomes.contains(where: { FirstSyncRowState($0.status) == .needsPermission }) {
                     Text(SyncStatus.needsPermissionText)
                         .font(Theme.font(Theme.Step.caption, .regular, relativeTo: .footnote))
@@ -135,7 +135,7 @@ private struct FirstSyncOutcomeRow: View {
         // interpolated numbers by default (see SyncTypeRow.swift's note on
         // the same gotcha, found via a real simulator run).
         case .synced: return String(outcome.itemCount) + " item(s)"
-        case .needsPermission: return "Needs access"
+        case .needsPermission: return SyncStatus.needsPermissionLabel
         case .failed: return "Failed"
         }
     }
@@ -143,7 +143,7 @@ private struct FirstSyncOutcomeRow: View {
     private var accessibilityText: String {
         switch state {
         case .synced: return "\(outcome.dataType.rawValue): \(outcome.itemCount) items"
-        case .needsPermission: return "\(outcome.dataType.rawValue): needs Apple Health access"
+        case .needsPermission: return "\(outcome.dataType.rawValue): \(SyncStatus.needsPermissionLabel)"
         case .failed: return "\(outcome.dataType.rawValue): failed"
         }
     }

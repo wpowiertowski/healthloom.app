@@ -113,3 +113,18 @@ public struct AppDataWipeReport: Sendable, Hashable {
         deletedCounts.values.reduce(0, +)
     }
 }
+
+/// What HealthKit lets this app write for one type
+/// (`HealthKitWriter.shareAccess(for:)`).
+nonisolated enum ShareAccess: Sendable, Equatable {
+    /// `.sharingAuthorized`.
+    case allowed
+    /// The user turned the type off: a deliberate choice, so a caller that
+    /// can do without the type leaves it out.
+    case denied
+    /// Never asked about on this install (`.notDetermined`): the launch
+    /// catch-up will ask, so a caller holds the write (`.notAuthorized`,
+    /// reported as `SyncStatus.needsPermission`, cursor held) instead of
+    /// writing around the type for good.
+    case notAsked
+}

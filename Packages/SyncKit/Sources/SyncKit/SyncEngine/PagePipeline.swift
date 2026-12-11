@@ -271,17 +271,29 @@ nonisolated struct PagePipeline: Sendable {
                 // spec's stamp here (same error, same fail-loud).
                 try Self.checkedWorkoutUUID(workout, baseID: point.id)
                 guard !known.contains(point.id) else { continue }
+                // Re-checked per point (no snapshot): access can change
+                // mid-walk.
+                switch await writer.shareAccess(for: HKObjectType.workoutType()) {
+                case .allowed:
+                    break
                 // Workouts turned off in Health settings: keep the session
                 // in HealthLoom (a `LocalSample`, shown in Activities like a
                 // deferred one) instead of failing the save with "Not
                 // authorized" -- a failure that froze the cursor and threw
                 // away every deferred-session link in the run, every run.
-                // Re-checked per point (no snapshot): the user can turn
-                // workouts back on mid-walk.
-                guard await writer.canShare(HKObjectType.workoutType()) else {
+                // A deliberate choice, so the span moves on; turning
+                // workouts back on later doesn't rewrite these sessions
+                // (Backfill's restart-history walk does).
+                case .denied:
                     known.insert(point.id)
                     localOnlyPoints.append(point)
                     continue
+                // Never asked: hold the span (`.needsPermission`, cursor
+                // held) until the launch catch-up asks. Kept local, the
+                // cursor would move past the session and it would never
+                // reach Apple Health once workouts are allowed.
+                case .notAsked:
+                    throw HealthKitWriterError.notAuthorized
                 }
                 _ = try await writer.saveWorkout(workout)
                 known.insert(point.id)
