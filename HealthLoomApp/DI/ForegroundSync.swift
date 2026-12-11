@@ -146,20 +146,23 @@ extension ForegroundSync {
     @discardableResult
     func startManualSync(whileRunning: WhileRunning) -> Task<Void, Never>? {
         guard !gates.wipeLatched(), !gates.googleSkipped() else { return nil }
-        guard isRunning else { return start(types: gates.types()) }
         switch whileRunning {
         case .skip: break
+        // Owed until a run later than the current (or last) one finishes
+        // without iOS cutting it short -- the one this starts, if idle.
         case .runAfter: requestedDuring = runGeneration
         }
+        guard isRunning else { return start(types: gates.types()) }
         return nil
     }
 
     /// Starts a request a cut-short run left waiting (iOS ran out of
     /// background time before it could start). Called when the app becomes
-    /// active; does nothing when none is waiting.
+    /// active; does nothing when none is waiting, or while a run is under
+    /// way (that run clears the request or starts its follow-up).
     @discardableResult
     func resumeRequestedSync() -> Task<Void, Never>? {
-        guard rerunRequested else { return nil }
+        guard rerunRequested, !isRunning else { return nil }
         return startManualSync(whileRunning: .runAfter)
     }
 }

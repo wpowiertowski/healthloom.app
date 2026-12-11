@@ -7210,8 +7210,8 @@ Review of PR #98 (F1–F7):
     safe reading, and the wipe's `deleteAllAppData` throws such a refusal.
 - **N2 + N5:** SyncKit's `SessionWorkoutMatcher` (in `WatchCoverage.swift`) is now the
   single session→workout rule.
-  - Placement order: imported-as-workout, then a readable link, then a coverage match,
-    then an unreadable link, else standalone.
+  - Placement order (since R2): a readable link, then imported-as-workout, then a coverage
+    match (watch priority on, X3), then an unreadable link, else standalone.
   - Used by the Activities consolidator and by the coach's `workoutsField`.
     `WorkoutRecord` gained `externalID` and `ExerciseSupplement` gained `end`.
   - A padded date-span check runs before the per-window coverage scan.
@@ -7335,3 +7335,17 @@ Round 6 was clean. Two non-blocking items are fixed and two are recorded as deci
   > stored deferral reason, and since this PR a failed run keeps its links.
 
 **Tests:** a follow-up cut short leaves the request, and the app's return syncs it.
+
+### WP-88 (review round 7 follow-ups)
+
+Round 7 was clean. These are its remaining non-blocking items:
+- **AA1:** a grant made while no run is under way is recorded too. If iOS cuts the run
+  it starts short, the app's return still re-syncs.
+- **AA2:** `resumeRequestedSync` does nothing while a run is under way. That run clears
+  the request or starts its follow-up, so no extra full pass is queued.
+- **AA3:** the N2 + N5 placement-order note matches `SessionWorkoutMatcher`.
+
+**Tests:**
+- A grant while idle survives a cut-short run, and a return during the resumed run
+  queues nothing.
+- The follow-up's background time begins before the earlier run's ends.

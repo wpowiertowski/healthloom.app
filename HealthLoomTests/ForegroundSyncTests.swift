@@ -23,6 +23,8 @@ import Testing
         var backgroundTimeBegun = 0
         var backgroundTimeEnded = 0
         var backgroundTimeEndedDuringSync: [Int] = []
+        /// How many assertions had ended as each one began.
+        var backgroundTimeEndedAtBegin: [Int] = []
         var expire: (@MainActor @Sendable () -> Void)?
         var sawCancellation = false
 
@@ -30,6 +32,7 @@ import Testing
         /// out of background time.
         var backgroundTime: BackgroundTime {
             BackgroundTime { _, expired in
+                self.backgroundTimeEndedAtBegin.append(self.backgroundTimeEnded)
                 self.backgroundTimeBegun += 1
                 self.expire = expired
                 return { self.backgroundTimeEnded += 1 }
@@ -319,10 +322,44 @@ import Testing
         #expect(recorder.synced == [.steps, .heartRate])
         #expect(expiredFollowUp)
         #expect(sync.rerunRequested)
+        // The follow-up's background time began before the first run's ended.
+        #expect(recorder.backgroundTimeEndedAtBegin == [0, 0])
 
         let resumed = try #require(sync.resumeRequestedSync())
         await resumed.value
         #expect(recorder.synced == [.steps, .heartRate, .heartRate])
+        #expect(!sync.rerunRequested)
+    }
+
+    // catches: a grant made with nothing syncing forgotten when iOS cuts
+    // its run short (the app's return had nothing to resume), or a return
+    // during a run that already covers the request queuing another pass.
+    @Test func aGrantWhileIdleSurvivesACutShortRun() async throws {
+        let recorder = Recorder()
+        let gates = Gates()
+        var expired = false
+        var foreground: ForegroundSync?
+        foreground = ForegroundSync(backgroundTime: recorder.backgroundTime, gates: gates.seam) { type in
+            recorder.synced.append(type)
+            if !expired, let expire = recorder.expire {
+                expired = true
+                expire()
+            } else {
+                // The app returns while the resumed run is under way.
+                recorder.secondStartWasRefused = foreground?.resumeRequestedSync() == nil
+            }
+        }
+        let sync = try #require(foreground)
+        let grant = try #require(sync.startManualSync(whileRunning: .runAfter))
+        await grant.value
+        #expect(expired)
+        #expect(sync.rerunRequested)
+
+        let resumed = try #require(sync.resumeRequestedSync())
+        await resumed.value
+        await waitUntilIdle(sync)
+        #expect(recorder.secondStartWasRefused == true)
+        #expect(recorder.synced == [.steps, .steps])
         #expect(!sync.rerunRequested)
     }
 }
