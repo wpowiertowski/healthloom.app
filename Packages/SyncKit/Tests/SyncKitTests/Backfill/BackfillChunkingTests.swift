@@ -562,6 +562,79 @@ actor StopFlag {
         }
     }
 }
+
+// MARK: - Needs permission (WP-88)
+
+extension BackfillChunkingTests {
+    // catches: backfill reporting a never-asked Health type as a red
+    // "HealthKit: not authorized" error that retrying can't fix, or
+    // advancing the cursor past the refused window.
+    @Test func authorizationRefusalSuspendsForPermissionAndHoldsTheCursor() async throws {
+        let container = try CoreModel.makeContainer(inMemory: true)
+        let store = MockHealthStore()
+        store.existingExternalIDsError = .notAuthorized
+        let mock = MockGoogleReconcileClient()
+        mock.setPage(type: .steps, pageToken: nil, page: Page(points: [], nextPageToken: nil))
+        let coordinator = Self.makeCoordinator(
+            client: mock,
+            writer: HealthKitWriter(store: store),
+            container: container,
+            clock: TestSyncClock(Self.fixedNow)
+        )
+        let outcome = await coordinator.runNextChunk(for: .steps)
+        #expect(outcome == .suspendedNeedsPermission)
+        let state = try #require(try BackfillTestFixtures.syncState(container, type: .steps))
+        #expect(state.backfillStatus == SyncStatus.needsPermission.rawValue)
+        #expect(state.backfillError == nil)
+        #expect(state.backfillCursor == nil, "the cursor never moved off its unstarted value")
+        let status = await coordinator.status(for: .steps)
+        #expect(status.issue == .needsPermission)
+        #expect(status.lastError == nil)
+        #expect(!status.isComplete)
+    }
+
+    // catches: a status read that drops the error message, shows a stale
+    // message after a clean chunk, or reads needsPermission as healthy.
+    @Test func rowIssueFollowsThePersistedBackfillStatus() {
+        let state = SyncState(dataType: GoogleDataType.steps.rawValue)
+        state.backfillStatus = SyncStatus.error.rawValue
+        state.backfillError = "Google 500"
+        #expect(BackfillCoordinator.issue(for: state) == .error("Google 500"))
+        state.backfillStatus = SyncStatus.needsPermission.rawValue
+        state.backfillError = nil
+        #expect(BackfillCoordinator.issue(for: state) == .needsPermission)
+        state.backfillStatus = SyncStatus.ok.rawValue
+        state.backfillError = "Google 500"
+        #expect(BackfillCoordinator.issue(for: state) == nil)
+        #expect(BackfillCoordinator.issue(for: nil) == nil)
+    }
+
+    // catches: a loop that spins every 2 s for process lifetime retrying
+    // a type HealthKit won't accept until the user acts.
+    @Test func permissionBlockedLoopExits() async throws {
+        let container = try CoreModel.makeContainer(inMemory: true)
+        let store = MockHealthStore()
+        store.existingExternalIDsError = .notAuthorized
+        let mock = MockGoogleReconcileClient()
+        mock.setPage(type: .steps, pageToken: nil, page: Page(points: [], nextPageToken: nil))
+        let coordinator = Self.makeCoordinator(
+            client: mock,
+            writer: HealthKitWriter(store: store),
+            container: container,
+            clock: TestSyncClock(Self.fixedNow)
+        )
+        await coordinator.start()
+        let start = Date.now
+        while await coordinator.isLoopRunning {
+            await Task.yield()
+            if Date.now.timeIntervalSince(start) > 10 {
+                Issue.record("permission-blocked loop never exited")
+                break
+            }
+        }
+        #expect(!(await coordinator.isLoopRunning))
+    }
+}
 #endif
 
 // MARK: - Restart (WP-62)

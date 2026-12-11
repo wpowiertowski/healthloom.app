@@ -209,6 +209,13 @@ public nonisolated enum BackfillChunkOutcome: Sendable, Equatable {
     /// from `.alreadyDone` (which means "caught up"): re-enabling the
     /// type resumes its walk from the untouched cursor.
     case suspendedDisabled
+    /// Stopped: HealthKit refused for authorization
+    /// (`HealthKitWriterError.notAuthorized`). Not a failure retrying can
+    /// fix, so no error row: `backfillStatus` records
+    /// `SyncStatus.needsPermission`, the cursor holds, and the walk
+    /// resumes from it once access is granted. A stable no-work outcome
+    /// for the loop, like `.suspendedDisabled`.
+    case suspendedNeedsPermission
     /// The chunk's pull/map/write failed; the type's `backfillCursor` is
     /// left untouched (same "leave the cursor, retry next time" posture as
     /// `SyncEngine`'s incremental cursor -- architecture.md D3/D4's
@@ -234,13 +241,31 @@ public nonisolated struct BackfillTypeStatus: Sendable, Equatable {
     /// The boundary date the *current* horizon selection targets.
     public var horizonDate: Date
     public var isComplete: Bool
-    public var lastError: String?
+    /// Why the walk is stuck, if it is: one enum, so a row can't be both
+    /// errored and waiting on permission.
+    public var issue: Issue?
 
-    public init(dataType: GoogleDataType, reachedDate: Date?, horizonDate: Date, isComplete: Bool, lastError: String?) {
+    /// What stops a type's walk until something changes.
+    public nonisolated enum Issue: Sendable, Equatable {
+        /// The last chunk failed with this (redacted) message.
+        case error(String)
+        /// HealthKit refused for authorization; the row shows
+        /// `SyncStatus.needsPermissionText`.
+        case needsPermission
+    }
+
+    public init(dataType: GoogleDataType, reachedDate: Date?, horizonDate: Date, isComplete: Bool, issue: Issue?) {
         self.dataType = dataType
         self.reachedDate = reachedDate
         self.horizonDate = horizonDate
         self.isComplete = isComplete
-        self.lastError = lastError
+        self.issue = issue
+    }
+
+    /// The failed chunk's message; `nil` for a healthy or
+    /// permission-blocked type.
+    public var lastError: String? {
+        if case .error(let message) = issue { return message }
+        return nil
     }
 }

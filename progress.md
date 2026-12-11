@@ -7139,7 +7139,24 @@ authorization refusal reports needsPermission with no error and no cursor advanc
 exporter prints the guidance. The launch check asks about the same sets the sheet
 requests, and asks nothing without health data. Background success includes needsPermission.
 
-**Not done:** backfill still reports `.notAuthorized` as an error string, because
-`BackfillTypeStatus` has no permission state. `FirstSyncView` counts needsPermission as not
-succeeded. Nothing here was compiled locally (no Swift toolchain in this container), so the
-PR's CI is the first build.
+**Backfill + first sync (same PR):**
+- `BackfillCoordinator` classifies `.notAuthorized` as SyncEngine does. A chunk returns
+  `.suspendedNeedsPermission`, records `backfillStatus = needsPermission` with no error, and
+  holds the cursor. The loop treats it as a stable no-work outcome, like disabled, so it
+  exits instead of retrying every 2 s; `BackfillView` restarts it via `start()`.
+- `BackfillTypeStatus.lastError` became `issue: Issue?` (`.error(String)` /
+  `.needsPermission`), so a row can't be both. `lastError` stays as a derived read.
+  `BackfillCoordinator.issue(for:)` switches over `SyncStatus` exhaustively.
+  `BackfillTypeRow` shows `SyncStatus.needsPermissionText` in plain secondary text with no
+  attention bar.
+- `FirstSyncView`: the new `FirstSyncRowState` maps `SyncStatus` exhaustively. A
+  needs-permission type reads "Needs access" with no rust bar, and the guidance appears
+  once under the rows.
+
+**Tests (backfill + first sync):** a backfill authorization refusal suspends for
+permission, records no error, holds the cursor and reports `.needsPermission`. The row
+issue follows the persisted status. A permission-blocked loop exits. Each `SyncStatus`
+maps to its first-sync row.
+
+Nothing here was compiled locally (no Swift toolchain in this container), so the PR's CI
+is the first build.

@@ -318,8 +318,23 @@ public actor BackfillCoordinator {
             reachedDate: reachedDate,
             horizonDate: horizonDate,
             isComplete: isComplete,
-            lastError: syncState?.backfillStatus == SyncStatus.error.rawValue ? syncState?.backfillError : nil
+            issue: Self.issue(for: syncState)
         )
+    }
+
+    /// The row's issue from the persisted backfill status, through
+    /// `SyncStatus` so a new status is a compile error here, not a
+    /// silently healthy row.
+    nonisolated static func issue(for syncState: SyncState?) -> BackfillTypeStatus.Issue? {
+        guard let syncState, let status = SyncStatus(rawValue: syncState.backfillStatus) else { return nil }
+        switch status {
+        case .error:
+            return syncState.backfillError.map(BackfillTypeStatus.Issue.error)
+        case .needsPermission:
+            return .needsPermission
+        case .ok, .cancelled:
+            return nil
+        }
     }
 
     public func statuses() async -> [BackfillTypeStatus] {
@@ -556,6 +571,14 @@ public actor BackfillCoordinator {
                 try? context.save()
                 return .suspendedCancelled
             }
+            // Same classification as SyncEngine's catch: an authorization
+            // refusal is a step for the user, not an error row.
+            if (effective as? HealthKitWriterError) == .notAuthorized {
+                syncState.backfillStatus = SyncStatus.needsPermission.rawValue
+                syncState.backfillError = nil
+                try? context.save()
+                return .suspendedNeedsPermission
+            }
             // `effective`, not the wrapper (same ledger-hygiene reason
             // as SyncEngine's catch).
             let message = SyncLogRedactor.redact(String(describing: effective))
@@ -586,9 +609,12 @@ public actor BackfillCoordinator {
             // and MainActor hops every 2s for process lifetime, with no
             // UI surface. Transient states (busy, failed, cancelled,
             // fresh chunks) keep retrying; only the STABLE no-work
-            // outcomes — done or disabled — exit. Re-enabling restarts
+            // outcomes — done, disabled, or waiting on Health
+            // permission — exit. Re-enabling or granting access restarts
             // via `start()` (the view polls `isLoopRunning`).
-            let idle = results.values.allSatisfy { $0 == .alreadyDone || $0 == .suspendedDisabled }
+            let idle = results.values.allSatisfy {
+                $0 == .alreadyDone || $0 == .suspendedDisabled || $0 == .suspendedNeedsPermission
+            }
             if idle { break }
             try? await sleeper.sleep(seconds: configuration.interChunkDelay)
         }
