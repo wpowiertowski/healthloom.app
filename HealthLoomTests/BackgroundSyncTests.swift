@@ -74,6 +74,8 @@ private final class BGRecordingHealthStore: HealthStoreProtocol, @unchecked Send
     func deleteAllAppData(
         ofType objectType: HKObjectType
     ) async throws(HealthKitWriterError) -> Int { 0 }
+
+    func sharingStatus(for objectType: HKObjectType) -> HKAuthorizationStatus { .sharingAuthorized }
 }
 
 @Suite("BackgroundSync toggle filtering")
@@ -151,5 +153,8 @@ struct BackgroundSyncToggleTests {
         #expect(HealthLoomBackgroundSync.backgroundTaskSucceeded([outcome(.ok), outcome(.cancelled)]))
         #expect(!HealthLoomBackgroundSync.backgroundTaskSucceeded([outcome(.error)]))
         #expect(!HealthLoomBackgroundSync.backgroundTaskSucceeded([outcome(.ok), outcome(.error)]))
+        // catches: a type waiting on Apple Health access reported as a
+        // failed task every wake -- a state only the user can change.
+        #expect(HealthLoomBackgroundSync.backgroundTaskSucceeded([outcome(.ok), outcome(.needsPermission)]))
     }
 }

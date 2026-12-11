@@ -180,7 +180,8 @@ struct WorkoutsFieldTests {
     func empty() {
         #expect(
             KnowledgeDerivation.workoutsField(
-                workouts: [], exerciseSupplements: [], windowDays: 30, asOf: .now, source: "HealthKit"
+                workouts: [], exerciseSupplements: [], windowDays: 30, asOf: .now, source: "HealthKit",
+                foldsByCoverage: true
             ) == nil
         )
     }
@@ -191,17 +192,19 @@ struct WorkoutsFieldTests {
         let workouts = [
             WorkoutRecord(
                 id: workoutID, start: day(0), end: day(0).addingTimeInterval(1800),
-                activityName: "Running", totalEnergyKilocalories: 300, totalDistanceMeters: 5000
+                activityName: "Running", totalEnergyKilocalories: 300, totalDistanceMeters: 5000, externalID: nil
             ),
         ]
         let supplements = [
             ExerciseSupplement(
-                externalID: "ext-1", linkedWatchWorkoutUUID: workoutID, start: day(0), source: "Fitbit Air",
+                externalID: "ext-1", linkedWatchWorkoutUUID: workoutID, start: day(0),
+                end: day(0).addingTimeInterval(1800), source: "Fitbit Air",
                 activityName: "Running", distanceMeters: 5000, energyKilocalories: 320
             ),
         ]
         let field = KnowledgeDerivation.workoutsField(
-            workouts: workouts, exerciseSupplements: supplements, windowDays: 30, asOf: .now, source: "HealthKit"
+            workouts: workouts, exerciseSupplements: supplements, windowDays: 30, asOf: .now, source: "HealthKit",
+            foldsByCoverage: true
         )
         #expect(field?.displayText == "1 workout in the last 30 days: 1\u{00D7} Running.")
     }
@@ -211,17 +214,19 @@ struct WorkoutsFieldTests {
         let workouts = [
             WorkoutRecord(
                 id: UUID(), start: day(0), end: day(0).addingTimeInterval(1800),
-                activityName: "Cycling", totalEnergyKilocalories: nil, totalDistanceMeters: nil
+                activityName: "Cycling", totalEnergyKilocalories: nil, totalDistanceMeters: nil, externalID: nil
             ),
         ]
         let supplements = [
             ExerciseSupplement(
-                externalID: "ext-2", linkedWatchWorkoutUUID: nil, start: day(0), source: "Fitbit Air",
+                externalID: "ext-2", linkedWatchWorkoutUUID: nil, start: day(0).addingTimeInterval(4 * 3600),
+                end: day(0).addingTimeInterval(5 * 3600), source: "Fitbit Air",
                 activityName: "Running", distanceMeters: nil, energyKilocalories: nil
             ),
         ]
         let field = KnowledgeDerivation.workoutsField(
-            workouts: workouts, exerciseSupplements: supplements, windowDays: 30, asOf: .now, source: "HealthKit"
+            workouts: workouts, exerciseSupplements: supplements, windowDays: 30, asOf: .now, source: "HealthKit",
+            foldsByCoverage: true
         )
         #expect(field?.displayText.contains("2 workouts in the last 30 days") == true)
         #expect(field?.displayText.contains("plus 1 Fitbit Air session not currently linked") == true)
@@ -233,30 +238,109 @@ struct WorkoutsFieldTests {
         let absent = UUID()
         let supplements = ["ext-3", "ext-3b"].map { externalID in
             ExerciseSupplement(
-                externalID: externalID, linkedWatchWorkoutUUID: absent, start: day(0), source: "Fitbit Air",
+                externalID: externalID, linkedWatchWorkoutUUID: absent, start: day(0),
+                end: day(0).addingTimeInterval(1800), source: "Fitbit Air",
                 activityName: "Swimming", distanceMeters: nil, energyKilocalories: nil
             )
         }
         let field = KnowledgeDerivation.workoutsField(
-            workouts: [], exerciseSupplements: supplements, windowDays: 30, asOf: .now, source: "HealthKit"
+            workouts: [], exerciseSupplements: supplements, windowDays: 30, asOf: .now, source: "HealthKit",
+            foldsByCoverage: true
         )
         #expect(field?.displayText == "1 workout in the last 30 days; plus 1 Fitbit Air session not currently linked to a watch workout.")
+    }
+
+    // catches: the coach trusting only the stored link -- a session whose
+    // deferral link was lost (a failed run) counted as a second activity
+    // next to the watch workout it duplicates, while Activities folds it.
+    @Test("an unlinked session matching a readable watch workout is that workout")
+    func unlinkedSessionMatchingAWorkoutIsNotDoubleCounted() {
+        let workouts = [
+            WorkoutRecord(
+                id: UUID(), start: day(0), end: day(0).addingTimeInterval(2040),
+                activityName: "Running", totalEnergyKilocalories: nil, totalDistanceMeters: nil, externalID: nil
+            ),
+        ]
+        let supplements = [
+            ExerciseSupplement(
+                externalID: "ext-6", linkedWatchWorkoutUUID: nil, start: day(0),
+                end: day(0).addingTimeInterval(2400), source: "Fitbit Air",
+                activityName: "Running", distanceMeters: nil, energyKilocalories: nil
+            ),
+        ]
+        let field = KnowledgeDerivation.workoutsField(
+            workouts: workouts, exerciseSupplements: supplements, windowDays: 30, asOf: .now, source: "HealthKit",
+            foldsByCoverage: true
+        )
+        #expect(field?.displayText == "1 workout in the last 30 days: 1\u{00D7} Running.")
+    }
+
+    // catches: the coach merging a session into an overlapping workout
+    // with watch priority off, where Activities lists both.
+    @Test("with watch priority off an overlapping unlinked session counts on its own")
+    func watchPriorityOffCountsTheSessionSeparately() {
+        let workouts = [
+            WorkoutRecord(
+                id: UUID(), start: day(0), end: day(0).addingTimeInterval(2040),
+                activityName: "Running", totalEnergyKilocalories: nil, totalDistanceMeters: nil, externalID: nil
+            ),
+        ]
+        let supplements = [
+            ExerciseSupplement(
+                externalID: "ext-8", linkedWatchWorkoutUUID: nil, start: day(0),
+                end: day(0).addingTimeInterval(2400), source: "Fitbit Air",
+                activityName: "Running", distanceMeters: nil, energyKilocalories: nil
+            ),
+        ]
+        let field = KnowledgeDerivation.workoutsField(
+            workouts: workouts, exerciseSupplements: supplements, windowDays: 30, asOf: .now, source: "HealthKit",
+            foldsByCoverage: false
+        )
+        #expect(field?.displayText.contains("2 workouts in the last 30 days") == true)
+    }
+
+    // catches: a session HealthLoom also imported as a workout (Workouts
+    // turned back on, history re-walked) counted twice -- once as the
+    // workout, once as its leftover LocalSample row.
+    @Test("a session imported as a workout counts once")
+    func importedSessionCountsOnce() {
+        let workouts = [
+            WorkoutRecord(
+                id: UUID(), start: day(0), end: day(0).addingTimeInterval(1800),
+                activityName: "Swimming", totalEnergyKilocalories: nil, totalDistanceMeters: nil, externalID: "ext-7"
+            ),
+        ]
+        let supplements = [
+            ExerciseSupplement(
+                externalID: "ext-7", linkedWatchWorkoutUUID: nil, start: day(0),
+                end: day(0).addingTimeInterval(1800), source: "Fitbit Air",
+                activityName: "Swimming", distanceMeters: nil, energyKilocalories: nil
+            ),
+        ]
+        let field = KnowledgeDerivation.workoutsField(
+            workouts: workouts, exerciseSupplements: supplements, windowDays: 30, asOf: .now, source: "HealthKit",
+            foldsByCoverage: true
+        )
+        #expect(field?.displayText == "1 workout in the last 30 days: 1\u{00D7} Swimming.")
     }
 
     @Test("unlinked supplements from different sources fall back to a generic label")
     func unlinkedSupplementsMixedSources() {
         let supplements = [
             ExerciseSupplement(
-                externalID: "ext-4", linkedWatchWorkoutUUID: nil, start: day(0), source: "Fitbit Air",
+                externalID: "ext-4", linkedWatchWorkoutUUID: nil, start: day(0),
+                end: day(0).addingTimeInterval(1800), source: "Fitbit Air",
                 activityName: "Running", distanceMeters: nil, energyKilocalories: nil
             ),
             ExerciseSupplement(
-                externalID: "ext-5", linkedWatchWorkoutUUID: nil, start: day(0), source: "Pixel Watch",
+                externalID: "ext-5", linkedWatchWorkoutUUID: nil, start: day(0),
+                end: day(0).addingTimeInterval(1800), source: "Pixel Watch",
                 activityName: "Cycling", distanceMeters: nil, energyKilocalories: nil
             ),
         ]
         let field = KnowledgeDerivation.workoutsField(
-            workouts: [], exerciseSupplements: supplements, windowDays: 30, asOf: .now, source: "HealthKit"
+            workouts: [], exerciseSupplements: supplements, windowDays: 30, asOf: .now, source: "HealthKit",
+            foldsByCoverage: true
         )
         #expect(field?.displayText.contains("plus 2 other sessions not currently linked") == true)
     }

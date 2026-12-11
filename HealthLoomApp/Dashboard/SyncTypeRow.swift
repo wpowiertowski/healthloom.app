@@ -27,6 +27,7 @@
 
 import CoreModel
 import SwiftUI
+import SyncKit
 
 struct SyncTypeRow: View {
     let type: GoogleDataType
@@ -68,12 +69,21 @@ struct SyncTypeRow: View {
                         accessibilityIdentifier: "dashboard.row.\(type.rawValue).error"
                     )
                 }
+                // A step for the user, not a fault: plain secondary text,
+                // never the error styling above.
+                if needsPermission {
+                    Text(SyncStatus.needsPermissionText)
+                        .font(Theme.font(Theme.Step.caption, .regular, relativeTo: .caption2))
+                        .foregroundStyle(Theme.secondary)
+                        .accessibilityIdentifier("dashboard.row.\(type.rawValue).needsPermission")
+                }
             }
             .padding(.horizontal, 16).padding(.vertical, 13)
         }
     }
 
-    private var isErrored: Bool { state?.lastStatus == "error" }
+    private var isErrored: Bool { state?.lastStatus == SyncStatus.error.rawValue }
+    private var needsPermission: Bool { state?.lastStatus == SyncStatus.needsPermission.rawValue }
 
     private var displayName: String {
         switch type {
@@ -90,7 +100,7 @@ struct SyncTypeRow: View {
     /// 2 pt bar and `Theme.accentDeep` error text, so the state is never
     /// carried by dot color alone. See ThemedChrome.swift's "Status colors".
     private var statusDotColor: Color {
-        state?.lastStatus == "ok" ? Theme.accent : Theme.gray
+        state?.lastStatus == SyncStatus.ok.rawValue ? Theme.accent : Theme.gray
     }
 
     private var lastSyncedText: String {

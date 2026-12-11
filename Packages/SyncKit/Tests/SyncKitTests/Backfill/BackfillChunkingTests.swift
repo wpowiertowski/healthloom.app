@@ -329,53 +329,63 @@ actor StopFlag {
         #expect(await resolver.trackedRunCount() == 0)
     }
 
-    @Test func failedChunkLeavesNoLinkResidueOnSurvivingRows() async throws {
-        // Round-9 item 7: the exercised session records a link for its
-        // row, then page 2 fails. The upsert rolls back — but the row
-        // PRE-EXISTED (committed before the run), so it survives. The
-        // old catch applied the drained links and `try?` saved them
-        // onto that survivor (stale link permanent — upsert never
-        // resets `linkedWatchWorkoutUUID`). Drained must mean DROPPED.
+    @Test func failedChunkLinksCommittedRowsButNotTheThrowingPagesSurvivors() async throws {
+        // Page 1 completes with a deferred session: the catch commits its
+        // row (round-10 item 14), so its link -- resolved in this same walk
+        // -- must be committed with it. Page 2 defers a session whose row
+        // PRE-EXISTED, then throws: that row isn't re-upserted, so its link
+        // must not land on the survivor (round-9 item 7 -- the upsert never
+        // resets `linkedWatchWorkoutUUID`, so a stale link went permanent).
+        // catches: a failed chunk leaving its committed deferred rows
+        // unlinked (listed twice in Activities while the type kept
+        // failing), AND a throwing page's link stamped on a survivor.
+        struct RefusedSave: Error {}
         let container = try CoreModel.makeContainer(inMemory: true)
         let clock = TestSyncClock(Self.fixedNow)
         let survivor = LocalSample(
-            externalID: "flip-link-1",
+            externalID: "flip-link-2",
             dataType: GoogleDataType.exercise.rawValue,
             payloadJSON: Data(),
-            start: BackfillTestFixtures.date("2026-07-09T10:02:00Z"),
-            end: BackfillTestFixtures.date("2026-07-09T10:43:00Z"),
+            start: BackfillTestFixtures.date("2026-07-09T10:05:00Z"),
+            end: BackfillTestFixtures.date("2026-07-09T10:38:00Z"),
             source: "flip"
         )
         let seed = ModelContext(container)
         seed.insert(survivor)
         try seed.save()
         let mock = MockGoogleReconcileClient()
-        let session = [TypeMapperFixtures.exercisePoint(
+        let committed = TypeMapperFixtures.exercisePoint(
             id: "flip-link-1",
             start: BackfillTestFixtures.date("2026-07-09T10:02:00Z"),
             end: BackfillTestFixtures.date("2026-07-09T10:43:00Z")
-        )]
-        mock.setScript(
-            type: .exercise,
-            pageToken: nil,
-            results: [.success(Page(points: session, nextPageToken: "flip-p2"))]
         )
-        mock.setScript(
-            type: .exercise,
-            pageToken: "flip-p2",
-            results: [.failure(.server(status: 500))]
+        let uncommitted = TypeMapperFixtures.exercisePoint(
+            id: "flip-link-2",
+            start: BackfillTestFixtures.date("2026-07-09T10:05:00Z"),
+            end: BackfillTestFixtures.date("2026-07-09T10:38:00Z")
         )
+        // Nothing covers 08:00: a workout save, which the builder refuses.
+        let refused = TypeMapperFixtures.exercisePoint(
+            id: "flip-solo",
+            start: BackfillTestFixtures.date("2026-07-09T08:00:00Z"),
+            end: BackfillTestFixtures.date("2026-07-09T08:45:00Z")
+        )
+        mock.setPage(type: .exercise, pageToken: nil, page: Page(points: [committed], nextPageToken: "flip-p2"))
+        mock.setPage(type: .exercise, pageToken: "flip-p2", page: Page(points: [uncommitted, refused], nextPageToken: nil))
+        let builder = MockWorkoutBuilder()
+        builder.finishError = RefusedSave()
+        let writer = HealthKitWriter(store: MockHealthStore(), workoutBuilderFactory: MockWorkoutBuilderFactory(builder: builder))
         let coverage = StubWatchCoverageProvider()
         coverage.windows = [WatchConflictResolverTests.morningRunWindow()]
         let resolver = WatchConflictResolver(
             coverageProvider: coverage,
-            writer: HealthKitWriter(store: MockHealthStore()),
+            writer: writer,
             preference: StubWatchPriorityPreference(enabled: true)
         )
         let coordinator = BackfillCoordinator(
             types: [.exercise],
             client: mock,
-            writer: HealthKitWriter(store: MockHealthStore()),
+            writer: writer,
             modelContainer: container,
             clock: clock,
             conflictFilter: resolver,
@@ -387,11 +397,12 @@ actor StopFlag {
             Issue.record("expected failed, got \(outcome)")
             return
         }
-        let survivors = try ModelContext(container).fetch(FetchDescriptor<LocalSample>(
-            predicate: #Predicate { $0.externalID == "flip-link-1" }
-        ))
-        let row = try #require(survivors.first)
-        #expect(row.linkedWatchWorkoutUUID == nil)
+        let rows = try ModelContext(container).fetch(FetchDescriptor<LocalSample>())
+        #expect(Set(rows.map(\.externalID)) == ["flip-link-1", "flip-link-2"])
+        let linked = try #require(rows.first { $0.externalID == "flip-link-1" })
+        #expect(linked.linkedWatchWorkoutUUID == WatchConflictResolverTests.watchWorkoutUUID)
+        let untouched = try #require(rows.first { $0.externalID == "flip-link-2" })
+        #expect(untouched.linkedWatchWorkoutUUID == nil)
         #expect(await resolver.trackedRunCount() == 0)
     }
 
@@ -549,6 +560,121 @@ actor StopFlag {
             Issue.record("expected re-enabled type to process, got \(outcome)")
             return
         }
+    }
+}
+
+// MARK: - Needs permission (WP-88)
+
+extension BackfillChunkingTests {
+    // catches: backfill reporting a never-asked Health type as a red
+    // "HealthKit: not authorized" error that retrying can't fix, or
+    // advancing the cursor past the refused window.
+    @Test func authorizationRefusalSuspendsForPermissionAndHoldsTheCursor() async throws {
+        let container = try CoreModel.makeContainer(inMemory: true)
+        let store = MockHealthStore()
+        store.existingExternalIDsError = .notAuthorized
+        let mock = MockGoogleReconcileClient()
+        mock.setPage(type: .steps, pageToken: nil, page: Page(points: [], nextPageToken: nil))
+        let coordinator = Self.makeCoordinator(
+            client: mock,
+            writer: HealthKitWriter(store: store),
+            container: container,
+            clock: TestSyncClock(Self.fixedNow)
+        )
+        let outcome = await coordinator.runNextChunk(for: .steps)
+        #expect(outcome == .suspendedNeedsPermission)
+        let state = try #require(try BackfillTestFixtures.syncState(container, type: .steps))
+        #expect(state.backfillStatus == SyncStatus.needsPermission.rawValue)
+        #expect(state.backfillError == nil)
+        #expect(state.backfillCursor == nil, "the cursor never moved off its unstarted value")
+        let status = await coordinator.status(for: .steps)
+        #expect(status.issue == .needsPermission)
+        #expect(status.lastError == nil)
+        #expect(!status.isComplete)
+    }
+
+    // catches: backfill pulling a chunk of a type the user turned off --
+    // nothing it pulls can be written, every round.
+    @Test func typeTurnedOffIsNotPulledByBackfill() async throws {
+        let container = try CoreModel.makeContainer(inMemory: true)
+        let store = MockHealthStore()
+        let stepsType = try #require(HKObjectType.quantityType(forIdentifier: .stepCount))
+        store.sharingStatuses[stepsType.identifier] = .sharingDenied
+        let mock = MockGoogleReconcileClient()
+        let coordinator = Self.makeCoordinator(
+            client: mock,
+            writer: HealthKitWriter(store: store),
+            container: container,
+            clock: TestSyncClock(Self.fixedNow)
+        )
+        let outcome = await coordinator.runNextChunk(for: .steps)
+        #expect(outcome == .suspendedNeedsPermission)
+        #expect(mock.calls.isEmpty)
+    }
+
+    // catches: a locked device during a chunk painted as a red backfill
+    // error ("HealthKit: device locked") instead of a stop, unlike the
+    // same stop in SyncEngine.
+    @Test func lockedDeviceStopsTheChunkWithoutAnErrorRow() async throws {
+        let container = try CoreModel.makeContainer(inMemory: true)
+        let store = MockHealthStore()
+        store.existingExternalIDsError = .protectedDataUnavailable
+        let mock = MockGoogleReconcileClient()
+        mock.setPage(type: .steps, pageToken: nil, page: Page(points: [], nextPageToken: nil))
+        let coordinator = Self.makeCoordinator(
+            client: mock,
+            writer: HealthKitWriter(store: store),
+            container: container,
+            clock: TestSyncClock(Self.fixedNow)
+        )
+        let outcome = await coordinator.runNextChunk(for: .steps)
+        #expect(outcome == .suspendedCancelled)
+        let state = try #require(try BackfillTestFixtures.syncState(container, type: .steps))
+        #expect(state.backfillStatus == SyncStatus.cancelled.rawValue)
+        #expect(state.backfillError == nil)
+        #expect(await coordinator.status(for: .steps).issue == nil)
+    }
+
+    // catches: a status read that drops the error message, shows a stale
+    // message after a clean chunk, or reads needsPermission as healthy.
+    @Test func rowIssueFollowsThePersistedBackfillStatus() {
+        let state = SyncState(dataType: GoogleDataType.steps.rawValue)
+        state.backfillStatus = SyncStatus.error.rawValue
+        state.backfillError = "Google 500"
+        #expect(BackfillCoordinator.issue(for: state) == .error("Google 500"))
+        state.backfillStatus = SyncStatus.needsPermission.rawValue
+        state.backfillError = nil
+        #expect(BackfillCoordinator.issue(for: state) == .needsPermission)
+        state.backfillStatus = SyncStatus.ok.rawValue
+        state.backfillError = "Google 500"
+        #expect(BackfillCoordinator.issue(for: state) == nil)
+        #expect(BackfillCoordinator.issue(for: nil) == nil)
+    }
+
+    // catches: a loop that spins every 2 s for process lifetime retrying
+    // a type HealthKit won't accept until the user acts.
+    @Test func permissionBlockedLoopExits() async throws {
+        let container = try CoreModel.makeContainer(inMemory: true)
+        let store = MockHealthStore()
+        store.existingExternalIDsError = .notAuthorized
+        let mock = MockGoogleReconcileClient()
+        mock.setPage(type: .steps, pageToken: nil, page: Page(points: [], nextPageToken: nil))
+        let coordinator = Self.makeCoordinator(
+            client: mock,
+            writer: HealthKitWriter(store: store),
+            container: container,
+            clock: TestSyncClock(Self.fixedNow)
+        )
+        await coordinator.start()
+        let start = Date.now
+        while await coordinator.isLoopRunning {
+            await Task.yield()
+            if Date.now.timeIntervalSince(start) > 10 {
+                Issue.record("permission-blocked loop never exited")
+                break
+            }
+        }
+        #expect(!(await coordinator.isLoopRunning))
     }
 }
 #endif

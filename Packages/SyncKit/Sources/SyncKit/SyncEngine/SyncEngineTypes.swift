@@ -244,8 +244,8 @@ nonisolated public struct IdentityConflictFilter: ConflictFiltering {
 
 // MARK: - Per-type sync result (WP-09 step 3: syncAll's per-type report)
 
-/// `SyncState.lastStatus`'s in-memory counterpart -- see that model's doc
-/// comment (`"idle" | "ok" | "error" | "cancelled"`); `SyncEngine` never
+/// `SyncState.lastStatus`'s and `.backfillStatus`'s in-memory counterpart
+/// -- THE list of values those strings hold, besides `"idle"`; `SyncEngine` never
 /// writes `"idle"` itself (that's the model's own default for a type never
 /// yet synced).
 nonisolated public enum SyncStatus: String, Sendable, Equatable, Codable {
@@ -257,6 +257,28 @@ nonisolated public enum SyncStatus: String, Sendable, Equatable, Codable {
     /// a red row for the system winding the run down; the cursor is
     /// untouched and the next run retries the same window.
     case cancelled
+    /// HealthKit refused for authorization (`HealthKitWriterError
+    /// .notAuthorized`): the type is turned off in Health settings, or was
+    /// never asked about on this install. Not a failure retrying can fix,
+    /// so no red error row: the cursor holds (the window re-pulls once
+    /// allowed) and the row shows `needsPermissionText` instead.
+    case needsPermission
+
+    /// The short label for a `.needsPermission` type, where a row has room
+    /// for a value only (the first-sync summary). Opens `needsPermissionText`.
+    public static let needsPermissionLabel = "Needs Apple Health access"
+
+    /// The Settings button that re-asks for still-unasked Health types --
+    /// THE title, shown on the button and named by `needsPermissionText`,
+    /// so a rename can't leave the guidance pointing at a missing button.
+    public static let healthSharingButtonTitle = "Update Apple Health Sharing"
+
+    /// What a row shows for `.needsPermission` -- THE wording for the Data
+    /// tab, Backfill, the first-sync summary, the Sync Log and its export.
+    /// Names the in-app repair and the system screen for a type that was
+    /// turned off.
+    public static let needsPermissionText =
+        "\(needsPermissionLabel): tap \(healthSharingButtonTitle) in Settings, or turn it on in iOS Settings › Privacy & Security › Health › HealthLoom."
 }
 
 /// One type's outcome from `SyncEngine.sync(type:)`/`.syncAll(types:)` (WP-09

@@ -23,7 +23,9 @@ private func makeToolsStore(
     let store = KnowledgeStore(
         modelContainer: container,
         healthReadStore: readStore,
-        healthKitAuth: HealthKitAuth()
+        healthKitAuth: HealthKitAuth(),
+        // Fixed, not the host's UserDefaults: workout counts fold by it.
+        watchPriority: AlwaysOnWatchPriorityPreference()
     )
     return (store, container)
 }
@@ -51,7 +53,7 @@ private func seedBaseline(_ readStore: MockHealthReadStore, now: Date) {
             end: now.addingTimeInterval(-day + 1_800),
             activityName: "Running",
             totalEnergyKilocalories: 300,
-            totalDistanceMeters: 5_000
+            totalDistanceMeters: 5_000, externalID: nil
         ),
     ]
 }

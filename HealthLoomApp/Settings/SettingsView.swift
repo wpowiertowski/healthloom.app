@@ -602,7 +602,7 @@ struct SettingsView: View {
                     refreshHealthSharing()
                 } label: {
                     HStack {
-                        Text("Update Apple Health Sharing")
+                        Text(SyncStatus.healthSharingButtonTitle)
                         Spacer()
                         if isRefreshingHealthSharing {
                             ProgressView()
@@ -811,7 +811,9 @@ struct SettingsView: View {
     /// already-onboarded users never see that sheet again, so without this
     /// their workout/distance types sit at `.notDetermined` and every
     /// exercise sync fails permanently. User-initiated, idempotent
-    /// (HealthKit only prompts for still-undetermined types).
+    /// (HealthKit only prompts for still-undetermined types). Launch now
+    /// asks the same automatically when HealthKit reports an unasked type
+    /// (RootView); this stays the manual path.
     private func refreshHealthSharing() {
         isRefreshingHealthSharing = true
         healthSharingMessage = nil
@@ -821,12 +823,13 @@ struct SettingsView: View {
                 // Round-9 item 2: same funnel as onboarding — the old
                 // p0Types share defeated this repair path's purpose
                 // (pre-widening installs stayed narrow after repair).
-                try await appEnvironment.healthKitAuth.requestShareAndRead(
-                    share: SyncPreferences.healthKitWritableTypes,
-                    read: SyncPreferences.healthKitReadTypes,
-                    includingWorkoutShare: true
-                )
+                try await SyncPreferences.requestHealthSharing(appEnvironment.healthKitAuth)
                 healthSharingMessage = "Health sharing is up to date."
+                // The button the needs-permission guidance names: sync now,
+                // so a type just allowed leaves its
+                // `SyncStatus.needsPermissionLabel` row at once (same entry
+                // as the launch grant).
+                appEnvironment.foregroundSync.startManualSync(whileRunning: .runAfter)
             } catch {
                 healthSharingMessage = "Couldn't update Health sharing: \(SyncLogRedactor.redact(String(describing: error)))"
             }

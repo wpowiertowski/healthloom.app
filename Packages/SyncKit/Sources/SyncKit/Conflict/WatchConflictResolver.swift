@@ -300,6 +300,11 @@ public actor WatchConflictResolver: ConflictFiltering {
 
             let conflicting = records.filter { index.intersectsPaddedCoverage(start: $0.start, end: $0.end) }
             guard !conflicting.isEmpty else { return }
+            // A delete in a type the app can't write is refused like a
+            // save (code 4; see the exercise sweep below), which would hold
+            // the run as `.needsPermission` every time; the copies stay
+            // until the type is allowed again.
+            guard await writer.shareAccess(for: sampleType) == .allowed else { return }
             try await writer.delete(externalIDs: Set(conflicting.map(\.externalID)), type: sampleType)
         } else if type == .exercise {
             let workoutType = HKObjectType.workoutType()
@@ -323,17 +328,67 @@ public actor WatchConflictResolver: ConflictFiltering {
             // .distanceIdentifier's non-nil rows) -- sweeping only
             // walkingRunning would leave cycling/swimming/rowing
             // attachments behind as orphans.
-            var sweepTypes: [HKObjectType] = [workoutType]
+            //
+            // Only types the app can write right now: a delete in any
+            // other is refused like a save (code 4 -- Apple documents it
+            // for saves; treated the same here, the safe reading), and one
+            // refused bucket held the whole exercise run as
+            // `.needsPermission`, every run. Workouts themselves not
+            // writable: the HealthLoom copy can't go, and deleting only its
+            // attachments would strip it, so the sweep waits until
+            // workouts are allowed again.
+            guard await writer.shareAccess(for: workoutType) == .allowed else { return }
+            var candidateTypes: [HKQuantityType] = []
             for identifier in HealthKitWriter.distanceIdentifiersForCleanup {
                 if let distanceType = HKObjectType.quantityType(forIdentifier: identifier) {
-                    sweepTypes.append(distanceType)
+                    candidateTypes.append(distanceType)
                 }
             }
             if let energyType = HKObjectType.quantityType(forIdentifier: .activeEnergyBurned) {
-                sweepTypes.append(energyType)
+                candidateTypes.append(energyType)
             }
-            var deleteIDs = Set(conflicting.map(\.externalID))
-            for base in conflicting.map(\.externalID) {
+            //
+            // A workout whose own attachment sits in a bucket the app can't
+            // write is KEPT: attachments are found only through their
+            // workout's base ID, so deleting the workout would strand the
+            // attachment for good (double-counting against the watch). It
+            // goes once that bucket is writable again. HealthKit lets an
+            // app read what it wrote even without read access, so the
+            // stranded check reads the bucket; an unreadable bucket keeps
+            // every conflicting workout this run (fail safe: a duplicate
+            // that waits, never an orphan).
+            var sweepTypes: [HKObjectType] = [workoutType]
+            var unsweepableAttachmentIDs: Set<String> = []
+            for candidate in candidateTypes {
+                if await writer.shareAccess(for: candidate) == .allowed {
+                    sweepTypes.append(candidate)
+                } else {
+                    // Read-requested with the share set
+                    // (`HealthKitAuth.shareAndReadRequest`), so this fails
+                    // only transiently (never asked yet, device locked):
+                    // logged, and the sweep retries next run.
+                    let written: [AppWrittenSampleRecord]
+                    do {
+                        written = try await writer.appWrittenSampleRecords(
+                            type: candidate, start: windowStart, end: windowEnd
+                        )
+                    } catch {
+                        DiagnosticsLog.sync.notice(
+                            "Exercise cleanup deferred: HealthLoom's own \(candidate.identifier, privacy: .public) samples were unreadable"
+                        )
+                        return
+                    }
+                    unsweepableAttachmentIDs.formUnion(written.map(\.externalID))
+                }
+            }
+            let deletable = conflicting.map(\.externalID).filter { base in
+                !MappedMetadata.workoutAttachmentRoles.contains { role in
+                    unsweepableAttachmentIDs.contains(MappedMetadata.suffixedUUID(base: base, role: role))
+                }
+            }
+            guard !deletable.isEmpty else { return }
+            var deleteIDs = Set(deletable)
+            for base in deletable {
                 for role in MappedMetadata.workoutAttachmentRoles {
                     deleteIDs.insert(MappedMetadata.suffixedUUID(base: base, role: role))
                 }

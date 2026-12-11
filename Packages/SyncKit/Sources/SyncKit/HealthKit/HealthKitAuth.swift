@@ -119,6 +119,19 @@ public final class HealthKitAuth: Sendable {
         !(sampleType is HKCorrelationType)
     }
 
+    /// Whether HealthKit's refusal `error` is one the user can lift: an
+    /// authorization refusal (`HealthKitWriterError.notAuthorized`) for a
+    /// type the share sheet can ask about -- THE test SyncEngine and
+    /// Backfill apply before reporting `SyncStatus.needsPermission`, whose
+    /// copy sends the user to that sheet. A type no sheet can grant (the
+    /// Food correlation, `isShareRequestable`) or a run with no HealthKit
+    /// type stays an error: telling the user to tap a button that asks for
+    /// nothing relevant would leave them stuck for good.
+    nonisolated static func refusalNeedsPermission(_ error: any Error, sampleType: HKSampleType?) -> Bool {
+        guard (error as? HealthKitWriterError) == .notAuthorized, let sampleType else { return false }
+        return isShareRequestable(sampleType)
+    }
+
     /// Whether `sampleType` may appear in a `read:` authorization set. Same fail-closed
     /// shape as `isShareRequestable`: on this platform (iOS 27 sim, crash frame still
     /// `_throwIfAuthorizationDisallowedForSharing`) the Food correlation is disallowed
@@ -141,8 +154,11 @@ public final class HealthKitAuth: Sendable {
     /// a future share extension through this function lands in the wipe
     /// automatically; one through any other channel stays visible in
     /// review (this is the only share-set computation to grep).
-    /// NOTE: the wipe needs the UNFILTERED set (deletion requires no share grant) —
-    /// it resolves via `resolveAllSampleTypes(for:)`, a superset of this set.
+    /// NOTE: the wipe resolves via `resolveAllSampleTypes(for:)`, a superset of this
+    /// set, so it attempts every type this app could have written. A delete in a type
+    /// the app can't share is expected to be refused like a save (code 4; Apple
+    /// documents it for saves) -- `deleteAllAppData(types:)` throws it, so the wipe's
+    /// HealthKit step shows as failed instead of done.
     public func authorizedShareTypes(
         sharing types: [GoogleDataType],
         includingWorkoutShare: Bool
@@ -160,8 +176,8 @@ public final class HealthKitAuth: Sendable {
     /// termination, same `_throwIfAuthorizationDisallowedForSharing` frame). A Food
     /// type is therefore unauthorizable on this platform, full stop: its writes fail
     /// at save time with an authorization error and its reads return empty (both
-    /// graceful, existing postures), while the wipe still deletes it by predicate via
-    /// `resolveAllSampleTypes` (deletion requires no grant) — nothing is silently
+    /// graceful, existing postures), while the wipe still attempts it by predicate via
+    /// `resolveAllSampleTypes` (a refusal fails that wipe step visibly) — nothing is silently
     /// dropped from the product, only from the ungrantable prompt. Pure over values
     /// (no store, no prompt) so tests pin it directly — `requestShareAndRead` is the
     /// thin adapter that resolves then calls.
@@ -179,28 +195,70 @@ public final class HealthKitAuth: Sendable {
         read: [GoogleDataType],
         includingWorkoutShare: Bool = false
     ) async throws(HealthKitAuthError) {
-        var shareTypes = try resolveSampleTypes(for: share)
-        if includingWorkoutShare {
-            // Workout-attachment buckets (cycling/swimming/rowing distance) are
-            // unreachable from `GoogleDataType.writability`, so no type list
-            // can ever authorize them -- without this union every cycled/swam/
-            shareTypes.formUnion(HealthKitWriter.workoutShareTypes)
-        }
-        let readTypes = try resolveSampleTypes(for: read)
-        // Third-party r9 crash fixes: partition — correlations (Food) reach NEITHER
-        // `toShare` NOR `read` (read is disallowed too on this platform; the first
-        // fix's move-to-read merely relocated the termination). Same
-        // `authorizedShareTypes` subset lands in `toShare` (workout union included);
-        // correlations stay covered by predicate deletion, never by the prompt.
-        let (toShare, toRead) = Self.partitionedAuthorization(share: shareTypes, read: readTypes)
-        // Workout-attachment rationale lives on `authorizedShareTypes`
-        // above -- this call site just uses the shared computation.
+        let (toShare, toRead) = try shareAndReadRequest(
+            share: share, read: read, includingWorkoutShare: includingWorkoutShare
+        )
         guard isAvailable else { throw .healthDataUnavailable }
         do {
             try await store.requestAuthorization(toShare: toShare, read: toRead)
         } catch {
             throw .underlying(String(describing: error))
         }
+    }
+
+    /// Whether `requestShareAndRead` with the same arguments still has
+    /// something to ask: true when HealthKit reports any type in the exact
+    /// same sets as never asked about (`.shouldRequest`). Asks without
+    /// prompting. Exists because the request only ever ran at onboarding or
+    /// from a Settings button: a type the share set gained in a later
+    /// version (a workout distance bucket, respiratory rate) stayed unasked
+    /// for good -- absent from Health settings, so nothing there looked off
+    /// -- and every write or query of it failed "Not authorized". False when
+    /// Health data is unavailable, and when HealthKit can't say (`.unknown`,
+    /// or the status call fails): never raise a sheet on a guess.
+    public func needsShareAndReadRequest(
+        share: [GoogleDataType],
+        read: [GoogleDataType],
+        includingWorkoutShare: Bool = false
+    ) async throws(HealthKitAuthError) -> Bool {
+        let (toShare, toRead) = try shareAndReadRequest(
+            share: share, read: read, includingWorkoutShare: includingWorkoutShare
+        )
+        guard isAvailable else { return false }
+        let status = try? await store.statusForAuthorizationRequest(toShare: toShare, read: toRead)
+        return status == .shouldRequest
+    }
+
+    /// The exact sets `requestShareAndRead` asks for -- shared with
+    /// `needsShareAndReadRequest` so the "still unasked?" check can never
+    /// ask about a different set than the sheet requests. Validates every
+    /// type first (same order as the separate calls).
+    func shareAndReadRequest(
+        share: [GoogleDataType],
+        read: [GoogleDataType],
+        includingWorkoutShare: Bool
+    ) throws(HealthKitAuthError) -> (toShare: Set<HKSampleType>, toRead: Set<HKObjectType>) {
+        var shareTypes = try resolveSampleTypes(for: share)
+        if includingWorkoutShare {
+            // Workout-attachment buckets (cycling/swimming/rowing distance) are
+            // unreachable from `GoogleDataType.writability`, so no type list
+            // can ever authorize them (rationale on `authorizedShareTypes`).
+            shareTypes.formUnion(HealthKitWriter.workoutShareTypes)
+        }
+        var readTypes = try resolveSampleTypes(for: read)
+        if includingWorkoutShare {
+            // Read too: the duplicate cleanup reads HealthLoom's own
+            // attachments in a bucket it can no longer write (so it never
+            // deletes a workout and strands its sample), and HealthKit may
+            // refuse a query of a type the app never asked to read.
+            readTypes.formUnion(HealthKitWriter.workoutShareTypes)
+        }
+        // Third-party r9 crash fixes: partition — correlations (Food) reach NEITHER
+        // `toShare` NOR `read` (read is disallowed too on this platform; the first
+        // fix's move-to-read merely relocated the termination). Same
+        // `authorizedShareTypes` subset lands in `toShare` (workout union included);
+        // correlations stay covered by predicate deletion, never by the prompt.
+        return Self.partitionedAuthorization(share: shareTypes, read: readTypes)
     }
 
     /// Request read authorization for `types`.
@@ -307,9 +365,11 @@ public final class HealthKitAuth: Sendable {
     }
 
     /// Every resolvable type in `types`, INCLUDING share-disallowed correlations
-    /// (third-party r9 crash fix): deletion requires no share grant, so the wipe
-    /// set must be a SUPERSET of the share-request set — deriving wipe membership
-    /// from `authorizedShareTypes` would strand Food samples outside the wipe.
+    /// (third-party r9 crash fix): the wipe set must be a SUPERSET of the
+    /// share-request set, so the wipe attempts every type this app could have
+    /// written — deriving it from `authorizedShareTypes` would skip Food silently.
+    /// Whether HealthKit accepts a delete without a share grant: see the NOTE on
+    /// `authorizedShareTypes` (the one place that says it).
     public func resolveAllSampleTypes(
         for types: [GoogleDataType]
     ) throws(HealthKitAuthError) -> Set<HKSampleType> {

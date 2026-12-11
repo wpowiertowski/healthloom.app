@@ -176,6 +176,14 @@ nonisolated public struct MappedMetadata: Sendable, Hashable {
     /// and the Activities tab both read it, so a second spelling anywhere
     /// would make imported workouts count as another app's (WP-58).
     public static let externalIDKey = "healthloom.externalID"
+
+    /// The external ID HealthLoom stamped on an object it wrote, or nil for
+    /// one the watch or another app saved -- THE import check (the
+    /// resolver's coverage, sleep origin, Activities, the coach), so no two
+    /// readers can classify the same object differently.
+    public static func externalID(in metadata: [String: Any]?) -> String? {
+        metadata?[externalIDKey] as? String
+    }
     static let sourceDeviceKey = "healthloom.sourceDevice"
     /// Metadata key for `hrvStatistic`, value "RMSSD" or "SDNN" (WP-62).
     public static let hrvStatisticKey = "healthloom.hrvStatistic"

@@ -117,6 +117,15 @@ public protocol HealthStoreProtocol: Sendable {
     func deleteAllAppData(
         ofType objectType: HKObjectType
     ) async throws(HealthKitWriterError) -> Int
+
+    /// This app's current share (write) authorization for `objectType` --
+    /// `HKHealthStore.authorizationStatus(for:)`, untranslated. Write
+    /// status only: read denial stays invisible (HealthKitAuth.swift's
+    /// header). Lets the writer leave out a type the user turned off
+    /// instead of failing the whole save with HealthKit's "Not authorized"
+    /// (a denied cycling/swimming/rowing distance used to fail every
+    /// exercise run that met such a session, forever).
+    func sharingStatus(for objectType: HKObjectType) -> HKAuthorizationStatus
 }
 
 /// The real `HealthStoreProtocol` adapter: every method here is a thin,
@@ -271,6 +280,10 @@ public final class HealthKitStore: HealthStoreProtocol, Sendable {
         }
     }
 
+    public func sharingStatus(for objectType: HKObjectType) -> HKAuthorizationStatus {
+        healthStore.authorizationStatus(for: objectType)
+    }
+
     // MARK: - Private
 
     /// Bridges the completion-handler-based `HKSampleQuery` (still the only
@@ -308,13 +321,22 @@ public final class HealthKitStore: HealthStoreProtocol, Sendable {
 extension HealthKitWriterError {
     /// Wraps a HealthKit failure, classifying the locked-device refusal
     /// (`HKError.errorDatabaseInaccessible`) as `.protectedDataUnavailable`
-    /// so it can't reach the Sync Log as an opaque error string. Every
-    /// HealthKit call site in the writer wraps through here.
+    /// and an authorization refusal (denied, or never asked) as
+    /// `.notAuthorized`, so neither reaches the Sync Log as an opaque error
+    /// string. Every HealthKit call site in the writer wraps through here.
     init(wrapping error: any Error) {
         let nsError = error as NSError
-        if nsError.domain == HKErrorDomain, nsError.code == HKError.Code.errorDatabaseInaccessible.rawValue {
+        guard nsError.domain == HKErrorDomain else {
+            self = .underlying(String(describing: error))
+            return
+        }
+        switch nsError.code {
+        case HKError.Code.errorDatabaseInaccessible.rawValue:
             self = .protectedDataUnavailable
-        } else {
+        case HKError.Code.errorAuthorizationDenied.rawValue,
+             HKError.Code.errorAuthorizationNotDetermined.rawValue:
+            self = .notAuthorized
+        default:
             self = .underlying(String(describing: error))
         }
     }

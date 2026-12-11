@@ -39,6 +39,9 @@ nonisolated public struct UserDefaultsWatchPriorityPreference: WatchPriorityPref
     /// `SyncPreferences`' own single-key posture (HealthLoomApp/Settings/
     /// SyncPreferences.swift).
     public static let defaultsKey = "com.healthloom.settings.preferAppleWatchDuringWorkouts"
+    /// The setting while the key is unset (D13.5: on). Public so a view
+    /// observing the key (`@AppStorage`) falls back to the same value.
+    public static let defaultEnabled = true
 
     /// `UserDefaults` is documented thread-safe by Apple; `nonisolated(unsafe)`
     /// (rather than fighting the package's MainActor default isolation with
@@ -52,7 +55,7 @@ nonisolated public struct UserDefaultsWatchPriorityPreference: WatchPriorityPref
     }
 
     public nonisolated func isWatchPriorityEnabled() -> Bool {
-        guard defaults.object(forKey: Self.defaultsKey) != nil else { return true }
+        guard defaults.object(forKey: Self.defaultsKey) != nil else { return Self.defaultEnabled }
         return defaults.bool(forKey: Self.defaultsKey)
     }
 }

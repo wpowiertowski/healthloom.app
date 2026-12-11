@@ -17,7 +17,9 @@ private func makeStore(readStore: MockHealthReadStore = MockHealthReadStore()) t
     let store = KnowledgeStore(
         modelContainer: container,
         healthReadStore: readStore,
-        healthKitAuth: HealthKitAuth()
+        healthKitAuth: HealthKitAuth(),
+        // Fixed, not the host's UserDefaults: workout counts fold by it.
+        watchPriority: AlwaysOnWatchPriorityPreference()
     )
     return (store, container)
 }
@@ -49,7 +51,7 @@ struct KnowledgeStoreRefreshTests {
         let readStore = MockHealthReadStore()
         readStore.steps = [DailyQuantityValue(day: .now, value: 8000)]
         readStore.workouts = [
-            WorkoutRecord(id: UUID(), start: .now, end: .now.addingTimeInterval(1800), activityName: "Running", totalEnergyKilocalories: nil, totalDistanceMeters: nil),
+            WorkoutRecord(id: UUID(), start: .now, end: .now.addingTimeInterval(1800), activityName: "Running", totalEnergyKilocalories: nil, totalDistanceMeters: nil, externalID: nil),
         ]
         let (store, _) = try makeStore(readStore: readStore)
 
@@ -276,7 +278,7 @@ struct KnowledgeStoreSummaryTests {
         readStore.steps = [DailyQuantityValue(day: now, value: 8000)]
         readStore.sleepSegments = [SleepStageSegment(start: now.addingTimeInterval(-3600), end: now, stage: .core)]
         readStore.workouts = [
-            WorkoutRecord(id: UUID(), start: now, end: now.addingTimeInterval(1800), activityName: "Running", totalEnergyKilocalories: nil, totalDistanceMeters: nil),
+            WorkoutRecord(id: UUID(), start: now, end: now.addingTimeInterval(1800), activityName: "Running", totalEnergyKilocalories: nil, totalDistanceMeters: nil, externalID: nil),
         ]
         let (store, _) = try makeStore(readStore: readStore)
         _ = try await store.refresh(now: now)

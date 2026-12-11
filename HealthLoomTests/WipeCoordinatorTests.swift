@@ -134,6 +134,7 @@ private final class RecordingWipeStore: HealthStoreProtocol, @unchecked Sendable
         if let error = deleteError[objectType.identifier] { throw error }
         return cannedCounts[objectType.identifier] ?? 0
     }
+    func sharingStatus(for objectType: HKObjectType) -> HKAuthorizationStatus { .sharingAuthorized }
 }
 
 @Suite("HealthKitSourceDeleter live path (server-side delete)")

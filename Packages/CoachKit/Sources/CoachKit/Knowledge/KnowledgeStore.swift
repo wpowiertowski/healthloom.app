@@ -71,6 +71,10 @@ public final class KnowledgeStore {
     private let healthReadStore: HealthReadStore
     private let healthKitAuth: HealthKitAuth
     private let calendar: Calendar
+    /// The watch-priority setting (I/O seam: UserDefaults in production),
+    /// read per refresh so the workout count folds sessions exactly as the
+    /// Activities list does (`SessionWorkoutMatcher`).
+    private let watchPriority: any WatchPriorityPreferenceReading
 
     // Last-fetched raw arrays, retained only so the tool-facing summary API
     // (step 4, below) can re-slice a different window than the profile's
@@ -121,12 +125,14 @@ public final class KnowledgeStore {
         modelContainer: ModelContainer,
         healthReadStore: HealthReadStore,
         healthKitAuth: HealthKitAuth,
-        calendar: Calendar = .current
+        calendar: Calendar = .current,
+        watchPriority: any WatchPriorityPreferenceReading = UserDefaultsWatchPriorityPreference()
     ) {
         self.modelContainer = modelContainer
         self.healthReadStore = healthReadStore
         self.healthKitAuth = healthKitAuth
         self.calendar = calendar
+        self.watchPriority = watchPriority
     }
 
     /// Requests HealthKit read authorization for exactly `Self.readDataTypes`
@@ -289,7 +295,8 @@ public final class KnowledgeStore {
             exerciseSupplements: cachedExerciseSupplements,
             windowDays: Self.workoutsWindowDays,
             asOf: now,
-            source: "HealthKit"
+            source: "HealthKit",
+            foldsByCoverage: watchPriority.isWatchPriorityEnabled()
         ) {
             derived.append(field)
         }

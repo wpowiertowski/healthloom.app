@@ -271,6 +271,30 @@ nonisolated struct PagePipeline: Sendable {
                 // spec's stamp here (same error, same fail-loud).
                 try Self.checkedWorkoutUUID(workout, baseID: point.id)
                 guard !known.contains(point.id) else { continue }
+                // Re-checked per point (no snapshot): access can change
+                // mid-walk.
+                switch await writer.shareAccess(for: HKObjectType.workoutType()) {
+                case .allowed:
+                    break
+                // Workouts turned off in Health settings: keep the session
+                // in HealthLoom (a `LocalSample`, shown in Activities like a
+                // deferred one) instead of failing the save with "Not
+                // authorized" -- a failure that froze the cursor and threw
+                // away every deferred-session link in the run, every run.
+                // A deliberate choice, so the span moves on; turning
+                // workouts back on later doesn't rewrite these sessions
+                // (Backfill's restart-history walk does).
+                case .denied:
+                    known.insert(point.id)
+                    localOnlyPoints.append(point)
+                    continue
+                // Never asked: hold the span (`.needsPermission`, cursor
+                // held) until the launch catch-up asks. Kept local, the
+                // cursor would move past the session and it would never
+                // reach Apple Health once workouts are allowed.
+                case .notAsked:
+                    throw HealthKitWriterError.notAuthorized
+                }
                 _ = try await writer.saveWorkout(workout)
                 known.insert(point.id)
                 workoutCount += 1
@@ -373,6 +397,24 @@ nonisolated struct PagePipeline: Sendable {
 
     /// IDs per existence fetch: well under SQLite's bound-variable limit.
     static let upsertFetchSlice = 500
+
+    /// The links a FAILED walk may still apply: only those whose row the
+    /// caller upserted from `committedPoints` (the completed pages it
+    /// persists anyway). Each such link was resolved against this run's
+    /// coverage in the same walk that produced the row, so it is exactly as
+    /// fresh as the row. Links of the throwing page are left out: their
+    /// rows aren't committed this run, so stamping them would land on
+    /// SURVIVING pre-existing rows -- round-9 item 7's permanent stale link.
+    /// Dropping every link instead (the old shape) left deferred sessions
+    /// unlinked for as long as the type kept failing, so Activities listed
+    /// each one again next to its Apple Watch workout.
+    static func committedLinks(
+        _ links: [String: UUID],
+        for committedPoints: [GoogleDataPoint]
+    ) -> [String: UUID] {
+        let committed = Set(committedPoints.map(\.id))
+        return links.filter { committed.contains($0.key) }
+    }
 
     /// Stamps `LocalSample.linkedWatchWorkoutUUID` for every session the
     /// run's conflict filter deferred to a watch workout. Fetch-by-

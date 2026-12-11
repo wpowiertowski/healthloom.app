@@ -6,6 +6,7 @@
 // but this is new, pure, package-level logic backing a real deliverable
 // (the Settings viewer's share-sheet export) -- covered with a light golden
 // test rather than left unverified.
+import CoreModel
 import Foundation
 import Testing
 @testable import SyncKit
@@ -41,6 +42,30 @@ import Testing
         #expect(lines[newerLineIndex].contains("Network error"))
         #expect(lines[newerLineIndex].contains("0 item(s)"))
         #expect(lines[olderLineIndex].contains("10 item(s)"))
+    }
+
+    // catches: a needs-permission run exported as a bare status with no
+    // way for support (or the user) to see what to do about it.
+    @Test func exportSaysWhatANeedsPermissionRunNeeds() {
+        let entry = SyncLogEntry(
+            timestamp: Date(timeIntervalSince1970: 1_000),
+            dataType: .respiratoryRateSleepSummary,
+            status: .needsPermission,
+            itemCount: 0
+        )
+        let text = SyncLogTextExporter.export([entry], generatedAt: Date(timeIntervalSince1970: 2_000))
+        let line = text.components(separatedBy: "\n").first {
+            $0.contains(GoogleDataType.respiratoryRateSleepSummary.rawValue)
+        }
+        #expect(line?.contains(SyncStatus.needsPermission.rawValue) == true)
+        #expect(line?.contains(SyncStatus.needsPermissionText) == true)
+    }
+
+    // catches: the guidance naming a Settings button that was renamed, or
+    // a row label that no longer opens the full guidance.
+    @Test func guidanceNamesTheButtonAndOpensWithTheLabel() {
+        #expect(SyncStatus.needsPermissionText.contains(SyncStatus.healthSharingButtonTitle))
+        #expect(SyncStatus.needsPermissionText.hasPrefix(SyncStatus.needsPermissionLabel))
     }
 
     @Test func exportOfNoEntriesStillProducesAValidHeader() {

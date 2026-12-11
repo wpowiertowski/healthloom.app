@@ -47,12 +47,30 @@ final class MockWorkoutBuilder: WorkoutBuilding, @unchecked Sendable {
     /// `existingExternalIDs` mechanism as every other type, without a
     /// parallel path.
     var storeToSeedOnFinish: MockHealthStore?
+    /// If set, the builder refuses what this store's share status denies,
+    /// as the real `HKWorkoutBuilder` does ("Not authorized"): the
+    /// workout type at `beginCollection`, any attached sample's type at
+    /// `addSamples`. One status table (the store's), never a second copy.
+    var authorizingStore: MockHealthStore?
+
+    struct NotAuthorized: Error, Equatable {
+        let identifier: String
+    }
+
+    private func requireSharing(_ type: HKObjectType) throws {
+        guard let authorizingStore, authorizingStore.sharingStatus(for: type) != .sharingAuthorized else { return }
+        throw NotAuthorized(identifier: type.identifier)
+    }
 
     func beginCollection(at start: Date) async throws {
+        try requireSharing(HKObjectType.workoutType())
         calls.append(.beginCollection(start))
     }
 
     func addSamples(_ samples: [HKSample]) async throws {
+        for sample in samples {
+            try requireSharing(sample.sampleType)
+        }
         lastAddedSamples = samples
         calls.append(.addSamples(samples.count))
     }

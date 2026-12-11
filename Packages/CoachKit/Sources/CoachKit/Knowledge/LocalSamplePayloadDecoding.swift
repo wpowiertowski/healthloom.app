@@ -33,6 +33,10 @@ nonisolated public struct ExerciseSupplement: Sendable {
     /// (`KnowledgeStore.refresh()`'s 30-day workouts window) without a second lookup
     /// back into the `LocalSample` array that produced this value.
     public let start: Date
+    /// The sample's own end date: with `start`, what
+    /// `SessionWorkoutMatcher` matches against a readable workout when the
+    /// stored link is missing or stale.
+    public let end: Date
     /// The sample's device/source label (e.g. "Fitbit Air") -- code review
     /// (2026-08-28) finding #11: an unlinked supplement's device attribution
     /// in coach-facing text must come from here, never a hardcoded literal.
@@ -49,6 +53,7 @@ nonisolated public struct ExerciseSupplement: Sendable {
         externalID: String,
         linkedWatchWorkoutUUID: UUID?,
         start: Date,
+        end: Date,
         source: String,
         activityName: String?,
         distanceMeters: Double?,
@@ -57,6 +62,7 @@ nonisolated public struct ExerciseSupplement: Sendable {
         self.externalID = externalID
         self.linkedWatchWorkoutUUID = linkedWatchWorkoutUUID
         self.start = start
+        self.end = end
         self.source = source
         self.activityName = activityName
         self.distanceMeters = distanceMeters
@@ -71,6 +77,7 @@ nonisolated public struct ExerciseSupplement: Sendable {
             externalID: sample.externalID,
             linkedWatchWorkoutUUID: sample.linkedWatchWorkoutUUID,
             start: sample.start,
+            end: sample.end,
             source: sample.source,
             activityName: fields.activityName,
             distanceMeters: fields.distanceMeters,

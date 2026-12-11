@@ -6,7 +6,7 @@
 //
 // Real API discovered here (progress.md's WP-09 entry, `SyncEngine.swift`):
 // `syncAll(types:)` runs every type *sequentially* and never throws --
-// `sync(type:)` always resolves to a `SyncOutcome` (`.ok`/`.error`), so a
+// `sync(type:)` always resolves to a `SyncOutcome` (see `FirstSyncRowState`), so a
 // single failing type (e.g. Google 401/429 -- architecture.md §6) never
 // blocks the other three or crashes onboarding; the failure just renders as
 // an error line here, and again later as the dashboard's per-type error
@@ -66,6 +66,15 @@ struct FirstSyncView: View {
                 .overlay(Rectangle().stroke(Theme.border))
                 .padding(.top, 20)
                 .accessibilityIdentifier("onboarding.firstSync.summary")
+                // Once, under the rows: the step that unblocks every
+                // needs-permission row.
+                if outcomes.contains(where: { FirstSyncRowState($0.status) == .needsPermission }) {
+                    Text(SyncStatus.needsPermissionText)
+                        .font(Theme.font(Theme.Step.caption, .regular, relativeTo: .footnote))
+                        .foregroundStyle(Theme.secondary)
+                        .padding(.top, 10)
+                        .accessibilityIdentifier("onboarding.firstSync.needsPermission")
+                }
             }
         } actions: {
             if googleSkipped || !isSyncing {
@@ -89,18 +98,59 @@ struct FirstSyncView: View {
     }
 }
 
+/// How a first-sync row reads, from its outcome's status. Exhaustive, so
+/// a new `SyncStatus` is a compile error here, not a row labeled "Failed".
+enum FirstSyncRowState: Equatable {
+    case synced
+    /// HealthKit refused for authorization: a step for the user, not a fault.
+    case needsPermission
+    case failed
+
+    init(_ status: SyncStatus) {
+        switch status {
+        case .ok: self = .synced
+        case .needsPermission: self = .needsPermission
+        // Cancelled reads as failed here: onboarding never cancels the
+        // first sync, so a stop means it did not finish.
+        case .error, .cancelled: self = .failed
+        }
+    }
+}
+
 /// One per-type result row, shaped like `TodayMetricRowView`: name on the
 /// left, value on the right, and a failed type marked with that view's own
 /// 2 pt rust attention bar rather than a system `.red` icon -- the palette
-/// has no red (see OnboardingScaffold.swift's error-panel note).
+/// has no red (see OnboardingScaffold.swift's error-panel note). A type
+/// waiting on Health access gets no bar: the guidance under the rows says
+/// what to do.
 private struct FirstSyncOutcomeRow: View {
     let outcome: SyncOutcome
 
-    private var succeeded: Bool { outcome.status == .ok }
+    private var state: FirstSyncRowState { FirstSyncRowState(outcome.status) }
+
+    private var valueText: String {
+        switch state {
+        // Plain `String` (not an inline string-interpolation literal):
+        // `Text(LocalizedStringKey)` applies locale-aware grouping to
+        // interpolated numbers by default (see SyncTypeRow.swift's note on
+        // the same gotcha, found via a real simulator run).
+        case .synced: return String(outcome.itemCount) + " item(s)"
+        case .needsPermission: return SyncStatus.needsPermissionLabel
+        case .failed: return "Failed"
+        }
+    }
+
+    private var accessibilityText: String {
+        switch state {
+        case .synced: return "\(outcome.dataType.rawValue): \(outcome.itemCount) items"
+        case .needsPermission: return "\(outcome.dataType.rawValue): \(SyncStatus.needsPermissionLabel)"
+        case .failed: return "\(outcome.dataType.rawValue): failed"
+        }
+    }
 
     var body: some View {
         ZStack(alignment: .leading) {
-            if !succeeded {
+            if state == .failed {
                 Rectangle().fill(Theme.accent).frame(width: 2).frame(maxHeight: .infinity)
             }
             HStack {
@@ -108,23 +158,14 @@ private struct FirstSyncOutcomeRow: View {
                     .font(Theme.font(Theme.Step.body, .medium, relativeTo: .subheadline))
                     .foregroundStyle(Theme.ink)
                 Spacer()
-                // Plain `String` (not an inline string-interpolation
-                // literal): `Text(LocalizedStringKey)` applies locale-aware
-                // grouping to interpolated numbers by default (see
-                // SyncTypeRow.swift's note on the same gotcha, found via a
-                // real simulator run).
-                Text(succeeded ? String(outcome.itemCount) + " item(s)" : "Failed")
+                Text(valueText)
                     .font(Theme.font(Theme.Step.caption, .regular, relativeTo: .footnote))
-                    .foregroundStyle(succeeded ? Theme.secondary : Theme.accentDeep)
+                    .foregroundStyle(state == .failed ? Theme.accentDeep : Theme.secondary)
                     .monospacedDigit()
             }
             .padding(.horizontal, 16).padding(.vertical, 13)
         }
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel(
-            succeeded
-                ? "\(outcome.dataType.rawValue): \(outcome.itemCount) items"
-                : "\(outcome.dataType.rawValue): failed"
-        )
+        .accessibilityLabel(accessibilityText)
     }
 }

@@ -260,3 +260,103 @@ import Testing
         }
     }
 }
+
+// MARK: - Session placement (shared by Activities and the coach)
+
+@Suite struct SessionWorkoutMatcherTests {
+    static func at(_ minutes: Double) -> Date { WatchCoverageIndexTests.at(minutes) }
+    static let watch = UUID(uuidString: "00000000-0000-0000-0000-0000000000AA")
+    static let imported = UUID(uuidString: "00000000-0000-0000-0000-0000000000BB")
+
+    /// A watch run 0-34 min and a HealthLoom-imported swim 120-170 min.
+    static func matcher(foldsByCoverage: Bool = true) throws -> SessionWorkoutMatcher {
+        SessionWorkoutMatcher(workouts: [
+            .init(uuid: try #require(watch), start: at(0), end: at(34), externalID: nil),
+            .init(uuid: try #require(imported), start: at(120), end: at(170), externalID: "g-swim"),
+        ], foldsByCoverage: foldsByCoverage)
+    }
+
+    // catches: a session HealthLoom also wrote as a workout listed or
+    // counted a second time.
+    @Test func importedSessionIsItsWorkout() throws {
+        let placement = try Self.matcher().placement(
+            externalID: "g-swim", linkedWorkoutUUID: nil, start: Self.at(120), end: Self.at(170)
+        )
+        #expect(placement == .importedAsWorkout)
+    }
+
+    // catches: a readable link overridden by the coverage guess -- the
+    // session overlaps the watch run, but sync linked it elsewhere.
+    @Test func readableLinkWinsOverACoverageMatch() throws {
+        let linked = try #require(Self.imported)
+        let placement = try Self.matcher().placement(
+            externalID: "g-1", linkedWorkoutUUID: linked, start: Self.at(0), end: Self.at(40)
+        )
+        #expect(placement == .workout(linked))
+    }
+
+    // catches: a session deferred to the watch dropped from its workout
+    // because the cleanup kept a HealthLoom copy with the same external ID
+    // (its attachment couldn't be deleted yet).
+    @Test func readableLinkWinsOverAKeptHealthLoomCopy() throws {
+        let watch = try #require(Self.watch)
+        let placement = try Self.matcher().placement(
+            externalID: "g-swim", linkedWorkoutUUID: watch, start: Self.at(120), end: Self.at(170)
+        )
+        #expect(placement == .workout(watch))
+    }
+
+    // catches: a session whose deferral link was lost staying a second
+    // activity next to the watch workout it duplicates.
+    @Test func unlinkedSessionFoldsIntoTheMatchingWorkout() throws {
+        let placement = try Self.matcher().placement(
+            externalID: "g-2", linkedWorkoutUUID: nil, start: Self.at(0), end: Self.at(40)
+        )
+        #expect(placement == .workout(try #require(Self.watch)))
+    }
+
+    // catches: the cheap date-range check cutting off the start/end
+    // tolerance rule. A session 9 min early at both ends of a 4-min
+    // workout has no overlap at all; only the tolerance rule matches it,
+    // and it lies wholly outside the unpadded workout span.
+    @Test func toleranceMatchOutsideTheWorkoutSpanStillMatches() throws {
+        let watch = try #require(Self.watch)
+        let short = SessionWorkoutMatcher(workouts: [
+            .init(uuid: watch, start: Self.at(0), end: Self.at(4), externalID: nil),
+        ], foldsByCoverage: true)
+        let edge = short.placement(externalID: "g-4", linkedWorkoutUUID: nil, start: Self.at(-9), end: Self.at(-5))
+        #expect(edge == .workout(watch))
+    }
+
+    // catches: Activities and the coach folding a session into an
+    // overlapping workout with watch priority off -- sync never defers
+    // then, so the view must not merge what the user chose to keep apart.
+    @Test func watchPriorityOffSkipsTheCoverageFold() throws {
+        let watch = try #require(Self.watch)
+        let matcher = try Self.matcher(foldsByCoverage: false)
+        #expect(matcher.placement(externalID: "g-8", linkedWorkoutUUID: nil, start: Self.at(0), end: Self.at(40))
+            == .standalone)
+        #expect(matcher.placement(externalID: "g-9", linkedWorkoutUUID: watch, start: Self.at(0), end: Self.at(40))
+            == .workout(watch), "a stored link still places it")
+    }
+
+    // catches: HealthLoom's own import treated as coverage (the resolver
+    // never defers to a workout HealthLoom wrote).
+    @Test func importedWorkoutNeverCoversAnotherSession() throws {
+        let placement = try Self.matcher().placement(
+            externalID: "g-5", linkedWorkoutUUID: nil, start: Self.at(120), end: Self.at(170)
+        )
+        #expect(placement == .standalone)
+    }
+
+    // catches: copies of one unreadable workout listed apart, or an
+    // unmatched link dropped instead of surfacing.
+    @Test func unreadableLinkAndNoMatchAreKeptApart() throws {
+        let gone = UUID()
+        let matcher = try Self.matcher()
+        #expect(matcher.placement(externalID: "g-6", linkedWorkoutUUID: gone, start: Self.at(500), end: Self.at(530))
+            == .unreadableWorkout(gone))
+        #expect(matcher.placement(externalID: "g-7", linkedWorkoutUUID: nil, start: Self.at(500), end: Self.at(530))
+            == .standalone)
+    }
+}

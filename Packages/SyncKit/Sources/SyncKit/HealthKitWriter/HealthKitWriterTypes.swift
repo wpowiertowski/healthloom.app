@@ -44,6 +44,14 @@ public enum HealthKitWriterError: Error, Sendable, Equatable, CustomStringConver
     /// parsing `underlying`'s text.
     case protectedDataUnavailable
 
+    /// HealthKit refused for authorization: the type was turned off in
+    /// Health settings (`errorAuthorizationDenied`, "Not authorized") or
+    /// never asked about on this install (`errorAuthorizationNotDetermined`).
+    /// Retrying can't fix it -- only the user can -- so `SyncEngine` reports
+    /// the run as `SyncStatus.needsPermission`, not a permanent red error.
+    /// Classified in `init(wrapping:)`, like `protectedDataUnavailable`.
+    case notAuthorized
+
     public var description: String {
         switch self {
         // Short prefixes (WP-53): the Sync Log redactor treats any 24+
@@ -54,6 +62,8 @@ public enum HealthKitWriterError: Error, Sendable, Equatable, CustomStringConver
             return "HealthKit: \(message)"
         case .protectedDataUnavailable:
             return "HealthKit: device locked"
+        case .notAuthorized:
+            return "HealthKit: not authorized"
         }
     }
 }
@@ -102,4 +112,19 @@ public struct AppDataWipeReport: Sendable, Hashable {
     public var total: Int {
         deletedCounts.values.reduce(0, +)
     }
+}
+
+/// What HealthKit lets this app write for one type
+/// (`HealthKitWriter.shareAccess(for:)`).
+nonisolated enum ShareAccess: Sendable, Equatable {
+    /// `.sharingAuthorized`.
+    case allowed
+    /// The user turned the type off: a deliberate choice, so a caller that
+    /// can do without the type leaves it out.
+    case denied
+    /// Never asked about on this install (`.notDetermined`): the launch
+    /// catch-up will ask, so a caller holds the write (`.notAuthorized`,
+    /// reported as `SyncStatus.needsPermission`, cursor held) instead of
+    /// writing around the type for good.
+    case notAsked
 }

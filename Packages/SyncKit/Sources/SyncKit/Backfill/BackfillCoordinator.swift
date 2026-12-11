@@ -318,8 +318,23 @@ public actor BackfillCoordinator {
             reachedDate: reachedDate,
             horizonDate: horizonDate,
             isComplete: isComplete,
-            lastError: syncState?.backfillStatus == SyncStatus.error.rawValue ? syncState?.backfillError : nil
+            issue: Self.issue(for: syncState)
         )
+    }
+
+    /// The row's issue from the persisted backfill status, through
+    /// `SyncStatus` so a new status is a compile error here, not a
+    /// silently healthy row.
+    nonisolated static func issue(for syncState: SyncState?) -> BackfillTypeStatus.Issue? {
+        guard let syncState, let status = SyncStatus(rawValue: syncState.backfillStatus) else { return nil }
+        switch status {
+        case .error:
+            return syncState.backfillError.map(BackfillTypeStatus.Issue.error)
+        case .needsPermission:
+            return .needsPermission
+        case .ok, .cancelled:
+            return nil
+        }
     }
 
     public func statuses() async -> [BackfillTypeStatus] {
@@ -524,28 +539,55 @@ public actor BackfillCoordinator {
             // the cancellation branch below (same wrapper hazard as
             // SyncEngine's catch).
             let effective = (error as? PageWalkPartial)?.underlying ?? error
+            var upserted: [GoogleDataPoint] = []
             if let walk = error as? PageWalkPartial {
                 for point in walk.localOnly {
-                    try? PagePipeline.upsertLocalSample(for: point, context: context)
+                    do {
+                        try PagePipeline.upsertLocalSample(for: point, context: context)
+                        upserted.append(point)
+                    } catch {
+                        continue // unencodable: never persisted, so never linked
+                    }
                 }
             }
             // Round-8 item 12 + round-9 item 7: drain on the failure
             // path too (converging on SyncEngine's catch shape) —
             // otherwise a failed chunk leaks the coverage index +
-            // run entry. But drain WITHOUT applying or persisting:
-            // the old shape applied the drained links and then `try?`
-            // saved them onto SURVIVING (pre-existing) rows — and the
-            // upsert never resets `linkedWatchWorkoutUUID`, so a stale
-            // link went PERMANENT, contradicting the 'drops silently'
-            // contract. Drained here means DROPPED here.
-            _ = await conflictFilter.drainDeferredSessionLinks(for: type)
+            // run entry. Apply ONLY the links of rows committed just
+            // above (`committedLinks`, same rule as SyncEngine's catch):
+            // the throwing page's links would land on SURVIVING
+            // pre-existing rows (round-9 item 7's permanent stale link),
+            // while dropping them all left deferred sessions unlinked and
+            // listed twice in Activities.
+            PagePipeline.applyDeferredSessionLinks(
+                PagePipeline.committedLinks(await conflictFilter.drainDeferredSessionLinks(for: type), for: upserted),
+                context: context
+            )
             _ = await conflictFilter.drainSuppressedCount(for: type)
             // Cancellation is a stop, not a failure: no error status, the
-            // cursor stays where the last durable save left it.
-            if effective is CancellationError || (effective as? GoogleHealthClientError) == .cancelled {
+            // cursor stays where the last durable save left it. A locked
+            // device too (HealthKit's store is unreadable until unlock),
+            // the same three-way test as SyncEngine's catch.
+            if effective is CancellationError
+                || (effective as? GoogleHealthClientError) == .cancelled
+                || (effective as? HealthKitWriterError) == .protectedDataUnavailable {
                 syncState.backfillStatus = SyncStatus.cancelled.rawValue
                 try? context.save()
                 return .suspendedCancelled
+            }
+            // Same classification as SyncEngine's catch: an authorization
+            // refusal the share sheet can lift is a step for the user, not
+            // an error row (`refusalNeedsPermission`).
+            var refusedSampleType: HKSampleType?
+            if (effective as? HealthKitWriterError) == .notAuthorized,
+               case .healthKit(let identifier) = await type.writability {
+                refusedSampleType = try? await sampleTypeResolver(identifier)
+            }
+            if HealthKitAuth.refusalNeedsPermission(effective, sampleType: refusedSampleType) {
+                syncState.backfillStatus = SyncStatus.needsPermission.rawValue
+                syncState.backfillError = nil
+                try? context.save()
+                return .suspendedNeedsPermission
             }
             // `effective`, not the wrapper (same ledger-hygiene reason
             // as SyncEngine's catch).
@@ -577,9 +619,12 @@ public actor BackfillCoordinator {
             // and MainActor hops every 2s for process lifetime, with no
             // UI surface. Transient states (busy, failed, cancelled,
             // fresh chunks) keep retrying; only the STABLE no-work
-            // outcomes — done or disabled — exit. Re-enabling restarts
+            // outcomes — done, disabled, or waiting on Health
+            // permission — exit. Re-enabling or granting access restarts
             // via `start()` (the view polls `isLoopRunning`).
-            let idle = results.values.allSatisfy { $0 == .alreadyDone || $0 == .suspendedDisabled }
+            let idle = results.values.allSatisfy {
+                $0 == .alreadyDone || $0 == .suspendedDisabled || $0 == .suspendedNeedsPermission
+            }
             if idle { break }
             try? await sleeper.sleep(seconds: configuration.interChunkDelay)
         }
@@ -614,6 +659,10 @@ public actor BackfillCoordinator {
         var hkSampleType: HKSampleType?
         if case .healthKit(let identifier) = writability {
             hkSampleType = try await sampleTypeResolver(identifier)
+        }
+        // Same pre-pull check as SyncEngine (`refusesEveryPulledPoint`).
+        if let hkSampleType, await writer.refusesEveryPulledPoint(of: hkSampleType) {
+            throw HealthKitWriterError.notAuthorized
         }
 
         // WP-12b: refresh the conflict filter's coverage cache + retroactive

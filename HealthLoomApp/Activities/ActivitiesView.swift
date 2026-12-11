@@ -16,6 +16,7 @@
 import CoreModel
 import SwiftData
 import SwiftUI
+import SyncKit
 
 struct ActivitiesView: View {
     /// This screen is reachable both as a tab root (`HomeView`) and pushed
@@ -37,13 +38,21 @@ struct ActivitiesView: View {
             sortBy: [SortDescriptor(\.start, order: .reverse)]
         )
     }
+    /// The watch-priority setting, observed so the list re-folds when it
+    /// changes (the key and default the sync's resolver reads).
+    @AppStorage(UserDefaultsWatchPriorityPreference.defaultsKey)
+    private var watchPriority = UserDefaultsWatchPriorityPreference.defaultEnabled
     @State private var workouts: [WorkoutSummary] = []
     @State private var hasLoaded = false
     private let provider = ActivitiesProvider()
 
     private var entries: [ActivityEntry] {
         let supplements = localSamples.map(FitbitActivitySupplement.init(sample:))
-        return ActivityConsolidator.consolidate(workouts: workouts, supplements: supplements)
+        return ActivityConsolidator.consolidate(
+            workouts: workouts,
+            supplements: supplements,
+            foldsByCoverage: watchPriority
+        )
     }
 
     // WP-33 follow-on (Shared/ThemedChrome.swift): Yacht club presentation.

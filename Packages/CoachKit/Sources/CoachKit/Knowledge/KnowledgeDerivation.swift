@@ -238,25 +238,45 @@ nonisolated public enum KnowledgeDerivation {
     public static let workoutsFieldKey = activityKeyPrefix + "workouts"
 
     /// One HealthKit workout is one activity, full stop -- `exerciseSupplements`
-    /// only ever *adds* to the count when a supplement links to no workout in
-    /// `workouts` (a deferred session whose watch workout isn't currently
-    /// readable -- D13.2's "surfaces standalone rather than vanishing," in
-    /// prose form here). A supplement linked to a counted workout contributes
-    /// nothing extra: that would be describing the same activity twice.
+    /// only ever *adds* to the count when a supplement belongs to no workout
+    /// in `workouts` (D13.2's "surfaces standalone rather than vanishing," in
+    /// prose form here). Belonging is SyncKit's `SessionWorkoutMatcher`, the
+    /// same rule the Activities list applies: a readable link, else the
+    /// resolver's coverage match, and a session HealthLoom also imported as
+    /// a workout is that workout. Counting one the list folds away would
+    /// describe the same activity twice. `foldsByCoverage` is the
+    /// watch-priority setting (see the matcher).
     public static func workoutsField(
         workouts: [WorkoutRecord],
         exerciseSupplements: [ExerciseSupplement],
         windowDays: Int,
         asOf: Date,
-        source: String
+        source: String,
+        foldsByCoverage: Bool
     ) -> ProfileField? {
-        let workoutIDs = Set(workouts.map(\.id))
+        let matcher = SessionWorkoutMatcher(
+            workouts: workouts.map {
+                SessionWorkoutMatcher.Workout(uuid: $0.id, start: $0.start, end: $0.end, externalID: $0.externalID)
+            },
+            foldsByCoverage: foldsByCoverage
+        )
         // Sessions linked to the same unreadable workout are copies of one
         // activity (Google Health can hold two), so they count once.
         var seenLinks: Set<UUID> = []
         let unlinkedSupplements = exerciseSupplements.filter { supplement in
-            guard let linked = supplement.linkedWatchWorkoutUUID else { return true }
-            return !workoutIDs.contains(linked) && seenLinks.insert(linked).inserted
+            switch matcher.placement(
+                externalID: supplement.externalID,
+                linkedWorkoutUUID: supplement.linkedWatchWorkoutUUID,
+                start: supplement.start,
+                end: supplement.end
+            ) {
+            case .importedAsWorkout, .workout:
+                return false
+            case .unreadableWorkout(let linked):
+                return seenLinks.insert(linked).inserted
+            case .standalone:
+                return true
+            }
         }
         let totalCount = workouts.count + unlinkedSupplements.count
         guard totalCount > 0 else { return nil }

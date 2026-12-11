@@ -150,6 +150,53 @@ import Testing
         #expect(metadata["healthloom.energyKilocalories"] as? Double == 520.0)
     }
 
+    // MARK: - Attachment types the user turned off in Health settings
+
+    /// A writer whose store AND builder answer to one share-status table.
+    static func writer(
+        denying statuses: [HKObjectType: HKAuthorizationStatus]
+    ) -> (HealthKitWriter, MockWorkoutBuilder) {
+        let store = MockHealthStore()
+        for (type, status) in statuses {
+            store.sharingStatuses[type.identifier] = status
+        }
+        let mockBuilder = MockWorkoutBuilder()
+        mockBuilder.authorizingStore = store
+        let writer = HealthKitWriter(store: store, workoutBuilderFactory: MockWorkoutBuilderFactory(builder: mockBuilder))
+        return (writer, mockBuilder)
+    }
+
+    // catches: a distance type turned off in Health settings attached
+    // anyway -- HealthKit refused the whole workout ("Not authorized"),
+    // which failed every exercise run that met such a session.
+    @Test func deniedDistanceTypeIsLeftOutAndTheWorkoutStillSaves() async throws {
+        let swimDistance = try #require(HKObjectType.quantityType(forIdentifier: .distanceSwimming))
+        let (writer, mockBuilder) = Self.writer(denying: [swimDistance: .sharingDenied])
+
+        _ = try await writer.saveWorkout(Self.workout(activityType: .swimming, distanceMeters: 1500))
+
+        #expect(mockBuilder.lastAddedSamples.count == 1) // energy only
+        #expect(mockBuilder.lastAddedSamples.first?.sampleType
+            == HKObjectType.quantityType(forIdentifier: .activeEnergyBurned))
+        #expect(mockBuilder.lastMetadata["healthloom.distanceMeters"] as? Double == 1500.0)
+        #expect(mockBuilder.calls.last == .finishWorkout)
+    }
+
+    // catches: a type never asked about (`.notDetermined`, e.g. added
+    // after onboarding) treated like a denial -- the workout saved without
+    // its energy sample, and once the type is allowed the existence query
+    // skips that workout for good, so the sample never arrives.
+    @Test func undeterminedEnergyTypeHoldsTheWholeWorkout() async throws {
+        let energy = try #require(HKObjectType.quantityType(forIdentifier: .activeEnergyBurned))
+        let (writer, mockBuilder) = Self.writer(denying: [energy: .notDetermined])
+
+        await #expect(throws: HealthKitWriterError.notAuthorized) {
+            try await writer.saveWorkout(Self.workout(distanceMeters: 5000, energyKilocalories: 300))
+        }
+
+        #expect(mockBuilder.calls.isEmpty, "held before beginCollection: no half-built workout")
+    }
+
     @Test func neitherDistanceNorEnergySampleIsAddedWhenBothAreNil() async throws {
         let mockBuilder = MockWorkoutBuilder()
         let factory = MockWorkoutBuilderFactory(builder: mockBuilder)

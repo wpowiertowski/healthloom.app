@@ -307,20 +307,11 @@ struct DashboardView: View {
     }
 
     private func syncNow() {
-        // Third-party r9: quiesced (wipe latched, relaunch pending) — never dispatch.
-        // `SyncEngine.sync` also guards structurally; this cheap check keeps the UI
-        // from flashing a sync pass that can only return stopped.
-        guard !WipeQuiesce.isLatched else { return }
-        // Onboarding-skip-Google: without credentials `syncAll` would only mint
-        // per-type `.unauthorized` error rows — stay quiet, the panel above owns
-        // this state. (`SyncEngine` has no credentials notion; the gate lives with
-        // the skip flag that caused it.)
-        guard !googleSkipped else { return }
-        // Round-6 item 9: every syncable type (not just P0) minus
-        // disabled — an enabled non-P0 row updates on demand, not only
-        // on background wake. (Disabling stops future syncing but does
-        // not delete anything already written — WP-35's wipe flow.)
-        appEnvironment.foregroundSync.start(types: SyncPreferences.manualSyncTypes())
+        // Gates (wipe latched → never dispatch, third-party r9; Google
+        // skipped → the panel above owns that state) and the type list
+        // (round-6 item 9: every syncable type minus disabled) live in
+        // `startManualSync`, shared with the launch Health grant.
+        appEnvironment.foregroundSync.startManualSync(whileRunning: .skip)
     }
 }
 

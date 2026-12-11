@@ -288,3 +288,101 @@ nonisolated public struct WatchCoverageIndex: Sendable, Equatable {
 nonisolated public protocol WatchCoverageProviding: Sendable {
     nonisolated func watchWorkoutWindows(start: Date, end: Date) async throws -> [WatchCoverageWindow]
 }
+
+// MARK: - Session placement (shared by Activities and the coach)
+
+/// Which readable workout a stored Google exercise session belongs to --
+/// THE rule the Activities list and the coach's workout count both apply,
+/// so the two never disagree about whether a session is a second activity.
+///
+/// A session belongs to a workout when sync linked it to that workout
+/// (`linkedWatchWorkoutUUID`, the resolver's ground truth) and the workout
+/// is readable. Otherwise, a session HealthLoom also imported as a workout
+/// (same external ID) is that workout already; failing that, the
+/// resolver's own session rule (`WatchCoverageIndex.matchingWorkout`)
+/// matches it to a readable workout HealthLoom didn't write -- only with
+/// watch priority on, as in sync itself. The link goes
+/// missing whenever the run that deferred the session failed before it
+/// could store it, or it names a workout since replaced.
+nonisolated public struct SessionWorkoutMatcher: Sendable {
+    /// One readable workout, as the matcher needs it.
+    public struct Workout: Sendable, Equatable {
+        public var uuid: UUID
+        public var start: Date
+        public var end: Date
+        /// The Google data-point ID HealthLoom stamped on a workout it
+        /// imported (`MappedMetadata.externalIDKey`); nil for a workout the
+        /// watch or another app recorded.
+        public var externalID: String?
+
+        public init(uuid: UUID, start: Date, end: Date, externalID: String?) {
+            self.uuid = uuid
+            self.start = start
+            self.end = end
+            self.externalID = externalID
+        }
+    }
+
+    /// Where one session belongs.
+    public enum Placement: Sendable, Equatable {
+        /// HealthLoom imported this session as a workout: that workout is
+        /// the activity, so the session adds nothing.
+        case importedAsWorkout
+        /// The session is a copy of this readable workout.
+        case workout(UUID)
+        /// Linked to a workout that isn't readable (outside the window, or
+        /// deleted) and matching none that is: one activity per such link.
+        case unreadableWorkout(UUID)
+        /// No workout covers it: an activity of its own.
+        case standalone
+    }
+
+    private let readable: Set<UUID>
+    private let imported: Set<String>
+    private let foldsByCoverage: Bool
+    private let coverage: WatchCoverageIndex
+    /// The span any coverage match must touch (every readable non-import
+    /// workout, padded by the start/end tolerance), or nil with none: the
+    /// cheap check that keeps a session far from every workout off the
+    /// per-window scan.
+    private let matchSpan: ClosedRange<Date>?
+
+    /// `foldsByCoverage`: the user's watch-priority setting
+    /// (`WatchPriorityPreferenceReading`). Off, sync never defers a session
+    /// to an overlapping workout, so neither does the view of it: only a
+    /// stored link or an import places a session; the coverage fallback is
+    /// skipped. A required argument, so no caller can forget the setting.
+    public init(workouts: [Workout], policy: WatchConflictPolicy = .default, foldsByCoverage: Bool) {
+        readable = Set(workouts.map(\.uuid))
+        imported = Set(workouts.compactMap(\.externalID))
+        self.foldsByCoverage = foldsByCoverage
+        // HealthLoom's own imports never cover a session (the resolver
+        // never defers to a workout HealthLoom wrote).
+        let covering = workouts.filter { $0.externalID == nil }
+        coverage = WatchCoverageIndex(
+            windows: covering.map { WatchCoverageWindow(workoutUUID: $0.uuid, start: $0.start, end: $0.end) },
+            policy: policy
+        )
+        if let earliest = covering.map(\.start).min(), let latest = covering.map(\.end).max() {
+            let pad = policy.sessionStartEndTolerance
+            matchSpan = earliest.addingTimeInterval(-pad)...latest.addingTimeInterval(pad)
+        } else {
+            matchSpan = nil
+        }
+    }
+
+    /// A readable link is checked first: it is ground truth, and it can
+    /// coexist with a HealthLoom copy of the same session (one the
+    /// cleanup keeps while its attachment can't be deleted), where the
+    /// session still belongs with the workout it was deferred to.
+    public func placement(externalID: String, linkedWorkoutUUID: UUID?, start: Date, end: Date) -> Placement {
+        if let linkedWorkoutUUID, readable.contains(linkedWorkoutUUID) { return .workout(linkedWorkoutUUID) }
+        if imported.contains(externalID) { return .importedAsWorkout }
+        if foldsByCoverage, let matchSpan, start <= matchSpan.upperBound, end >= matchSpan.lowerBound,
+           let match = coverage.matchingWorkout(forSessionStart: start, end: end) {
+            return .workout(match.workoutUUID)
+        }
+        if let linkedWorkoutUUID { return .unreadableWorkout(linkedWorkoutUUID) }
+        return .standalone
+    }
+}

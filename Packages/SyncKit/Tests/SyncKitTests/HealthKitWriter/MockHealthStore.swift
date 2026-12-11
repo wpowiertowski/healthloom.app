@@ -43,8 +43,18 @@ final class MockHealthStore: HealthStoreProtocol, @unchecked Sendable {
     var saveError: HealthKitWriterError?
     var existingExternalIDsError: HealthKitWriterError?
     var appWrittenSampleRecordsError: HealthKitWriterError?
+    /// Persistent per-type read refusals, keyed by
+    /// `HKObjectType.identifier` -- one bucket HealthKit won't query while
+    /// every other type reads normally.
+    var appWrittenSampleRecordsErrorsByType: [String: HealthKitWriterError] = [:]
     var deleteObjectsError: HealthKitWriterError?
     var deleteAllAppDataError: HealthKitWriterError?
+
+    /// Share status per `HKObjectType.identifier`; absent means
+    /// `.sharingAuthorized` (the granted install every pre-existing test
+    /// assumes). Set `.sharingDenied` to stand in for a type the user
+    /// turned off in Health settings.
+    var sharingStatuses: [String: HKAuthorizationStatus] = [:]
 
     /// One entry per sample currently "in the store". `isAppWritten` stands
     /// in for HealthKit's real per-object `HKSource` attribution (which a
@@ -120,6 +130,9 @@ final class MockHealthStore: HealthStoreProtocol, @unchecked Sendable {
             self.appWrittenSampleRecordsError = nil
             throw appWrittenSampleRecordsError
         }
+        if let refusal = appWrittenSampleRecordsErrorsByType[sampleType.identifier] {
+            throw refusal
+        }
         return entries.compactMap { entry in
             guard entry.isAppWritten,
                   entry.sample.sampleType == sampleType,
@@ -144,6 +157,11 @@ final class MockHealthStore: HealthStoreProtocol, @unchecked Sendable {
         if let deleteObjectsError {
             self.deleteObjectsError = nil
             throw deleteObjectsError
+        }
+        // HealthKit refuses a delete in a type the app can't write, as it
+        // refuses a save (code 4, mapped to `.notAuthorized`).
+        guard sharingStatus(for: objectType) == .sharingAuthorized else {
+            throw .notAuthorized
         }
         guard !externalIDs.isEmpty else { return 0 }
         let before = entries.count
@@ -178,6 +196,10 @@ final class MockHealthStore: HealthStoreProtocol, @unchecked Sendable {
             entry.sample.sampleType == objectType && entry.isAppWritten
         }
         return before - entries.count
+    }
+
+    func sharingStatus(for objectType: HKObjectType) -> HKAuthorizationStatus {
+        sharingStatuses[objectType.identifier] ?? .sharingAuthorized
     }
 }
 #endif

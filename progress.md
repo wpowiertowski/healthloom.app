@@ -7068,3 +7068,284 @@ records the reported model and the caption shows it; a reply that failed mid-str
 none (mutant: reading the model regardless fails it); the caption shows only for assistant
 turns with a recorded tier. `LiveCoachSession.servedModelID()` itself needs a real provider
 response, so it is checked on device.
+
+## WP-88 — A denied Health type no longer stalls exercise sync or duplicates activities
+
+**What the user saw:** Activities listed each Google Health run/swim again next to the Apple
+Watch workout it duplicates. The sync log showed every `exercise` run failing with HealthKit
+`Code=4 "Not authorized"` after "N deferred to Apple Health".
+
+**Cause, from the log + code:** the first failing run reported `50 item(s) · 10 deferred` —
+two full 25-session pages, then a throw on page 3, so the failure was a workout save
+(`PagePipeline` → `saveWorkout`), not the cleanup in `beginRun` (that would report 0/0).
+Workouts themselves saved (40 that run), so an attachment type was denied (a
+cycling/swimming/rowing distance bucket; walking/running distance and active energy write
+fine in their own runs). Every run then failed on the same session with the cursor frozen,
+and the failure path drained the deferred-session links without applying them — while still
+committing the completed pages' `LocalSample` rows. Those rows stayed unlinked, and the
+Activities consolidator, which trusted only the stored link, listed them standalone.
+
+- **Writer:** `HealthStoreProtocol.sharingStatus(for:)` (real: `authorizationStatus(for:)`);
+  `HealthKitWriter.canShare`. `saveWorkout` attaches a distance/energy sample only for a
+  `.sharingAuthorized` type; the value already rides the workout metadata.
+- **Pipeline:** with workouts themselves not writable, an unmatched session is kept as a
+  `LocalSample` (standalone in Activities) instead of failing the run.
+- **Failure path (SyncEngine + Backfill):** links are applied to exactly the rows the catch
+  commits (`PagePipeline.committedLinks`); the throwing page's links are still dropped, so
+  round-9 item 7's stale-link-on-a-survivor stays fixed.
+- **Activities:** a session with no usable link folds into the readable non-HealthLoom
+  workout the resolver's own `WatchCoverageIndex.matchingWorkout` matches; a session that
+  HealthLoom also imported as a workout (same external ID) isn't listed twice.
+  `WorkoutSummary.externalID` replaces the stored `isHealthLoomImport` (now derived).
+
+**Tests:** SyncKit: denied swim distance / undetermined energy left out, workout still saves
+(the builder double refuses what the store's status table denies); end to end, a denied
+attachment neither fails the run nor drops the deferred link; workouts denied keeps the
+session local; a failed run links the rows it commits; the backfill round-9 test now pins
+both sides (committed row linked, throwing page's survivor not). App: unlinked and
+stale-linked sessions fold into the matching watch workout; a non-overlapping one stays
+standalone; an imported session lists once.
+
+**Not done (follow-ups):** a type whose share is denied still reports a permanent error
+when the run's existence query fails (`respiratory_rate_sleep_summary` in the same log);
+Activities reads 30 days of workouts but every stored
+session.
+
+### WP-88 (cont.) — launch-time permission catch-up + `needsPermission` status
+
+The user confirmed every toggle in iOS Settings › Health › HealthLoom was on. iOS lists
+only the types an app has requested, so the refused types were most likely **never asked
+for**, not denied. Examples are the workout-attachment distances that `includingWorkoutShare`
+adds, and types added after onboarding. The app asked only at onboarding or from the
+manual Settings button.
+
+- **Launch catch-up:** `HealthKitAuth.needsShareAndReadRequest` asks
+  `statusForAuthorizationRequest` about exactly the sets `requestShareAndRead` would
+  request. Both go through the shared `shareAndReadRequest`. `RootView` runs it once
+  `HomeView` appears, on onboarded, non-UI-test launches, and shows the system sheet only
+  for `.shouldRequest`. `SyncPreferences.requestHealthSharing` is now the single request
+  used by onboarding, Settings and the launch check.
+- **`needsPermission` status:** `HealthKitWriterError.init(wrapping:)` maps HK codes 4/5
+  (`errorAuthorizationDenied`/`NotDetermined`) to `.notAuthorized`. `SyncEngine` records
+  `SyncStatus.needsPermission`, clears `lastError` and holds the cursor; a later run with
+  access retries the span. The dashboard row and the Sync Log show
+  `SyncStatus.needsPermissionText` as the single copy. Background tasks treat the status as
+  success, because retrying won't help without the user.
+
+**Tests:** codes 4/5 classify as `.notAuthorized`, while other HK codes stay `.underlying`
+(the lock and redaction tests no longer use code 4 as their "other" example). An
+authorization refusal reports needsPermission with no error and no cursor advance. The
+exporter prints the guidance. The launch check asks about the same sets the sheet
+requests, and asks nothing without health data. Background success includes needsPermission.
+
+**Backfill + first sync (same PR):**
+- `BackfillCoordinator` classifies `.notAuthorized` as SyncEngine does. A chunk returns
+  `.suspendedNeedsPermission`, records `backfillStatus = needsPermission` with no error, and
+  holds the cursor. The loop treats it as a stable no-work outcome, like disabled, so it
+  exits instead of retrying every 2 s; `BackfillView` restarts it via `start()`.
+- `BackfillTypeStatus.lastError` became `issue: Issue?` (`.error(String)` /
+  `.needsPermission`), so a row can't be both. `lastError` stays as a derived read.
+  `BackfillCoordinator.issue(for:)` switches over `SyncStatus` exhaustively.
+  `BackfillTypeRow` shows `SyncStatus.needsPermissionText` in plain secondary text with no
+  attention bar.
+- `FirstSyncView`: the new `FirstSyncRowState` maps `SyncStatus` exhaustively. A
+  needs-permission type reads `SyncStatus.needsPermissionLabel` with no rust bar, and the guidance appears
+  once under the rows.
+
+**Tests (backfill + first sync):** a backfill authorization refusal suspends for
+permission, records no error, holds the cursor and reports `.needsPermission`. The row
+issue follows the persisted status. A permission-blocked loop exits. Each `SyncStatus`
+maps to its first-sync row.
+
+Nothing here was compiled locally (no Swift toolchain in this container), so the PR's CI
+is the first build.
+
+### WP-88 (review round 1 fixes)
+
+Review of PR #98 (F1–F7):
+
+- **F1 + F2 (permanent loss):** `HealthKitWriter.shareAccess(for:)` replaces `canShare`
+  and separates `.denied` (a final choice) from `.notAsked`, which the launch catch-up
+  will ask. Both treat an unknown future status as `.notAsked`.
+  - Never-asked Workouts: the pipeline throws `.notAuthorized`, the run reports
+    `needsPermission` and the cursor holds. Before this, the session was kept local and
+    the cursor moved past it, so it never reached Apple Health.
+  - Denied Workouts: the session is still kept local. Backfill's restart-history walk
+    is the recovery path.
+  - A never-asked distance/energy type: `saveWorkout` throws `.notAuthorized` before
+    `beginCollection`, instead of saving the workout without the attachment for good.
+- **F3:** the retroactive cleanup sweeps only types the app can write. With Workouts not
+  writable, the exercise sweep waits. The stream branch skips a non-writable type. The
+  test double's `deleteObjects` now refuses a non-authorized type, as HealthKit does.
+- **F4:** a locked device during backfill is a stop (`.suspendedCancelled`), the same
+  test as in SyncEngine's catch.
+- **F5 / F6:** single-source copy:
+  - `SyncStatus.healthSharingButtonTitle` is the Settings button title and is named by
+    the guidance.
+  - `SyncStatus.needsPermissionLabel` opens the guidance and labels the first-sync row.
+  - SyncTypeRow's status dot compares against `SyncStatus.ok.rawValue`.
+
+**Tests:**
+- A never-asked energy type holds the workout before anything is built.
+- Never-asked Workouts hold the run as needsPermission with no local row and no cursor
+  move.
+- The cleanup skips a denied distance bucket, skips entirely with Workouts off, and the
+  stream cleanup skips a denied type.
+- A backfill lock is a stop with no error.
+- The guidance names the button and opens with the label.
+
+**Not verified locally:** there is no Swift toolchain here (F7). CI is the build of record.
+
+### WP-88 (review round 2 fixes)
+
+- **N1:** the exercise cleanup keeps a HealthLoom workout whose own attachment sits in a
+  bucket the app can't write.
+  - Why: attachments are found only through their workout, so deleting it stranded the
+    sample for good. The workout is removed with its attachment once the bucket is
+    writable again.
+  - HealthKit lets an app read what it wrote, so the check reads the bucket. An
+    unreadable bucket keeps every conflicting workout that run.
+  - Corrected comments: `HealthKitAuth`'s "deletion requires no share grant" was wrong.
+    Apple documents the code-4 refusal for saves; deletes are treated the same as the
+    safe reading, and the wipe's `deleteAllAppData` throws such a refusal.
+- **N2 + N5:** SyncKit's `SessionWorkoutMatcher` (in `WatchCoverage.swift`) is now the
+  single session→workout rule.
+  - Placement order (since R2): a readable link, then imported-as-workout, then a coverage
+    match (watch priority on, X3), then an unreadable link, else standalone.
+  - Used by the Activities consolidator and by the coach's `workoutsField`.
+    `WorkoutRecord` gained `externalID` and `ExerciseSupplement` gained `end`.
+  - A padded date-span check runs before the per-window coverage scan.
+  - `WorkoutSummary.coverageWindow` was removed.
+- **N3:** the launch Health grant starts a manual sync through
+  `ForegroundSync.startManualSync`. It is the Data tab's Sync Now entry too, so both share
+  one set of gates (wipe latched, Google skipped).
+- **N4:** `HealthKitAuth.refusalNeedsPermission` is the test SyncEngine and Backfill
+  apply. Only a share-requestable type becomes `needsPermission`; a Food/nutrition
+  refusal stays an error.
+- **N6:** the exporter test uses `GoogleDataType.respiratoryRateSleepSummary.rawValue`.
+
+**Tests:**
+- N1: a workout is kept while its distance can't be deleted, and both go once it can.
+- Matcher: imported, readable link, fold, the tolerance match outside the workout span
+  (pins the padded check), an import never covers, unreadable vs standalone.
+- Coach: an unlinked matching session counts once; an imported session counts once.
+- N4: a nutrition refusal stays an error; the refusal rule as a pure test.
+- N3: the Sync Now gates.
+
+### WP-88 (review round 3 fixes)
+
+- **R1:** Settings' Update Apple Health Sharing button (the one the guidance names) starts a
+  manual sync after a successful request, through `ForegroundSync.startManualSync`.
+- **R2:** `SessionWorkoutMatcher.placement` checks a readable link before the imported
+  check. A session deferred to the watch now stays with that workout even while the
+  cleanup keeps a HealthLoom copy that has its external ID.
+- **R3:** `HealthKitWriter.refusesEveryPulledPoint` runs before the pull in both
+  SyncEngine and Backfill.
+  - A non-workout type the user turned off (`.denied`) is not pulled. It reports
+    `needsPermission` and the cursor holds, so nothing is lost: the gap syncs in spans once
+    the type is allowed again. Before this, every run re-pulled a growing window and wrote
+    none of it.
+  - Workouts still pull, because their sessions have a local home.
+  - `.notAsked` still pulls (the launch catch-up asks).
+  - Correlations are never checked: their status can't be asked safely.
+  > Decided: a type the user turned off is held, not skipped. Unlike workouts (kept
+  > local), a refused stream point has nowhere to go, so holding the cursor is the only
+  > way not to lose it.
+- **R4:** `refusalNeedsPermission` is internal.
+- **R5:** the last two "deletion requires no share grant" comments now point to the single
+  note on `HealthKitAuth.authorizedShareTypes`.
+
+**Tests:**
+- A turned-off type is pulled by neither sync nor backfill; a never-asked type still pulls.
+- The stream cleanup's own guard is driven through the resolver directly.
+- Matcher: a readable link wins over both a coverage match and a kept HealthLoom copy.
+
+### WP-88 (review round 4 fixes)
+
+- **X1:** one unreadable distance bucket no longer stops the exercise cleanup for good.
+  - The workout sheet now read-requests the workout share set (`shareAndReadRequest`), so
+    HealthLoom can read its own samples of a type it can't write.
+  - If that read still fails, the cleanup logs and waits for the next run. Nothing is
+    deleted, so a workout's attachment can't be stranded.
+  > Decided: on a failed read the cleanup waits rather than deletes. A read of
+  > HealthLoom's own read-requested samples only fails transiently (locked device), so
+  > waiting costs one run, while deleting could strand an attachment (N1).
+- **X2:** a Health grant made while a Sync Now run is under way is no longer dropped.
+  `ForegroundSync.startManualSync(whileRunning:)` takes `.skip` (the Data tab's button: a
+  second tap does nothing, WP-53) or `.runAfter` (the launch and Settings grants: the
+  request runs when the current run ends, unless iOS cut that run short).
+- **X3:** the coverage fold in Activities, the coach reader and the knowledge derivation
+  follows the Watch-priority setting (`foldsByCoverage`, required at every call site).
+  With the setting off, a session is counted separately again, as the sync writes it.
+- **X4:** `MappedMetadata.externalID(in:)` is the single reader of the external-ID key.
+- **X5:** the `SyncState` status docs point at `SyncStatus` as the list of values.
+- **X6:** this file names `SyncStatus.needsPermissionLabel` instead of re-typing its text.
+
+**Tests:**
+- X1: the cleanup waits when an unwritable bucket can't be read; the launch check asks
+  to read the workout share set.
+- X2: a grant during a run syncs after it, and a tap during a run does not.
+- X3: with Watch priority off, the matcher skips the fold and the coach counts the session
+  separately.
+
+### WP-88 (review round 5 fixes)
+
+- **Y1:** a queued re-sync now checks the gates when it starts, not when it was queued.
+  - `ManualSyncGates` (latched wipe, skipped Google, the types to sync) is the I/O seam
+    `ForegroundSync` reads at every start.
+  - A `.runAfter` request sets `rerunRequested`, and the run re-enters
+    `startManualSync` when it ends. A wipe begun or a type turned off while it waited
+    is honoured.
+- **Y2:** a request that a run cut short by iOS couldn't serve is kept.
+  `resumeRequestedSync()` starts it when the app becomes active (`HealthLoomApp`'s
+  scene-phase handler). Any run that starts clears the request, because it syncs every
+  enabled type.
+- **Y3:** the tap and grant cases are separate tests, so a tap that queued would fail.
+- **Y4:** the KnowledgeStore and coach-tool test helpers pass
+  `AlwaysOnWatchPriorityPreference`, so the host's UserDefaults can't change their
+  workout counts.
+- **Y5:** comments name `SyncStatus.needsPermissionLabel` instead of re-typing it.
+
+**Tests:**
+- A tap during a run does nothing.
+- A grant during a run syncs again afterwards, with the types read at that time.
+- A queued sync started after a wipe latched does nothing.
+- A grant during a run that iOS cut short waits, and starts when the app returns.
+
+### WP-88 (review round 6 follow-ups)
+
+Round 6 was clean. Two non-blocking items are fixed and two are recorded as decisions:
+- **Z1:** a grant's follow-up that iOS itself cuts short keeps the request.
+  - `ForegroundSync` numbers its runs. A request records the run it arrived during.
+  - Only a later run that finishes without being cut short clears it, so
+    `resumeRequestedSync` still has it when the app returns.
+  - The follow-up begins its background time before the earlier run's ends.
+- **Z4:** Activities observes the watch-priority key (`@AppStorage`), so the list re-folds
+  when the setting changes. The unset default is `UserDefaultsWatchPriorityPreference.defaultEnabled`,
+  shared with the resolver.
+- **Z2:**
+  > Decided: a HealthLoom copy kept because its attachment sits in a bucket the user
+  > turned off stays listed (and counted) as its own activity until the bucket is
+  > writable and the cleanup removes both. Deleting it would orphan the attachment in
+  > Apple Health (N1). Hiding it would leave a workout that exists in Apple Health
+  > absent from HealthLoom's list.
+- **Z3:**
+  > Decided: with watch priority off, sessions are not folded by coverage, including old
+  > deferred sessions whose link was lost before this PR. Telling those apart needs a
+  > stored deferral reason, and since this PR a failed run keeps its links.
+
+**Tests:** a follow-up cut short leaves the request, and the app's return syncs it.
+
+### WP-88 (review round 7 follow-ups)
+
+Round 7 was clean. These are its remaining non-blocking items:
+- **AA1:** a grant made while no run is under way is recorded too. If iOS cuts the run
+  it starts short, the app's return still re-syncs.
+- **AA2:** `resumeRequestedSync` does nothing while a run is under way. That run clears
+  the request or starts its follow-up, so no extra full pass is queued.
+- **AA3:** the N2 + N5 placement-order note matches `SessionWorkoutMatcher`.
+
+**Tests:**
+- A grant while idle survives a cut-short run, and a return during the resumed run
+  queues nothing.
+- The follow-up's background time begins before the earlier run's ends.

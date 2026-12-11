@@ -100,6 +100,54 @@ public final class HealthKitWriter: Sendable {
         try await store.save(batch)
     }
 
+    /// What HealthKit lets this app write for `type` right now. Both
+    /// `.denied` and `.notAsked` fail a save ("Not authorized" /
+    /// "Authorization not determined"); callers tell them apart because
+    /// only a denial is final: a type never asked about is asked by the
+    /// launch catch-up, so a write that leaves it out now would be skipped
+    /// for good once it's allowed.
+    func shareAccess(for type: HKObjectType) -> ShareAccess {
+        switch store.sharingStatus(for: type) {
+        case .sharingAuthorized: return .allowed
+        case .sharingDenied: return .denied
+        case .notDetermined: return .notAsked
+        // A future status: hold the write (the recoverable reading)
+        // rather than write around the type for good.
+        @unknown default: return .notAsked
+        }
+    }
+
+    /// Whether a run of `sampleType` would pull points it can't put
+    /// anywhere: the user turned the type off (`.denied`), and only
+    /// workouts have a home for a refused point (`PagePipeline` keeps their
+    /// sessions in HealthLoom). SyncEngine and Backfill check this before
+    /// pulling and report `.notAuthorized` (`needsPermission`, cursor held)
+    /// instead -- otherwise every run re-pulled a window growing by a day
+    /// a day and wrote none of it. The held cursor loses nothing: once the
+    /// type is allowed again the gap syncs in spans. `.notAsked` still
+    /// pulls: the launch catch-up asks, and the write path holds it.
+    /// Correlations are never asked about (`isShareRequestable`) -- asking
+    /// HealthKit their status isn't safe -- so they always pull.
+    func refusesEveryPulledPoint(of sampleType: HKSampleType) -> Bool {
+        guard HealthKitAuth.isShareRequestable(sampleType), !(sampleType is HKWorkoutType) else { return false }
+        return shareAccess(for: sampleType) == .denied
+    }
+
+    /// The attachment type `saveWorkout` writes for `identifier`, or `nil`
+    /// to leave it out (no identifier, or the user turned the type off:
+    /// its value still rides the workout metadata). A type never asked
+    /// about holds the whole workout with `.notAuthorized` instead: saved
+    /// without the attachment, the workout would be "known" to every
+    /// later existence query and never get it once the type is allowed.
+    private func attachmentType(_ identifier: HKQuantityTypeIdentifier?) throws(HealthKitWriterError) -> HKQuantityType? {
+        guard let identifier, let type = HKObjectType.quantityType(forIdentifier: identifier) else { return nil }
+        switch shareAccess(for: type) {
+        case .allowed: return type
+        case .denied: return nil
+        case .notAsked: throw .notAuthorized
+        }
+    }
+
     /// Delete every object of `type` whose external ID is in `externalIDs`.
     /// Used for "update" (delete-by-external-ID + re-insert, since HK samples
     /// are immutable — architecture.md D4).
@@ -233,7 +281,11 @@ public final class HealthKitWriter: Sendable {
     /// energy quantity samples (`HKQuantityTypeIdentifierDistanceWalkingRunning`
     /// / `HKQuantityTypeIdentifierActiveEnergyBurned`, stamped with the same
     /// metadata as the workout itself) are attached only when `workout`
-    /// reports them; metadata (architecture.md D4) is stamped via
+    /// reports them AND the user lets HealthLoom write that type
+    /// (`attachmentType`: a turned-off type is left out, its value kept in
+    /// the workout metadata; a never-asked type throws `.notAuthorized`
+    /// before anything is built, holding the workout until it's asked);
+    /// metadata (architecture.md D4) is stamped via
     /// `addMetadata` before finishing, satisfying WP-12 step 4.
     ///
     /// **Return value:** mirrors `HKWorkoutBuilder.finishWorkout()`'s own
@@ -287,6 +339,13 @@ public final class HealthKitWriter: Sendable {
             metadataDictionary["healthloom.energyKilocalories"] = energyKilocalories
         }
 
+        // Decided before `beginCollection`, so a held workout leaves no
+        // half-built workout behind.
+        let distanceType = try attachmentType(
+            workout.distanceMeters == nil ? nil : Self.distanceIdentifier(for: workout.activityType)
+        )
+        let energyType = try attachmentType(workout.energyKilocalories == nil ? nil : .activeEnergyBurned)
+
         do {
             try await builder.beginCollection(at: workout.start)
 
@@ -306,9 +365,14 @@ public final class HealthKitWriter: Sendable {
             // workout object — no duplication there). Roles come from
             // `MappedMetadata.workoutAttachmentRoles` (round-8 item 2)
             // so the cleanup deletes exactly what was stamped.
-            if let distanceMeters = workout.distanceMeters,
-               let distanceIdentifier = Self.distanceIdentifier(for: workout.activityType),
-               let distanceType = HKObjectType.quantityType(forIdentifier: distanceIdentifier) {
+            // An attachment type the user turned off (Health settings:
+            // swimming distance off, say) is left out (`attachmentType`):
+            // its value already rides the workout metadata above, and
+            // attaching it made HealthKit refuse the whole workout ("Not
+            // authorized") -- which failed the exercise run every time,
+            // froze its cursor and dropped every deferred-session link
+            // with it (the duplicated rows in Activities).
+            if let distanceMeters = workout.distanceMeters, let distanceType {
                 samples.append(
                     HKQuantitySample(
                         type: distanceType,
@@ -319,8 +383,7 @@ public final class HealthKitWriter: Sendable {
                     )
                 )
             }
-            if let energyKilocalories = workout.energyKilocalories,
-               let energyType = HKObjectType.quantityType(forIdentifier: .activeEnergyBurned) {
+            if let energyKilocalories = workout.energyKilocalories, let energyType {
                 samples.append(
                     HKQuantitySample(
                         type: energyType,

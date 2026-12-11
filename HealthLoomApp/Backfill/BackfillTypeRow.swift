@@ -45,11 +45,21 @@ struct BackfillTypeRow: View {
                     .font(Theme.mono(Theme.Step.caption, .regular, relativeTo: .caption))
                     .foregroundStyle(Theme.secondary)
                     .accessibilityIdentifier("backfill.row.\(status.dataType.rawValue).progress")
-                if let lastError = status.lastError {
+                switch status.issue {
+                case .error(let message):
                     ThemedErrorText(
-                        message: lastError,
+                        message: message,
                         accessibilityIdentifier: "backfill.row.\(status.dataType.rawValue).error"
                     )
+                // A step for the user, not a fault: plain secondary text and
+                // no attention bar, the Data tab's `SyncTypeRow` treatment.
+                case .needsPermission:
+                    Text(SyncStatus.needsPermissionText)
+                        .font(Theme.font(Theme.Step.caption, .regular, relativeTo: .caption2))
+                        .foregroundStyle(Theme.secondary)
+                        .accessibilityIdentifier("backfill.row.\(status.dataType.rawValue).needsPermission")
+                case nil:
+                    EmptyView()
                 }
             }
             .padding(.horizontal, 16).padding(.vertical, 13)
@@ -84,7 +94,7 @@ struct BackfillTypeRow: View {
     /// `Theme.accentDeep` error text, never by dot color alone. See
     /// ThemedChrome.swift's "Status colors".
     private var statusDotColor: Color {
-        status.lastError == nil && status.isComplete ? Theme.accent : Theme.gray
+        status.issue == nil && status.isComplete ? Theme.accent : Theme.gray
     }
 
     /// WP-15 step 3's own illustrative style: "Mar 2026 … done" once the
@@ -110,28 +120,35 @@ struct BackfillTypeRow: View {
             reachedDate: Date().addingTimeInterval(-200 * 24 * 3600),
             horizonDate: Date().addingTimeInterval(-365 * 24 * 3600),
             isComplete: false,
-            lastError: nil
+            issue: nil
         ))
         BackfillTypeRow(status: BackfillTypeStatus(
             dataType: .weight,
             reachedDate: Date().addingTimeInterval(-90 * 24 * 3600),
             horizonDate: Date().addingTimeInterval(-90 * 24 * 3600),
             isComplete: true,
-            lastError: nil
+            issue: nil
         ))
         BackfillTypeRow(status: BackfillTypeStatus(
             dataType: .sleep,
             reachedDate: nil,
             horizonDate: Date().addingTimeInterval(-90 * 24 * 3600),
             isComplete: false,
-            lastError: nil
+            issue: nil
         ))
         BackfillTypeRow(status: BackfillTypeStatus(
             dataType: .heartRate,
             reachedDate: Date().addingTimeInterval(-30 * 24 * 3600),
             horizonDate: Date().addingTimeInterval(-365 * 24 * 3600),
             isComplete: false,
-            lastError: "Google 429: rate limited - will retry automatically"
+            issue: .error("Google 429: rate limited - will retry automatically")
+        ))
+        BackfillTypeRow(status: BackfillTypeStatus(
+            dataType: .exercise,
+            reachedDate: nil,
+            horizonDate: Date().addingTimeInterval(-365 * 24 * 3600),
+            isComplete: false,
+            issue: .needsPermission
         ))
     }
 }

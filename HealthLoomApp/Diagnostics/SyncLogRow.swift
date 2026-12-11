@@ -68,6 +68,15 @@ struct SyncLogRow: View {
                         .foregroundStyle(Theme.tertiary)
                         .accessibilityIdentifier("synclog.row.\(entry.id).skipped")
                 }
+                // `SyncStatus.needsPermissionLabel`: a step for the user, not a
+                // fault -- no attention bar, no error styling (wording
+                // single-sourced in `SyncStatus.needsPermissionText`).
+                if let needsPermission = entry.needsPermissionText {
+                    Text(needsPermission)
+                        .font(Theme.font(Theme.Step.caption, .regular, relativeTo: .caption2))
+                        .foregroundStyle(Theme.secondary)
+                        .accessibilityIdentifier("synclog.row.\(entry.id).needsPermission")
+                }
                 if let errorMessage = entry.errorMessage {
                     ThemedErrorText(
                         message: errorMessage,

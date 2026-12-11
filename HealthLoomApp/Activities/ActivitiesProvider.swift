@@ -57,7 +57,7 @@ final class ActivitiesProvider {
             // The writer's key and the resolver's watch rule, not copies
             // (WP-58): the Activities tab must classify a workout exactly
             // as the conflict resolver does.
-            let isHealthLoomImport = workout.metadata?[MappedMetadata.externalIDKey] != nil
+            let externalID = MappedMetadata.externalID(in: workout.metadata)
             let isAppleWatch = ProductTypeWorkoutSourceClassifier().isAppleWatchWorkout(workout)
             let kind = Self.kind(workout.workoutActivityType)
             return WorkoutSummary(
@@ -67,7 +67,7 @@ final class ActivitiesProvider {
                 start: workout.startDate,
                 end: workout.endDate,
                 sourceName: workout.sourceRevision.source.name,
-                isHealthLoomImport: isHealthLoomImport,
+                externalID: externalID,
                 isAppleWatch: isAppleWatch,
                 distanceMeters: Self.distanceMeters(workout),
                 averageHeartRate: workout.statistics(for: HKQuantityType(.heartRate))?

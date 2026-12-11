@@ -111,3 +111,15 @@ struct BackgroundSyncQuiescenceTests {
         #expect(outcomes.map(\.dataType) == [.electrocardiogram])
     }
 }
+
+@Suite("First sync row state")
+struct FirstSyncRowStateTests {
+    // catches: a needs-permission first sync labeled "Failed" with the
+    // rust bar (WP-88), or an ok type not reading as synced.
+    @Test func eachStatusReadsAsItsRow() {
+        #expect(FirstSyncRowState(.ok) == .synced)
+        #expect(FirstSyncRowState(.needsPermission) == .needsPermission)
+        #expect(FirstSyncRowState(.error) == .failed)
+        #expect(FirstSyncRowState(.cancelled) == .failed)
+    }
+}

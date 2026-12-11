@@ -19,6 +19,7 @@
 import SwiftUI
 
 struct RootView: View {
+    @Environment(AppEnvironment.self) private var appEnvironment
     @State private var isOnboarded: Bool
     private let initialRoute: InitialRoute
     /// `nil` when completion isn't persisted -- every `-UITest*` launch.
@@ -40,6 +41,7 @@ struct RootView: View {
     var body: some View {
         if isOnboarded {
             HomeView(initialTab: initialRoute.homeTab)
+                .task { await catchUpHealthSharing() }
         } else if let startStep = initialRoute.onboardingStep {
             OnboardingFlowView(initialStep: startStep, onFinished: finishOnboarding)
         } else {
@@ -49,6 +51,38 @@ struct RootView: View {
             // onboards from Welcome.
             OnboardingFlowView(onFinished: finishOnboarding)
         }
+    }
+
+    /// Asks Apple Health for any type this version writes or reads that
+    /// this install was never asked about. Onboarding and Settings' button
+    /// were the only requests, so a type a later version added (a workout
+    /// distance bucket, respiratory rate) stayed unasked -- absent from
+    /// Health settings, every write or query of it refused. HealthKit only
+    /// prompts for unasked types, and `healthSharingNeedsRequest` asks
+    /// first without prompting, so an up-to-date install sees nothing.
+    /// Once per appearance of the app shell (each launch; the finishing of
+    /// onboarding, which just asked, finds nothing to ask). Only on a real
+    /// install: every `-UITest*` launch has no persisted completion and
+    /// must never raise the system sheet.
+    private func catchUpHealthSharing() async {
+        guard completion != nil else { return }
+        let auth = appEnvironment.healthKitAuth
+        guard await SyncPreferences.healthSharingNeedsRequest(auth) else { return }
+        // A failure changes nothing here: the affected types' rows say they
+        // need Apple Health access (`.needsPermission`), and Settings keeps
+        // the manual path.
+        do {
+            try await SyncPreferences.requestHealthSharing(auth)
+        } catch {
+            return
+        }
+        // Answered: sync now, so a type the user just allowed leaves its
+        // `SyncStatus.needsPermissionLabel` row at once instead of at the next
+        // background wake -- otherwise the grant looks like it did nothing.
+        // (A type still declined just reports needsPermission again.)
+        // Backfill resumes on its own: it runs only while its screen is
+        // open, which restarts the walk on appearing.
+        appEnvironment.foregroundSync.startManualSync(whileRunning: .runAfter)
     }
 
     /// The flow's single exit. Persist first, so a crash right after
