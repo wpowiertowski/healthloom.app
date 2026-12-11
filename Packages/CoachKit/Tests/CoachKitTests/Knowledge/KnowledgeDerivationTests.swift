@@ -180,7 +180,8 @@ struct WorkoutsFieldTests {
     func empty() {
         #expect(
             KnowledgeDerivation.workoutsField(
-                workouts: [], exerciseSupplements: [], windowDays: 30, asOf: .now, source: "HealthKit"
+                workouts: [], exerciseSupplements: [], windowDays: 30, asOf: .now, source: "HealthKit",
+                foldsByCoverage: true
             ) == nil
         )
     }
@@ -202,7 +203,8 @@ struct WorkoutsFieldTests {
             ),
         ]
         let field = KnowledgeDerivation.workoutsField(
-            workouts: workouts, exerciseSupplements: supplements, windowDays: 30, asOf: .now, source: "HealthKit"
+            workouts: workouts, exerciseSupplements: supplements, windowDays: 30, asOf: .now, source: "HealthKit",
+            foldsByCoverage: true
         )
         #expect(field?.displayText == "1 workout in the last 30 days: 1\u{00D7} Running.")
     }
@@ -223,7 +225,8 @@ struct WorkoutsFieldTests {
             ),
         ]
         let field = KnowledgeDerivation.workoutsField(
-            workouts: workouts, exerciseSupplements: supplements, windowDays: 30, asOf: .now, source: "HealthKit"
+            workouts: workouts, exerciseSupplements: supplements, windowDays: 30, asOf: .now, source: "HealthKit",
+            foldsByCoverage: true
         )
         #expect(field?.displayText.contains("2 workouts in the last 30 days") == true)
         #expect(field?.displayText.contains("plus 1 Fitbit Air session not currently linked") == true)
@@ -241,7 +244,8 @@ struct WorkoutsFieldTests {
             )
         }
         let field = KnowledgeDerivation.workoutsField(
-            workouts: [], exerciseSupplements: supplements, windowDays: 30, asOf: .now, source: "HealthKit"
+            workouts: [], exerciseSupplements: supplements, windowDays: 30, asOf: .now, source: "HealthKit",
+            foldsByCoverage: true
         )
         #expect(field?.displayText == "1 workout in the last 30 days; plus 1 Fitbit Air session not currently linked to a watch workout.")
     }
@@ -265,9 +269,34 @@ struct WorkoutsFieldTests {
             ),
         ]
         let field = KnowledgeDerivation.workoutsField(
-            workouts: workouts, exerciseSupplements: supplements, windowDays: 30, asOf: .now, source: "HealthKit"
+            workouts: workouts, exerciseSupplements: supplements, windowDays: 30, asOf: .now, source: "HealthKit",
+            foldsByCoverage: true
         )
         #expect(field?.displayText == "1 workout in the last 30 days: 1\u{00D7} Running.")
+    }
+
+    // catches: the coach merging a session into an overlapping workout
+    // with watch priority off, where Activities lists both.
+    @Test("with watch priority off an overlapping unlinked session counts on its own")
+    func watchPriorityOffCountsTheSessionSeparately() {
+        let workouts = [
+            WorkoutRecord(
+                id: UUID(), start: day(0), end: day(0).addingTimeInterval(2040),
+                activityName: "Running", totalEnergyKilocalories: nil, totalDistanceMeters: nil, externalID: nil
+            ),
+        ]
+        let supplements = [
+            ExerciseSupplement(
+                externalID: "ext-8", linkedWatchWorkoutUUID: nil, start: day(0),
+                end: day(0).addingTimeInterval(2400), source: "Fitbit Air",
+                activityName: "Running", distanceMeters: nil, energyKilocalories: nil
+            ),
+        ]
+        let field = KnowledgeDerivation.workoutsField(
+            workouts: workouts, exerciseSupplements: supplements, windowDays: 30, asOf: .now, source: "HealthKit",
+            foldsByCoverage: false
+        )
+        #expect(field?.displayText.contains("2 workouts in the last 30 days") == true)
     }
 
     // catches: a session HealthLoom also imported as a workout (Workouts
@@ -289,7 +318,8 @@ struct WorkoutsFieldTests {
             ),
         ]
         let field = KnowledgeDerivation.workoutsField(
-            workouts: workouts, exerciseSupplements: supplements, windowDays: 30, asOf: .now, source: "HealthKit"
+            workouts: workouts, exerciseSupplements: supplements, windowDays: 30, asOf: .now, source: "HealthKit",
+            foldsByCoverage: true
         )
         #expect(field?.displayText == "1 workout in the last 30 days: 1\u{00D7} Swimming.")
     }
@@ -309,7 +339,8 @@ struct WorkoutsFieldTests {
             ),
         ]
         let field = KnowledgeDerivation.workoutsField(
-            workouts: [], exerciseSupplements: supplements, windowDays: 30, asOf: .now, source: "HealthKit"
+            workouts: [], exerciseSupplements: supplements, windowDays: 30, asOf: .now, source: "HealthKit",
+            foldsByCoverage: true
         )
         #expect(field?.displayText.contains("plus 2 other sessions not currently linked") == true)
     }

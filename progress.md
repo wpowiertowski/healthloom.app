@@ -7149,7 +7149,7 @@ requests, and asks nothing without health data. Background success includes need
   `BackfillTypeRow` shows `SyncStatus.needsPermissionText` in plain secondary text with no
   attention bar.
 - `FirstSyncView`: the new `FirstSyncRowState` maps `SyncStatus` exhaustively. A
-  needs-permission type reads "Needs access" with no rust bar, and the guidance appears
+  needs-permission type reads `SyncStatus.needsPermissionLabel` with no rust bar, and the guidance appears
   once under the rows.
 
 **Tests (backfill + first sync):** a backfill authorization refusal suspends for
@@ -7259,3 +7259,31 @@ Review of PR #98 (F1–F7):
 - A turned-off type is pulled by neither sync nor backfill; a never-asked type still pulls.
 - The stream cleanup's own guard is driven through the resolver directly.
 - Matcher: a readable link wins over both a coverage match and a kept HealthLoom copy.
+
+### WP-88 (review round 4 fixes)
+
+- **X1:** one unreadable distance bucket no longer stops the exercise cleanup for good.
+  - The workout sheet now read-requests the workout share set (`shareAndReadRequest`), so
+    HealthLoom can read its own samples of a type it can't write.
+  - If that read still fails, the cleanup logs and waits for the next run. Nothing is
+    deleted, so a workout's attachment can't be stranded.
+  > Decided: on a failed read the cleanup waits rather than deletes. A read of
+  > HealthLoom's own read-requested samples only fails transiently (locked device), so
+  > waiting costs one run, while deleting could strand an attachment (N1).
+- **X2:** a Health grant made while a Sync Now run is under way is no longer dropped.
+  `ForegroundSync.startManualSync(whileRunning:)` takes `.skip` (the Data tab's button: a
+  second tap does nothing, WP-53) or `.runAfter` (the launch and Settings grants: the
+  request runs when the current run ends, unless iOS cut that run short).
+- **X3:** the coverage fold in Activities, the coach reader and the knowledge derivation
+  follows the Watch-priority setting (`foldsByCoverage`, required at every call site).
+  With the setting off, a session is counted separately again, as the sync writes it.
+- **X4:** `MappedMetadata.externalID(in:)` is the single reader of the external-ID key.
+- **X5:** the `SyncState` status docs point at `SyncStatus` as the list of values.
+- **X6:** this file names `SyncStatus.needsPermissionLabel` instead of re-typing its text.
+
+**Tests:**
+- X1: the cleanup waits when an unwritable bucket can't be read; the launch check asks
+  to read the workout share set.
+- X2: a grant during a run syncs after it, and a tap during a run does not.
+- X3: with Watch priority off, the matcher skips the fold and the coach counts the session
+  separately.

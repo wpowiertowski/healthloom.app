@@ -78,7 +78,7 @@ struct ActivityConsolidatorTests {
         // Google session it is (not after HealthLoom, its writer).
         let imported = Self.fitbitImportedWorkout()
         let supplement = FitbitActivitySupplement(sample: Self.deferredSession(linkedTo: imported.uuid))
-        let entries = ActivityConsolidator.consolidate(workouts: [imported], supplements: [supplement])
+        let entries = ActivityConsolidator.consolidate(workouts: [imported], supplements: [supplement], foldsByCoverage: true)
 
         #expect(entries.count == 1)
         let entry = entries[0]
@@ -92,7 +92,7 @@ struct ActivityConsolidatorTests {
         let workout = Self.watchWorkout()
         let supplement = FitbitActivitySupplement(sample: Self.deferredSession())
 
-        let entries = ActivityConsolidator.consolidate(workouts: [workout], supplements: [supplement])
+        let entries = ActivityConsolidator.consolidate(workouts: [workout], supplements: [supplement], foldsByCoverage: true)
 
         #expect(entries.count == 1) // one activity, never two
         let entry = entries[0]
@@ -106,7 +106,8 @@ struct ActivityConsolidatorTests {
 
     @Test func fitbitOnlyWorkoutRendersAsAFullEntry() {
         let entries = ActivityConsolidator.consolidate(
-            workouts: [Self.fitbitImportedWorkout()], supplements: []
+            workouts: [Self.fitbitImportedWorkout()], supplements: [],
+            foldsByCoverage: true
         )
 
         #expect(entries.count == 1)
@@ -119,7 +120,7 @@ struct ActivityConsolidatorTests {
         // denied / deleted) -- the activity must not vanish.
         let supplement = FitbitActivitySupplement(sample: Self.deferredSession(linkedTo: UUID()))
 
-        let entries = ActivityConsolidator.consolidate(workouts: [], supplements: [supplement])
+        let entries = ActivityConsolidator.consolidate(workouts: [], supplements: [supplement], foldsByCoverage: true)
 
         #expect(entries.count == 1)
         #expect(entries[0].kind == .unlinkedFitbitSession)
@@ -149,7 +150,7 @@ struct ActivityConsolidatorTests {
         let bare = Self.bareSession(linkedTo: Self.watchUUID)
 
         for order in [[rich, bare], [bare, rich]] {
-            let entries = ActivityConsolidator.consolidate(workouts: [Self.watchWorkout()], supplements: order)
+            let entries = ActivityConsolidator.consolidate(workouts: [Self.watchWorkout()], supplements: order, foldsByCoverage: true)
             #expect(entries.map(\.id) == [Self.watchUUID.uuidString])
             #expect(entries.first?.supplement == rich)
         }
@@ -160,7 +161,8 @@ struct ActivityConsolidatorTests {
         let rich = FitbitActivitySupplement(sample: Self.deferredSession(linkedTo: missing))
 
         let entries = ActivityConsolidator.consolidate(
-            workouts: [], supplements: [Self.bareSession(linkedTo: missing), rich]
+            workouts: [], supplements: [Self.bareSession(linkedTo: missing), rich],
+            foldsByCoverage: true
         )
 
         #expect(entries.map(\.id) == [rich.externalID])
@@ -174,7 +176,7 @@ struct ActivityConsolidatorTests {
     @Test func unlinkedSessionOverlappingAWatchWorkoutFoldsIntoIt() {
         let supplement = FitbitActivitySupplement(sample: Self.deferredSession(linkedTo: nil))
 
-        let entries = ActivityConsolidator.consolidate(workouts: [Self.watchWorkout()], supplements: [supplement])
+        let entries = ActivityConsolidator.consolidate(workouts: [Self.watchWorkout()], supplements: [supplement], foldsByCoverage: true)
 
         #expect(entries.map(\.id) == [Self.watchUUID.uuidString])
         #expect(entries.first?.supplement == supplement)
@@ -185,7 +187,7 @@ struct ActivityConsolidatorTests {
     @Test func sessionLinkedToAnUnreadableWorkoutFoldsIntoTheReadableOneItMatches() {
         let supplement = FitbitActivitySupplement(sample: Self.deferredSession(linkedTo: UUID()))
 
-        let entries = ActivityConsolidator.consolidate(workouts: [Self.watchWorkout()], supplements: [supplement])
+        let entries = ActivityConsolidator.consolidate(workouts: [Self.watchWorkout()], supplements: [supplement], foldsByCoverage: true)
 
         #expect(entries.map(\.id) == [Self.watchUUID.uuidString])
         #expect(entries.first?.supplement == supplement)
@@ -198,7 +200,7 @@ struct ActivityConsolidatorTests {
             linkedTo: nil, start: Self.at(18), end: Self.at(18.5)
         ))
 
-        let entries = ActivityConsolidator.consolidate(workouts: [Self.watchWorkout()], supplements: [supplement])
+        let entries = ActivityConsolidator.consolidate(workouts: [Self.watchWorkout()], supplements: [supplement], foldsByCoverage: true)
 
         #expect(entries.count == 2)
         #expect(entries.first?.kind == .unlinkedFitbitSession)
@@ -212,7 +214,7 @@ struct ActivityConsolidatorTests {
         let imported = Self.fitbitImportedWorkout(externalID: "fitbit-run-1", start: Self.at(10.03), end: Self.at(10.72))
         let supplement = FitbitActivitySupplement(sample: Self.deferredSession(linkedTo: nil))
 
-        let entries = ActivityConsolidator.consolidate(workouts: [imported], supplements: [supplement])
+        let entries = ActivityConsolidator.consolidate(workouts: [imported], supplements: [supplement], foldsByCoverage: true)
 
         #expect(entries.map(\.id) == [imported.uuid.uuidString])
         #expect(entries.first?.supplement == nil)
@@ -244,7 +246,8 @@ struct ActivityConsolidatorTests {
         let supplement = FitbitActivitySupplement(sample: Self.deferredSession())
 
         let entries = ActivityConsolidator.consolidate(
-            workouts: [fitbitOnly, watch], supplements: [supplement]
+            workouts: [fitbitOnly, watch], supplements: [supplement],
+            foldsByCoverage: true
         )
 
         #expect(entries.count == 2)
@@ -264,7 +267,8 @@ struct ActivityConsolidatorTests {
             supplements: [
                 FitbitActivitySupplement(sample: Self.deferredSession(externalID: "aa", linkedTo: nil, start: atSame, end: atSame)),
                 FitbitActivitySupplement(sample: Self.deferredSession(externalID: "zz", linkedTo: nil, start: atSame, end: atSame)),
-            ]
+            ],
+            foldsByCoverage: true
         )
         #expect(entries.map(\.id) == ["zz", "aa"])
     }
@@ -277,7 +281,7 @@ struct ActivityConsolidatorTests {
             start: Self.at(-17), end: Self.at(-16) // 07:00 the previous day
         )
 
-        let entries = ActivityConsolidator.consolidate(workouts: [today, yesterday], supplements: [])
+        let entries = ActivityConsolidator.consolidate(workouts: [today, yesterday], supplements: [], foldsByCoverage: true)
         let groups = ActivityConsolidator.groupedByDay(entries, calendar: calendar)
 
         #expect(groups.count == 2)
@@ -304,7 +308,7 @@ struct ActivityConsolidatorTests {
         #expect(supplement.energyKilocalories == nil)
         #expect(supplement.source == "Fitbit Air")
 
-        let entries = ActivityConsolidator.consolidate(workouts: [], supplements: [supplement])
+        let entries = ActivityConsolidator.consolidate(workouts: [], supplements: [supplement], foldsByCoverage: true)
         #expect(entries.count == 1)
         #expect(entries[0].title == "Activity") // fallback title
     }
@@ -334,7 +338,7 @@ struct ActivityDetailingTests {
     // 8 km run renders as "40 min" alone (the pre-WP-46 behaviour).
     @Test func standaloneFitbitSessionKeepsItsDistance() {
         let supplement = FitbitActivitySupplement(sample: Fixture.deferredSession(linkedTo: nil))
-        let entries = ActivityConsolidator.consolidate(workouts: [], supplements: [supplement])
+        let entries = ActivityConsolidator.consolidate(workouts: [], supplements: [supplement], foldsByCoverage: true)
         guard let entry = entries.first else {
             Issue.record("expected one standalone entry")
             return
@@ -350,7 +354,7 @@ struct ActivityDetailingTests {
     @Test func linkedSupplementDistanceStaysOnTheSupplement() {
         let workout = Fixture.watchWorkout()
         let supplement = FitbitActivitySupplement(sample: Fixture.deferredSession(linkedTo: workout.uuid))
-        let entries = ActivityConsolidator.consolidate(workouts: [workout], supplements: [supplement])
+        let entries = ActivityConsolidator.consolidate(workouts: [workout], supplements: [supplement], foldsByCoverage: true)
         guard let entry = entries.first else {
             Issue.record("expected one consolidated entry")
             return

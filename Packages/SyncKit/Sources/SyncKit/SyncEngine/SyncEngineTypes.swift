@@ -244,8 +244,8 @@ nonisolated public struct IdentityConflictFilter: ConflictFiltering {
 
 // MARK: - Per-type sync result (WP-09 step 3: syncAll's per-type report)
 
-/// `SyncState.lastStatus`'s in-memory counterpart -- see that model's doc
-/// comment (`"idle" | "ok" | "error" | "cancelled"`); `SyncEngine` never
+/// `SyncState.lastStatus`'s and `.backfillStatus`'s in-memory counterpart
+/// -- THE list of values those strings hold, besides `"idle"`; `SyncEngine` never
 /// writes `"idle"` itself (that's the model's own default for a type never
 /// yet synced).
 nonisolated public enum SyncStatus: String, Sendable, Equatable, Codable {

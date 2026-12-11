@@ -163,11 +163,35 @@ import Testing
         let sync = ForegroundSync(backgroundTime: recorder.backgroundTime) { type in
             recorder.synced.append(type)
         }
-        #expect(sync.startManualSync(wipeLatched: true, googleSkipped: false, types: [.steps]) == nil)
-        #expect(sync.startManualSync(wipeLatched: false, googleSkipped: true, types: [.steps]) == nil)
+        #expect(sync.startManualSync(whileRunning: .skip, wipeLatched: true, googleSkipped: false, types: [.steps]) == nil)
+        #expect(sync.startManualSync(whileRunning: .skip, wipeLatched: false, googleSkipped: true, types: [.steps]) == nil)
         #expect(recorder.synced.isEmpty)
-        let task = try #require(sync.startManualSync(wipeLatched: false, googleSkipped: false, types: [.steps]))
+        let task = try #require(sync.startManualSync(whileRunning: .skip, wipeLatched: false, googleSkipped: false, types: [.steps]))
         await task.value
         #expect(recorder.synced == [.steps])
+    }
+
+    // catches: a Health grant made while a Sync Now run is under way
+    // dropped (the type it lifted kept its needs-permission row until the
+    // next wake), or the Data tab's second tap starting another run.
+    @Test func aGrantDuringARunSyncsAgainAfterItButATapDoesNot() async throws {
+        let recorder = Recorder()
+        var foreground: ForegroundSync?
+        foreground = ForegroundSync(backgroundTime: recorder.backgroundTime) { type in
+            recorder.synced.append(type)
+            guard type == .steps else { return }
+            _ = foreground?.startManualSync(whileRunning: .skip, wipeLatched: false, googleSkipped: false, types: [.weight])
+            _ = foreground?.startManualSync(whileRunning: .runAfter, wipeLatched: false, googleSkipped: false, types: [.heartRate])
+        }
+        let sync = try #require(foreground)
+        let first = try #require(sync.startManualSync(whileRunning: .skip, wipeLatched: false, googleSkipped: false, types: [.steps]))
+        await first.value
+        var spins = 0
+        while sync.isRunning, spins < 10_000 {
+            await Task.yield()
+            spins += 1
+        }
+        #expect(!sync.isRunning)
+        #expect(recorder.synced == [.steps, .heartRate])
     }
 }

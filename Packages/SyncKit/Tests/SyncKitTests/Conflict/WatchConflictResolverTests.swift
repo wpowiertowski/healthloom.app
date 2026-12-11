@@ -662,6 +662,33 @@ nonisolated struct StubWatchPriorityPreference: WatchPriorityPreferenceReading {
         #expect(harness.store.sampleCount(ofType: distanceType) == 0)
     }
 
+    // catches: an unreadable bucket the app can't write treated as empty
+    // -- the workout deleted, and its attachment there (if any) stranded
+    // for good. The sweep waits instead, and the run still succeeds.
+    @available(*, deprecated, message: "constructs a test-only fake HKWorkout via a deprecated initializer, see MockWorkoutBuilder.swift")
+    @Test func cleanupWaitsWhenAnUnwritableBucketCannotBeRead() async throws {
+        let harness = try Self.makeHarness(windows: [])
+        let point = TypeMapperFixtures.exercisePoint(
+            id: "fitbit-run-7", start: Self.at("10:02:00"), end: Self.at("10:43:00")
+        )
+        harness.mock.setPage(type: .exercise, pageToken: nil, page: Page(points: [point], nextPageToken: nil))
+        harness.builderFactory.builder.storeToSeedOnFinish = harness.store
+        seedFinishResult(harness, point: point)
+        let first = await harness.engine.sync(type: .exercise)
+        #expect(first.status == .ok)
+
+        let cycling = try #require(HKObjectType.quantityType(forIdentifier: .distanceCycling))
+        harness.store.sharingStatuses[cycling.identifier] = .sharingDenied
+        harness.store.appWrittenSampleRecordsErrorsByType[cycling.identifier] = .notAuthorized
+        harness.coverage.windows = [Self.morningRunWindow()]
+        harness.clock.set(Self.fixedNow.addingTimeInterval(3600))
+        let second = await harness.engine.sync(type: .exercise)
+
+        #expect(second.status == .ok)
+        #expect(harness.store.sampleCount(ofType: .workoutType()) == 1)
+        #expect(harness.store.deleteObjectsCalls.isEmpty)
+    }
+
     // catches: the cleanup deleting a HealthLoom workout (or only its
     // attachments) after workouts were turned off -- the refused delete
     // held every exercise run as needsPermission.

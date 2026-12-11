@@ -178,7 +178,9 @@ import Testing
         #expect(shareIDs.contains(HKQuantityTypeIdentifier.distanceSwimming.rawValue))
         #expect(shareIDs.contains(HKQuantityTypeIdentifier.respiratoryRate.rawValue))
         #expect(!toShare.contains { $0 is HKCorrelationType })
-        #expect(Set(toRead.map(\.identifier)) == [HKObjectType.workoutType().identifier])
+        // The workout attachments are read-requested too: the duplicate
+        // cleanup reads its own samples in a bucket it can't write.
+        #expect(Set(toRead.map(\.identifier)) == Set(HealthKitWriter.workoutShareTypes.map(\.identifier)))
     }
 
     // catches: the launch check raising a sheet (or throwing) on a device

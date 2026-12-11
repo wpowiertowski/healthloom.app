@@ -93,7 +93,7 @@ nonisolated public enum SleepSourceSelection {
     /// external-ID stamp; otherwise the watch rule the conflict resolver
     /// uses decides.
     public static func origin(of sample: HKSample) -> SleepOrigin {
-        if sample.metadata?[MappedMetadata.externalIDKey] != nil { return .fitbit }
+        if MappedMetadata.externalID(in: sample.metadata) != nil { return .fitbit }
         return ProductTypeWorkoutSourceClassifier.isAppleWatch(sample) ? .appleWatch : .otherApp
     }
     #endif

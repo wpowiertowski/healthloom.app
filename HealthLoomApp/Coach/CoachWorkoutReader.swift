@@ -77,7 +77,11 @@ final class CoachWorkoutReader {
         let workouts = await workouts.recentWorkouts(daysBack: GetWorkoutsTool.windowDays, now: now)
         let sessions = (try? ModelContext(modelContainer).fetch(ActivitiesView.exerciseSessions)) ?? []
         let supplements = sessions.filter { $0.start >= since }.map(FitbitActivitySupplement.init(sample:))
-        return ActivityConsolidator.consolidate(workouts: workouts, supplements: supplements)
+        return ActivityConsolidator.consolidate(
+            workouts: workouts,
+            supplements: supplements,
+            foldsByCoverage: UserDefaultsWatchPriorityPreference().isWatchPriorityEnabled()
+        )
     }
 
     /// Whether the detail screen's extra read types were never asked for,

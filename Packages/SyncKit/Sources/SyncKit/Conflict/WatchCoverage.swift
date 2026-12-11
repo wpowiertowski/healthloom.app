@@ -300,7 +300,8 @@ nonisolated public protocol WatchCoverageProviding: Sendable {
 /// is readable. Otherwise, a session HealthLoom also imported as a workout
 /// (same external ID) is that workout already; failing that, the
 /// resolver's own session rule (`WatchCoverageIndex.matchingWorkout`)
-/// matches it to a readable workout HealthLoom didn't write. The link goes
+/// matches it to a readable workout HealthLoom didn't write -- only with
+/// watch priority on, as in sync itself. The link goes
 /// missing whenever the run that deferred the session failed before it
 /// could store it, or it names a workout since replaced.
 nonisolated public struct SessionWorkoutMatcher: Sendable {
@@ -338,6 +339,7 @@ nonisolated public struct SessionWorkoutMatcher: Sendable {
 
     private let readable: Set<UUID>
     private let imported: Set<String>
+    private let foldsByCoverage: Bool
     private let coverage: WatchCoverageIndex
     /// The span any coverage match must touch (every readable non-import
     /// workout, padded by the start/end tolerance), or nil with none: the
@@ -345,9 +347,15 @@ nonisolated public struct SessionWorkoutMatcher: Sendable {
     /// per-window scan.
     private let matchSpan: ClosedRange<Date>?
 
-    public init(workouts: [Workout], policy: WatchConflictPolicy = .default) {
+    /// `foldsByCoverage`: the user's watch-priority setting
+    /// (`WatchPriorityPreferenceReading`). Off, sync never defers a session
+    /// to an overlapping workout, so neither does the view of it: only a
+    /// stored link or an import places a session; the coverage fallback is
+    /// skipped. A required argument, so no caller can forget the setting.
+    public init(workouts: [Workout], policy: WatchConflictPolicy = .default, foldsByCoverage: Bool) {
         readable = Set(workouts.map(\.uuid))
         imported = Set(workouts.compactMap(\.externalID))
+        self.foldsByCoverage = foldsByCoverage
         // HealthLoom's own imports never cover a session (the resolver
         // never defers to a workout HealthLoom wrote).
         let covering = workouts.filter { $0.externalID == nil }
@@ -370,7 +378,7 @@ nonisolated public struct SessionWorkoutMatcher: Sendable {
     public func placement(externalID: String, linkedWorkoutUUID: UUID?, start: Date, end: Date) -> Placement {
         if let linkedWorkoutUUID, readable.contains(linkedWorkoutUUID) { return .workout(linkedWorkoutUUID) }
         if imported.contains(externalID) { return .importedAsWorkout }
-        if let matchSpan, start <= matchSpan.upperBound, end >= matchSpan.lowerBound,
+        if foldsByCoverage, let matchSpan, start <= matchSpan.upperBound, end >= matchSpan.lowerBound,
            let match = coverage.matchingWorkout(forSessionStart: start, end: end) {
             return .workout(match.workoutUUID)
         }

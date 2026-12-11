@@ -363,9 +363,21 @@ public actor WatchConflictResolver: ConflictFiltering {
                 if await writer.shareAccess(for: candidate) == .allowed {
                     sweepTypes.append(candidate)
                 } else {
-                    guard let written = try? await writer.appWrittenSampleRecords(
-                        type: candidate, start: windowStart, end: windowEnd
-                    ) else { return }
+                    // Read-requested with the share set
+                    // (`HealthKitAuth.shareAndReadRequest`), so this fails
+                    // only transiently (never asked yet, device locked):
+                    // logged, and the sweep retries next run.
+                    let written: [AppWrittenSampleRecord]
+                    do {
+                        written = try await writer.appWrittenSampleRecords(
+                            type: candidate, start: windowStart, end: windowEnd
+                        )
+                    } catch {
+                        DiagnosticsLog.sync.notice(
+                            "Exercise cleanup deferred: HealthLoom's own \(candidate.identifier, privacy: .public) samples were unreadable"
+                        )
+                        return
+                    }
                     unsweepableAttachmentIDs.formUnion(written.map(\.externalID))
                 }
             }

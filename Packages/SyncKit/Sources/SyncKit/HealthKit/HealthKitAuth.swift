@@ -245,7 +245,14 @@ public final class HealthKitAuth: Sendable {
             // can ever authorize them (rationale on `authorizedShareTypes`).
             shareTypes.formUnion(HealthKitWriter.workoutShareTypes)
         }
-        let readTypes = try resolveSampleTypes(for: read)
+        var readTypes = try resolveSampleTypes(for: read)
+        if includingWorkoutShare {
+            // Read too: the duplicate cleanup reads HealthLoom's own
+            // attachments in a bucket it can no longer write (so it never
+            // deletes a workout and strands its sample), and HealthKit may
+            // refuse a query of a type the app never asked to read.
+            readTypes.formUnion(HealthKitWriter.workoutShareTypes)
+        }
         // Third-party r9 crash fixes: partition — correlations (Food) reach NEITHER
         // `toShare` NOR `read` (read is disallowed too on this platform; the first
         // fix's move-to-read merely relocated the termination). Same

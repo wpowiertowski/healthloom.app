@@ -21,7 +21,8 @@ public final class SyncState {
     /// `nil` means backfill hasn't started or has completed to the chosen horizon.
     public var backfillCursor: Date?
 
-    /// `"idle" | "ok" | "error" | "cancelled"` — kept as a plain string so SwiftData's schema doesn't
+    /// `"idle"` or a `SyncStatus` raw value (`"ok" | "error" | "cancelled" | "needsPermission"`;
+    /// SyncKit's enum is the list) — kept as a plain string so SwiftData's schema doesn't
     /// need a migration every time a new status is added; `SyncKit` owns the enum this
     /// mirrors. Incremental sync's field ONLY -- backfill writes
     /// `backfillStatus` below, never this (the two pipelines share the row
@@ -34,8 +35,8 @@ public final class SyncState {
     /// fencing as `lastStatus`.
     public var lastError: String?
 
-    /// Backfill's own status/error pair (same `"idle" | "ok" | "error"`
-    /// contract, mirroring `SyncStatus`): the chunk pipeline's outcome,
+    /// Backfill's own status/error pair (same contract as `lastStatus`:
+    /// `"idle"` or a `SyncStatus` raw value): the chunk pipeline's outcome,
     /// read by `BackfillCoordinator.status(for:)` and the backfill UI.
     /// The default lives ON THE PROPERTY (`= "idle"`), not just in
     /// `init` -- SwiftData derives migration defaults from the property

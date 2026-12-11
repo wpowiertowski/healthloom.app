@@ -43,6 +43,10 @@ final class MockHealthStore: HealthStoreProtocol, @unchecked Sendable {
     var saveError: HealthKitWriterError?
     var existingExternalIDsError: HealthKitWriterError?
     var appWrittenSampleRecordsError: HealthKitWriterError?
+    /// Persistent per-type read refusals, keyed by
+    /// `HKObjectType.identifier` -- one bucket HealthKit won't query while
+    /// every other type reads normally.
+    var appWrittenSampleRecordsErrorsByType: [String: HealthKitWriterError] = [:]
     var deleteObjectsError: HealthKitWriterError?
     var deleteAllAppDataError: HealthKitWriterError?
 
@@ -125,6 +129,9 @@ final class MockHealthStore: HealthStoreProtocol, @unchecked Sendable {
         if let appWrittenSampleRecordsError {
             self.appWrittenSampleRecordsError = nil
             throw appWrittenSampleRecordsError
+        }
+        if let refusal = appWrittenSampleRecordsErrorsByType[sampleType.identifier] {
+            throw refusal
         }
         return entries.compactMap { entry in
             guard entry.isAppWritten,

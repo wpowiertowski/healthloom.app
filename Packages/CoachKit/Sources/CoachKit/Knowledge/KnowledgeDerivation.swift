@@ -244,18 +244,21 @@ nonisolated public enum KnowledgeDerivation {
     /// same rule the Activities list applies: a readable link, else the
     /// resolver's coverage match, and a session HealthLoom also imported as
     /// a workout is that workout. Counting one the list folds away would
-    /// describe the same activity twice.
+    /// describe the same activity twice. `foldsByCoverage` is the
+    /// watch-priority setting (see the matcher).
     public static func workoutsField(
         workouts: [WorkoutRecord],
         exerciseSupplements: [ExerciseSupplement],
         windowDays: Int,
         asOf: Date,
-        source: String
+        source: String,
+        foldsByCoverage: Bool
     ) -> ProfileField? {
         let matcher = SessionWorkoutMatcher(
             workouts: workouts.map {
                 SessionWorkoutMatcher.Workout(uuid: $0.id, start: $0.start, end: $0.end, externalID: $0.externalID)
-            }
+            },
+            foldsByCoverage: foldsByCoverage
         )
         // Sessions linked to the same unreadable workout are copies of one
         // activity (Google Health can hold two), so they count once.

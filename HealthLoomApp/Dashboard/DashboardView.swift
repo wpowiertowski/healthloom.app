@@ -311,7 +311,7 @@ struct DashboardView: View {
         // skipped → the panel above owns that state) and the type list
         // (round-6 item 9: every syncable type minus disabled) live in
         // `startManualSync`, shared with the launch Health grant.
-        appEnvironment.foregroundSync.startManualSync()
+        appEnvironment.foregroundSync.startManualSync(whileRunning: .skip)
     }
 }
 

@@ -82,7 +82,7 @@ struct RootView: View {
         // (A type still declined just reports needsPermission again.)
         // Backfill resumes on its own: it runs only while its screen is
         // open, which restarts the walk on appearing.
-        appEnvironment.foregroundSync.startManualSync()
+        appEnvironment.foregroundSync.startManualSync(whileRunning: .runAfter)
     }
 
     /// The flow's single exit. Persist first, so a crash right after

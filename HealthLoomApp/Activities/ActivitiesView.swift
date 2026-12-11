@@ -16,6 +16,7 @@
 import CoreModel
 import SwiftData
 import SwiftUI
+import SyncKit
 
 struct ActivitiesView: View {
     /// This screen is reachable both as a tab root (`HomeView`) and pushed
@@ -43,7 +44,11 @@ struct ActivitiesView: View {
 
     private var entries: [ActivityEntry] {
         let supplements = localSamples.map(FitbitActivitySupplement.init(sample:))
-        return ActivityConsolidator.consolidate(workouts: workouts, supplements: supplements)
+        return ActivityConsolidator.consolidate(
+            workouts: workouts,
+            supplements: supplements,
+            foldsByCoverage: UserDefaultsWatchPriorityPreference().isWatchPriorityEnabled()
+        )
     }
 
     // WP-33 follow-on (Shared/ThemedChrome.swift): Yacht club presentation.

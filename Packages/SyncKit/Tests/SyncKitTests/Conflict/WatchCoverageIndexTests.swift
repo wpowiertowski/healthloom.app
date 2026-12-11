@@ -269,11 +269,11 @@ import Testing
     static let imported = UUID(uuidString: "00000000-0000-0000-0000-0000000000BB")
 
     /// A watch run 0-34 min and a HealthLoom-imported swim 120-170 min.
-    static func matcher() throws -> SessionWorkoutMatcher {
+    static func matcher(foldsByCoverage: Bool = true) throws -> SessionWorkoutMatcher {
         SessionWorkoutMatcher(workouts: [
             .init(uuid: try #require(watch), start: at(0), end: at(34), externalID: nil),
             .init(uuid: try #require(imported), start: at(120), end: at(170), externalID: "g-swim"),
-        ])
+        ], foldsByCoverage: foldsByCoverage)
     }
 
     // catches: a session HealthLoom also wrote as a workout listed or
@@ -323,9 +323,21 @@ import Testing
         let watch = try #require(Self.watch)
         let short = SessionWorkoutMatcher(workouts: [
             .init(uuid: watch, start: Self.at(0), end: Self.at(4), externalID: nil),
-        ])
+        ], foldsByCoverage: true)
         let edge = short.placement(externalID: "g-4", linkedWorkoutUUID: nil, start: Self.at(-9), end: Self.at(-5))
         #expect(edge == .workout(watch))
+    }
+
+    // catches: Activities and the coach folding a session into an
+    // overlapping workout with watch priority off -- sync never defers
+    // then, so the view must not merge what the user chose to keep apart.
+    @Test func watchPriorityOffSkipsTheCoverageFold() throws {
+        let watch = try #require(Self.watch)
+        let matcher = try Self.matcher(foldsByCoverage: false)
+        #expect(matcher.placement(externalID: "g-8", linkedWorkoutUUID: nil, start: Self.at(0), end: Self.at(40))
+            == .standalone)
+        #expect(matcher.placement(externalID: "g-9", linkedWorkoutUUID: watch, start: Self.at(0), end: Self.at(40))
+            == .workout(watch), "a stored link still places it")
     }
 
     // catches: HealthLoom's own import treated as coverage (the resolver

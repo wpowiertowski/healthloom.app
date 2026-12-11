@@ -369,16 +369,19 @@ enum ActivityConsolidator {
     /// Which workout a session belongs to is SyncKit's
     /// `SessionWorkoutMatcher` -- the same rule the coach counts workouts
     /// by, so the two never disagree about a second activity.
+    /// `foldsByCoverage` is the watch-priority setting (see the matcher).
     static func consolidate(
         workouts: [WorkoutSummary],
         supplements: [FitbitActivitySupplement],
-        policy: WatchConflictPolicy = .default
+        policy: WatchConflictPolicy = .default,
+        foldsByCoverage: Bool
     ) -> [ActivityEntry] {
         let matcher = SessionWorkoutMatcher(
             workouts: workouts.map {
                 SessionWorkoutMatcher.Workout(uuid: $0.uuid, start: $0.start, end: $0.end, externalID: $0.externalID)
             },
-            policy: policy
+            policy: policy,
+            foldsByCoverage: foldsByCoverage
         )
 
         // Several sessions can belong to one workout: Google Health can hold
