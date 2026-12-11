@@ -50,10 +50,15 @@ final class ForegroundSync {
     @ObservationIgnored private let backgroundTime: BackgroundTime
     @ObservationIgnored private let gates: ManualSyncGates
     @ObservationIgnored private var run: Task<Void, Never>?
-    /// A `.runAfter` request arrived while a run was under way. Cleared by
-    /// the next run to start, which syncs every enabled type and so covers
-    /// it; kept if iOS cuts the current run short (`resumeRequestedSync`).
-    @ObservationIgnored private(set) var rerunRequested = false
+    /// Counts runs started; each run knows its own.
+    @ObservationIgnored private var runGeneration = 0
+    /// The run a `.runAfter` request arrived during. Only a run started
+    /// after it -- a later generation -- that finishes without iOS cutting
+    /// it short covers the request and clears it, so a follow-up that is
+    /// itself cut short leaves it for `resumeRequestedSync`.
+    @ObservationIgnored private var requestedDuring: Int?
+    /// A grant's re-sync is still owed.
+    var rerunRequested: Bool { requestedDuring != nil }
 
     init(engine: SyncEngine) {
         self.syncType = { type in _ = await engine.sync(type: type) }
@@ -78,7 +83,8 @@ final class ForegroundSync {
     func start(types: [GoogleDataType]) -> Task<Void, Never>? {
         guard !isRunning else { return nil }
         isRunning = true
-        rerunRequested = false
+        runGeneration += 1
+        let generation = runGeneration
         let syncType = syncType
         let endBackgroundTime = backgroundTime.begin("sync-now") { [weak self] in
             self?.run?.cancel()
@@ -97,14 +103,19 @@ final class ForegroundSync {
             inFlight = []
             isRunning = false
             run = nil
-            endBackgroundTime()
-            // A request queued while this ran (a Health grant) starts now,
-            // through the gates again. If iOS cut this run short, nothing
-            // more may start: the request waits for the app to come back.
-            if rerunRequested, !Task.isCancelled {
-                rerunRequested = false
-                startManualSync(whileRunning: .skip)
+            // A request made during this run (a Health grant) starts now,
+            // through the gates again; one made before it is covered by it.
+            // If iOS cut this run short, nothing more may start: the
+            // request waits for the app to come back. The follow-up begins
+            // its background time before this run's ends.
+            if let requested = requestedDuring, !Task.isCancelled {
+                if generation > requested {
+                    requestedDuring = nil
+                } else {
+                    startManualSync(whileRunning: .skip)
+                }
             }
+            endBackgroundTime()
         }
         run = task
         return task
@@ -138,7 +149,7 @@ extension ForegroundSync {
         guard isRunning else { return start(types: gates.types()) }
         switch whileRunning {
         case .skip: break
-        case .runAfter: rerunRequested = true
+        case .runAfter: requestedDuring = runGeneration
         }
         return nil
     }

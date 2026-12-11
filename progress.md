@@ -7311,3 +7311,27 @@ Review of PR #98 (F1–F7):
 - A grant during a run syncs again afterwards, with the types read at that time.
 - A queued sync started after a wipe latched does nothing.
 - A grant during a run that iOS cut short waits, and starts when the app returns.
+
+### WP-88 (review round 6 follow-ups)
+
+Round 6 was clean. Two non-blocking items are fixed and two are recorded as decisions:
+- **Z1:** a grant's follow-up that iOS itself cuts short keeps the request.
+  - `ForegroundSync` numbers its runs. A request records the run it arrived during.
+  - Only a later run that finishes without being cut short clears it, so
+    `resumeRequestedSync` still has it when the app returns.
+  - The follow-up begins its background time before the earlier run's ends.
+- **Z4:** Activities observes the watch-priority key (`@AppStorage`), so the list re-folds
+  when the setting changes. The unset default is `UserDefaultsWatchPriorityPreference.defaultEnabled`,
+  shared with the resolver.
+- **Z2:**
+  > Decided: a HealthLoom copy kept because its attachment sits in a bucket the user
+  > turned off stays listed (and counted) as its own activity until the bucket is
+  > writable and the cleanup removes both. Deleting it would orphan the attachment in
+  > Apple Health (N1). Hiding it would leave a workout that exists in Apple Health
+  > absent from HealthLoom's list.
+- **Z3:**
+  > Decided: with watch priority off, sessions are not folded by coverage, including old
+  > deferred sessions whose link was lost before this PR. Telling those apart needs a
+  > stored deferral reason, and since this PR a failed run keeps its links.
+
+**Tests:** a follow-up cut short leaves the request, and the app's return syncs it.

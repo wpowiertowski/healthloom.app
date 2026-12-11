@@ -293,4 +293,36 @@ import Testing
         #expect(!sync.rerunRequested)
         #expect(sync.resumeRequestedSync() == nil)
     }
+
+    // catches: a grant's follow-up that iOS itself cuts short clearing the
+    // request as it started, so the app's return had nothing to resume and
+    // the granted type kept its needs-permission row.
+    @Test func aCutShortFollowUpLeavesTheGrantForTheApp() async throws {
+        let recorder = Recorder()
+        let gates = Gates()
+        var expiredFollowUp = false
+        var foreground: ForegroundSync?
+        foreground = ForegroundSync(backgroundTime: recorder.backgroundTime, gates: gates.seam) { type in
+            recorder.synced.append(type)
+            if type == .steps {
+                _ = foreground?.startManualSync(whileRunning: .runAfter)
+                gates.types = [.heartRate]
+            } else if !expiredFollowUp, let expire = recorder.expire {
+                expiredFollowUp = true
+                expire()
+            }
+        }
+        let sync = try #require(foreground)
+        let first = try #require(sync.startManualSync(whileRunning: .skip))
+        await first.value
+        await waitUntilIdle(sync)
+        #expect(recorder.synced == [.steps, .heartRate])
+        #expect(expiredFollowUp)
+        #expect(sync.rerunRequested)
+
+        let resumed = try #require(sync.resumeRequestedSync())
+        await resumed.value
+        #expect(recorder.synced == [.steps, .heartRate, .heartRate])
+        #expect(!sync.rerunRequested)
+    }
 }

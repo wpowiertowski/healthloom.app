@@ -38,6 +38,10 @@ struct ActivitiesView: View {
             sortBy: [SortDescriptor(\.start, order: .reverse)]
         )
     }
+    /// The watch-priority setting, observed so the list re-folds when it
+    /// changes (the key and default the sync's resolver reads).
+    @AppStorage(UserDefaultsWatchPriorityPreference.defaultsKey)
+    private var watchPriority = UserDefaultsWatchPriorityPreference.defaultEnabled
     @State private var workouts: [WorkoutSummary] = []
     @State private var hasLoaded = false
     private let provider = ActivitiesProvider()
@@ -47,7 +51,7 @@ struct ActivitiesView: View {
         return ActivityConsolidator.consolidate(
             workouts: workouts,
             supplements: supplements,
-            foldsByCoverage: UserDefaultsWatchPriorityPreference().isWatchPriorityEnabled()
+            foldsByCoverage: watchPriority
         )
     }
 
