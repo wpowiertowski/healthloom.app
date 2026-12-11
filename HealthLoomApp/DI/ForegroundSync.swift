@@ -17,6 +17,25 @@ import CoreModel
 import Observation
 import SyncKit
 
+/// What a manual sync checks before it starts: a latched wipe, a skipped
+/// Google connection, and the types to sync. Read each time a run starts
+/// -- a queued run included -- so a wipe begun or a type turned off while
+/// it waited is honoured. The live flags in production; tests pass their
+/// own.
+struct ManualSyncGates {
+    let wipeLatched: @MainActor () -> Bool
+    let googleSkipped: @MainActor () -> Bool
+    let types: @MainActor () -> [GoogleDataType]
+
+    static var live: ManualSyncGates {
+        ManualSyncGates(
+            wipeLatched: { WipeQuiesce.isLatched },
+            googleSkipped: { GoogleConnectionSetting().isSkipped },
+            types: { SyncPreferences.manualSyncTypes() }
+        )
+    }
+}
+
 @Observable
 @MainActor
 final class ForegroundSync {
@@ -29,19 +48,27 @@ final class ForegroundSync {
     @ObservationIgnored private let syncType: @MainActor (GoogleDataType) async -> Void
     /// The background-time assertion. UIKit in production; tests record.
     @ObservationIgnored private let backgroundTime: BackgroundTime
+    @ObservationIgnored private let gates: ManualSyncGates
     @ObservationIgnored private var run: Task<Void, Never>?
-    /// Types a `.runAfter` request asked for while a run was under way;
-    /// started when that run ends (`startManualSync`).
-    @ObservationIgnored private var queuedTypes: [GoogleDataType]?
+    /// A `.runAfter` request arrived while a run was under way. Cleared by
+    /// the next run to start, which syncs every enabled type and so covers
+    /// it; kept if iOS cuts the current run short (`resumeRequestedSync`).
+    @ObservationIgnored private(set) var rerunRequested = false
 
     init(engine: SyncEngine) {
         self.syncType = { type in _ = await engine.sync(type: type) }
         self.backgroundTime = .system
+        self.gates = .live
     }
 
-    init(backgroundTime: BackgroundTime, syncType: @escaping @MainActor (GoogleDataType) async -> Void) {
+    init(
+        backgroundTime: BackgroundTime,
+        gates: ManualSyncGates = .live,
+        syncType: @escaping @MainActor (GoogleDataType) async -> Void
+    ) {
         self.syncType = syncType
         self.backgroundTime = backgroundTime
+        self.gates = gates
     }
 
     /// Syncs `types`, a few at a time in order (`SyncSchedule`, WP-63).
@@ -51,6 +78,7 @@ final class ForegroundSync {
     func start(types: [GoogleDataType]) -> Task<Void, Never>? {
         guard !isRunning else { return nil }
         isRunning = true
+        rerunRequested = false
         let syncType = syncType
         let endBackgroundTime = backgroundTime.begin("sync-now") { [weak self] in
             self?.run?.cancel()
@@ -70,11 +98,12 @@ final class ForegroundSync {
             isRunning = false
             run = nil
             endBackgroundTime()
-            // A request queued while this ran (a Health grant) starts now --
-            // unless iOS cut this run short, when nothing more may start.
-            if let next = queuedTypes {
-                queuedTypes = nil
-                if !Task.isCancelled { start(types: next) }
+            // A request queued while this ran (a Health grant) starts now,
+            // through the gates again. If iOS cut this run short, nothing
+            // more may start: the request waits for the app to come back.
+            if rerunRequested, !Task.isCancelled {
+                rerunRequested = false
+                startManualSync(whileRunning: .skip)
             }
         }
         run = task
@@ -90,7 +119,7 @@ extension ForegroundSync {
         case skip
         /// Run once the current run ends: a Health grant, which a run that
         /// started before it can't reflect -- a type it lifted would keep
-        /// its "Needs Apple Health access" row until the next wake.
+        /// its `SyncStatus.needsPermissionLabel` row until the next wake.
         case runAfter
     }
 
@@ -101,20 +130,25 @@ extension ForegroundSync {
     /// credentials: every type would only mint an `.unauthorized` row).
     /// THE entry every Sync Now trigger uses -- the Data tab's button and
     /// the Health grants (launch, Settings) -- so their gates can't drift
-    /// apart. The defaults read the live flags; tests pass them.
+    /// apart. A queued request re-enters here when it starts, so the gates
+    /// and types are read then, not when it was queued.
     @discardableResult
-    func startManualSync(
-        whileRunning: WhileRunning,
-        wipeLatched: Bool = WipeQuiesce.isLatched,
-        googleSkipped: Bool = GoogleConnectionSetting().isSkipped,
-        types: [GoogleDataType] = SyncPreferences.manualSyncTypes()
-    ) -> Task<Void, Never>? {
-        guard !wipeLatched, !googleSkipped else { return nil }
-        guard isRunning else { return start(types: types) }
+    func startManualSync(whileRunning: WhileRunning) -> Task<Void, Never>? {
+        guard !gates.wipeLatched(), !gates.googleSkipped() else { return nil }
+        guard isRunning else { return start(types: gates.types()) }
         switch whileRunning {
         case .skip: break
-        case .runAfter: queuedTypes = types
+        case .runAfter: rerunRequested = true
         }
         return nil
+    }
+
+    /// Starts a request a cut-short run left waiting (iOS ran out of
+    /// background time before it could start). Called when the app becomes
+    /// active; does nothing when none is waiting.
+    @discardableResult
+    func resumeRequestedSync() -> Task<Void, Never>? {
+        guard rerunRequested else { return nil }
+        return startManualSync(whileRunning: .runAfter)
     }
 }

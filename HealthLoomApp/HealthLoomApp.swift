@@ -122,6 +122,8 @@ struct HealthLoomApp: App {
                 CloudSyncBackgroundFlush.run(appEnvironment.cloudSync)
             }
             guard phase == .active else { return }
+            // A Health grant's re-sync that iOS cut short (WP-88).
+            appEnvironment.foregroundSync.resumeRequestedSync()
             Task {
                 await InsightRunnerHost.runIfDue()
             }

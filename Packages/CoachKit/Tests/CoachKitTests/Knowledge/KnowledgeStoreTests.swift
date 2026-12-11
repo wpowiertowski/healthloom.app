@@ -17,7 +17,9 @@ private func makeStore(readStore: MockHealthReadStore = MockHealthReadStore()) t
     let store = KnowledgeStore(
         modelContainer: container,
         healthReadStore: readStore,
-        healthKitAuth: HealthKitAuth()
+        healthKitAuth: HealthKitAuth(),
+        // Fixed, not the host's UserDefaults: workout counts fold by it.
+        watchPriority: AlwaysOnWatchPriorityPreference()
     )
     return (store, container)
 }

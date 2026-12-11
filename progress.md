@@ -7287,3 +7287,27 @@ Review of PR #98 (F1–F7):
 - X2: a grant during a run syncs after it, and a tap during a run does not.
 - X3: with Watch priority off, the matcher skips the fold and the coach counts the session
   separately.
+
+### WP-88 (review round 5 fixes)
+
+- **Y1:** a queued re-sync now checks the gates when it starts, not when it was queued.
+  - `ManualSyncGates` (latched wipe, skipped Google, the types to sync) is the I/O seam
+    `ForegroundSync` reads at every start.
+  - A `.runAfter` request sets `rerunRequested`, and the run re-enters
+    `startManualSync` when it ends. A wipe begun or a type turned off while it waited
+    is honoured.
+- **Y2:** a request that a run cut short by iOS couldn't serve is kept.
+  `resumeRequestedSync()` starts it when the app becomes active (`HealthLoomApp`'s
+  scene-phase handler). Any run that starts clears the request, because it syncs every
+  enabled type.
+- **Y3:** the tap and grant cases are separate tests, so a tap that queued would fail.
+- **Y4:** the KnowledgeStore and coach-tool test helpers pass
+  `AlwaysOnWatchPriorityPreference`, so the host's UserDefaults can't change their
+  workout counts.
+- **Y5:** comments name `SyncStatus.needsPermissionLabel` instead of re-typing it.
+
+**Tests:**
+- A tap during a run does nothing.
+- A grant during a run syncs again afterwards, with the types read at that time.
+- A queued sync started after a wipe latched does nothing.
+- A grant during a run that iOS cut short waits, and starts when the app returns.

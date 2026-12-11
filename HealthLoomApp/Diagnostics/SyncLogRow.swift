@@ -68,7 +68,7 @@ struct SyncLogRow: View {
                         .foregroundStyle(Theme.tertiary)
                         .accessibilityIdentifier("synclog.row.\(entry.id).skipped")
                 }
-                // Needs Apple Health access: a step for the user, not a
+                // `SyncStatus.needsPermissionLabel`: a step for the user, not a
                 // fault -- no attention bar, no error styling (wording
                 // single-sourced in `SyncStatus.needsPermissionText`).
                 if let needsPermission = entry.needsPermissionText {

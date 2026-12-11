@@ -155,43 +155,142 @@ import Testing
         #expect(key([SyncState(dataType: "activeMinutes", lastSyncedAt: date, lastError: "x", itemCount: 10)]) == base)
     }
 
-    // catches: the launch Health grant and the Data tab's button gating
-    // Sync Now differently -- a grant syncing during a latched wipe, or
-    // minting ".unauthorized" rows for an install that skipped Google.
-    @Test func manualSyncRunsOnlyWhenNeitherGateIsClosed() async throws {
-        let recorder = Recorder()
-        let sync = ForegroundSync(backgroundTime: recorder.backgroundTime) { type in
-            recorder.synced.append(type)
+    /// The Sync Now gates as mutable state, so a test can close one while a
+    /// run is under way.
+    @MainActor
+    final class Gates {
+        var wipeLatched = false
+        var googleSkipped = false
+        var types: [GoogleDataType] = [.steps]
+
+        var seam: ManualSyncGates {
+            ManualSyncGates(
+                wipeLatched: { self.wipeLatched },
+                googleSkipped: { self.googleSkipped },
+                types: { self.types }
+            )
         }
-        #expect(sync.startManualSync(whileRunning: .skip, wipeLatched: true, googleSkipped: false, types: [.steps]) == nil)
-        #expect(sync.startManualSync(whileRunning: .skip, wipeLatched: false, googleSkipped: true, types: [.steps]) == nil)
-        #expect(recorder.synced.isEmpty)
-        let task = try #require(sync.startManualSync(whileRunning: .skip, wipeLatched: false, googleSkipped: false, types: [.steps]))
-        await task.value
-        #expect(recorder.synced == [.steps])
     }
 
-    // catches: a Health grant made while a Sync Now run is under way
-    // dropped (the type it lifted kept its needs-permission row until the
-    // next wake), or the Data tab's second tap starting another run.
-    @Test func aGrantDuringARunSyncsAgainAfterItButATapDoesNot() async throws {
-        let recorder = Recorder()
-        var foreground: ForegroundSync?
-        foreground = ForegroundSync(backgroundTime: recorder.backgroundTime) { type in
-            recorder.synced.append(type)
-            guard type == .steps else { return }
-            _ = foreground?.startManualSync(whileRunning: .skip, wipeLatched: false, googleSkipped: false, types: [.weight])
-            _ = foreground?.startManualSync(whileRunning: .runAfter, wipeLatched: false, googleSkipped: false, types: [.heartRate])
-        }
-        let sync = try #require(foreground)
-        let first = try #require(sync.startManualSync(whileRunning: .skip, wipeLatched: false, googleSkipped: false, types: [.steps]))
-        await first.value
+    /// Waits for a follow-up run that a finished run started on its own.
+    @MainActor
+    private func waitUntilIdle(_ sync: ForegroundSync) async {
         var spins = 0
         while sync.isRunning, spins < 10_000 {
             await Task.yield()
             spins += 1
         }
+    }
+
+    // catches: the launch Health grant and the Data tab's button gating
+    // Sync Now differently -- a grant syncing during a latched wipe, or
+    // minting ".unauthorized" rows for an install that skipped Google.
+    @Test func manualSyncRunsOnlyWhenNeitherGateIsClosed() async throws {
+        let recorder = Recorder()
+        let gates = Gates()
+        let sync = ForegroundSync(backgroundTime: recorder.backgroundTime, gates: gates.seam) { type in
+            recorder.synced.append(type)
+        }
+        gates.wipeLatched = true
+        #expect(sync.startManualSync(whileRunning: .skip) == nil)
+        gates.wipeLatched = false
+        gates.googleSkipped = true
+        #expect(sync.startManualSync(whileRunning: .skip) == nil)
+        #expect(recorder.synced.isEmpty)
+        gates.googleSkipped = false
+        let task = try #require(sync.startManualSync(whileRunning: .skip))
+        await task.value
+        #expect(recorder.synced == [.steps])
+    }
+
+    // catches: the Data tab's second tap during a run starting (or queuing)
+    // another run (WP-53).
+    @Test func aTapDuringARunDoesNothing() async throws {
+        let recorder = Recorder()
+        let gates = Gates()
+        var foreground: ForegroundSync?
+        foreground = ForegroundSync(backgroundTime: recorder.backgroundTime, gates: gates.seam) { type in
+            recorder.synced.append(type)
+            _ = foreground?.startManualSync(whileRunning: .skip)
+        }
+        let sync = try #require(foreground)
+        let first = try #require(sync.startManualSync(whileRunning: .skip))
+        await first.value
+        await waitUntilIdle(sync)
+        #expect(recorder.synced == [.steps])
+        #expect(!sync.rerunRequested)
+    }
+
+    // catches: a Health grant made while a Sync Now run is under way
+    // dropped (the type it lifted kept its needs-permission row until the
+    // next wake), or the follow-up syncing the types read when it was
+    // queued instead of when it starts.
+    @Test func aGrantDuringARunSyncsAgainAfterIt() async throws {
+        let recorder = Recorder()
+        let gates = Gates()
+        var foreground: ForegroundSync?
+        foreground = ForegroundSync(backgroundTime: recorder.backgroundTime, gates: gates.seam) { type in
+            recorder.synced.append(type)
+            guard type == .steps else { return }
+            _ = foreground?.startManualSync(whileRunning: .runAfter)
+            gates.types = [.heartRate]
+        }
+        let sync = try #require(foreground)
+        let first = try #require(sync.startManualSync(whileRunning: .skip))
+        await first.value
+        await waitUntilIdle(sync)
         #expect(!sync.isRunning)
+        #expect(!sync.rerunRequested)
         #expect(recorder.synced == [.steps, .heartRate])
+    }
+
+    // catches: a queued follow-up starting without the gates -- a wipe
+    // latched (or Google skipped) while it waited still syncing.
+    @Test func aQueuedSyncChecksTheGatesWhenItStarts() async throws {
+        let recorder = Recorder()
+        let gates = Gates()
+        var foreground: ForegroundSync?
+        foreground = ForegroundSync(backgroundTime: recorder.backgroundTime, gates: gates.seam) { type in
+            recorder.synced.append(type)
+            _ = foreground?.startManualSync(whileRunning: .runAfter)
+            gates.wipeLatched = true
+        }
+        let sync = try #require(foreground)
+        let first = try #require(sync.startManualSync(whileRunning: .skip))
+        await first.value
+        await waitUntilIdle(sync)
+        #expect(recorder.synced == [.steps])
+        #expect(recorder.backgroundTimeBegun == 1)
+    }
+
+    // catches: a grant's follow-up lost when iOS cuts the run short (the
+    // row kept its needs-permission guidance), or started anyway after
+    // the background time ran out.
+    @Test func aGrantACutShortRunCouldNotServeWaitsForTheApp() async throws {
+        let recorder = Recorder()
+        let gates = Gates()
+        var foreground: ForegroundSync?
+        foreground = ForegroundSync(backgroundTime: recorder.backgroundTime, gates: gates.seam) { type in
+            recorder.synced.append(type)
+            guard type == .steps else { return }
+            _ = foreground?.startManualSync(whileRunning: .runAfter)
+            gates.types = [.heartRate]
+            if let expire = recorder.expire {
+                recorder.expire = nil
+                expire()
+            }
+        }
+        let sync = try #require(foreground)
+        let first = try #require(sync.startManualSync(whileRunning: .skip))
+        await first.value
+        await waitUntilIdle(sync)
+        #expect(recorder.synced == [.steps])
+        #expect(sync.rerunRequested)
+
+        let resumed = try #require(sync.resumeRequestedSync())
+        await resumed.value
+        #expect(recorder.synced == [.steps, .heartRate])
+        #expect(!sync.rerunRequested)
+        #expect(sync.resumeRequestedSync() == nil)
     }
 }

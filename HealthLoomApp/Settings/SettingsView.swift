@@ -826,8 +826,9 @@ struct SettingsView: View {
                 try await SyncPreferences.requestHealthSharing(appEnvironment.healthKitAuth)
                 healthSharingMessage = "Health sharing is up to date."
                 // The button the needs-permission guidance names: sync now,
-                // so a type just allowed leaves its "Needs Apple Health
-                // access" row at once (same entry as the launch grant).
+                // so a type just allowed leaves its
+                // `SyncStatus.needsPermissionLabel` row at once (same entry
+                // as the launch grant).
                 appEnvironment.foregroundSync.startManualSync(whileRunning: .runAfter)
             } catch {
                 healthSharingMessage = "Couldn't update Health sharing: \(SyncLogRedactor.redact(String(describing: error)))"

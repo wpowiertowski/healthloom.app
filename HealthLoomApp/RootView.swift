@@ -77,7 +77,7 @@ struct RootView: View {
             return
         }
         // Answered: sync now, so a type the user just allowed leaves its
-        // "Needs Apple Health access" row at once instead of at the next
+        // `SyncStatus.needsPermissionLabel` row at once instead of at the next
         // background wake -- otherwise the grant looks like it did nothing.
         // (A type still declined just reports needsPermission again.)
         // Backfill resumes on its own: it runs only while its screen is
