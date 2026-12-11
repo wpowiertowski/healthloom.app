@@ -300,9 +300,10 @@ public actor WatchConflictResolver: ConflictFiltering {
 
             let conflicting = records.filter { index.intersectsPaddedCoverage(start: $0.start, end: $0.end) }
             guard !conflicting.isEmpty else { return }
-            // HealthKit refuses a delete in a type the app can't write
-            // (code 4), which would hold the run as `.needsPermission`
-            // every time; the copies stay until the type is allowed again.
+            // A delete in a type the app can't write is refused like a
+            // save (code 4; see the exercise sweep below), which would hold
+            // the run as `.needsPermission` every time; the copies stay
+            // until the type is allowed again.
             guard await writer.shareAccess(for: sampleType) == .allowed else { return }
             try await writer.delete(externalIDs: Set(conflicting.map(\.externalID)), type: sampleType)
         } else if type == .exercise {
@@ -328,17 +329,16 @@ public actor WatchConflictResolver: ConflictFiltering {
             // walkingRunning would leave cycling/swimming/rowing
             // attachments behind as orphans.
             //
-            // Only types the app can write right now: HealthKit refuses a
-            // delete in any other (code 4), and one refused bucket held
-            // the whole exercise run as `.needsPermission`, every run. A
-            // type the app can't write either never held a HealthLoom
-            // attachment (`saveWorkout` leaves it out) or holds one from
-            // before it was turned off, which no delete can reach anyway.
-            // Workouts themselves not writable: the HealthLoom copy can't
-            // go, and deleting only its attachments would strip it, so
-            // the sweep waits until workouts are allowed again.
+            // Only types the app can write right now: a delete in any
+            // other is refused like a save (code 4 -- Apple documents it
+            // for saves; treated the same here, the safe reading), and one
+            // refused bucket held the whole exercise run as
+            // `.needsPermission`, every run. Workouts themselves not
+            // writable: the HealthLoom copy can't go, and deleting only its
+            // attachments would strip it, so the sweep waits until
+            // workouts are allowed again.
             guard await writer.shareAccess(for: workoutType) == .allowed else { return }
-            var candidateTypes: [HKObjectType] = []
+            var candidateTypes: [HKQuantityType] = []
             for identifier in HealthKitWriter.distanceIdentifiersForCleanup {
                 if let distanceType = HKObjectType.quantityType(forIdentifier: identifier) {
                     candidateTypes.append(distanceType)
@@ -347,14 +347,36 @@ public actor WatchConflictResolver: ConflictFiltering {
             if let energyType = HKObjectType.quantityType(forIdentifier: .activeEnergyBurned) {
                 candidateTypes.append(energyType)
             }
+            //
+            // A workout whose own attachment sits in a bucket the app can't
+            // write is KEPT: attachments are found only through their
+            // workout's base ID, so deleting the workout would strand the
+            // attachment for good (double-counting against the watch). It
+            // goes once that bucket is writable again. HealthKit lets an
+            // app read what it wrote even without read access, so the
+            // stranded check reads the bucket; an unreadable bucket keeps
+            // every conflicting workout this run (fail safe: a duplicate
+            // that waits, never an orphan).
             var sweepTypes: [HKObjectType] = [workoutType]
+            var unsweepableAttachmentIDs: Set<String> = []
             for candidate in candidateTypes {
                 if await writer.shareAccess(for: candidate) == .allowed {
                     sweepTypes.append(candidate)
+                } else {
+                    guard let written = try? await writer.appWrittenSampleRecords(
+                        type: candidate, start: windowStart, end: windowEnd
+                    ) else { return }
+                    unsweepableAttachmentIDs.formUnion(written.map(\.externalID))
                 }
             }
-            var deleteIDs = Set(conflicting.map(\.externalID))
-            for base in conflicting.map(\.externalID) {
+            let deletable = conflicting.map(\.externalID).filter { base in
+                !MappedMetadata.workoutAttachmentRoles.contains { role in
+                    unsweepableAttachmentIDs.contains(MappedMetadata.suffixedUUID(base: base, role: role))
+                }
+            }
+            guard !deletable.isEmpty else { return }
+            var deleteIDs = Set(deletable)
+            for base in deletable {
                 for role in MappedMetadata.workoutAttachmentRoles {
                     deleteIDs.insert(MappedMetadata.suffixedUUID(base: base, role: role))
                 }

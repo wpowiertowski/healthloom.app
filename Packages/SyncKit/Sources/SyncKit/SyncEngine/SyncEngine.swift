@@ -545,8 +545,15 @@ public actor SyncEngine {
             // change, so not a red error repeated every run. Cursor held like
             // any failure, so the window re-pulls once access is allowed;
             // the old error text is cleared -- the status carries its own
-            // copy (`SyncStatus.needsPermissionText`).
-            if (effective as? HealthKitWriterError) == .notAuthorized {
+            // copy (`SyncStatus.needsPermissionText`). Only for a type the
+            // share sheet can grant (`refusalNeedsPermission`); any other
+            // refusal falls through to the error row below.
+            var refusedSampleType: HKSampleType?
+            if (effective as? HealthKitWriterError) == .notAuthorized,
+               case .healthKit(let identifier) = writability {
+                refusedSampleType = try? await sampleTypeResolver(identifier)
+            }
+            if HealthKitAuth.refusalNeedsPermission(effective, sampleType: refusedSampleType) {
                 syncState.lastStatus = SyncStatus.needsPermission.rawValue
                 syncState.lastError = nil
                 try? context.save()

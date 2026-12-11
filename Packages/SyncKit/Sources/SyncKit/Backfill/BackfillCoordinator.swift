@@ -576,8 +576,14 @@ public actor BackfillCoordinator {
                 return .suspendedCancelled
             }
             // Same classification as SyncEngine's catch: an authorization
-            // refusal is a step for the user, not an error row.
-            if (effective as? HealthKitWriterError) == .notAuthorized {
+            // refusal the share sheet can lift is a step for the user, not
+            // an error row (`refusalNeedsPermission`).
+            var refusedSampleType: HKSampleType?
+            if (effective as? HealthKitWriterError) == .notAuthorized,
+               case .healthKit(let identifier) = await type.writability {
+                refusedSampleType = try? await sampleTypeResolver(identifier)
+            }
+            if HealthKitAuth.refusalNeedsPermission(effective, sampleType: refusedSampleType) {
                 syncState.backfillStatus = SyncStatus.needsPermission.rawValue
                 syncState.backfillError = nil
                 try? context.save()

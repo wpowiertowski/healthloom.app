@@ -72,3 +72,23 @@ final class ForegroundSync {
         return task
     }
 }
+
+extension ForegroundSync {
+    /// Sync Now: every syncable type minus disabled
+    /// (`SyncPreferences.manualSyncTypes()`). Does nothing (nil) while a
+    /// wipe is latched (relaunch pending: `SyncEngine.sync` would only
+    /// return stopped) or when Google was skipped at onboarding (no
+    /// credentials: every type would only mint an `.unauthorized` row).
+    /// THE entry every Sync Now trigger uses -- the Data tab's button and
+    /// the launch Health grant -- so their gates can't drift apart. The
+    /// defaults read the live flags; tests pass them.
+    @discardableResult
+    func startManualSync(
+        wipeLatched: Bool = WipeQuiesce.isLatched,
+        googleSkipped: Bool = GoogleConnectionSetting().isSkipped,
+        types: [GoogleDataType] = SyncPreferences.manualSyncTypes()
+    ) -> Task<Void, Never>? {
+        guard !wipeLatched, !googleSkipped else { return nil }
+        return start(types: types)
+    }
+}

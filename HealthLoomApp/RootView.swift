@@ -68,10 +68,21 @@ struct RootView: View {
         guard completion != nil else { return }
         let auth = appEnvironment.healthKitAuth
         guard await SyncPreferences.healthSharingNeedsRequest(auth) else { return }
-        // A decline or a failure changes nothing here: the affected types'
-        // rows say they need Apple Health access (`.needsPermission`), and
-        // Settings keeps the manual path.
-        try? await SyncPreferences.requestHealthSharing(auth)
+        // A failure changes nothing here: the affected types' rows say they
+        // need Apple Health access (`.needsPermission`), and Settings keeps
+        // the manual path.
+        do {
+            try await SyncPreferences.requestHealthSharing(auth)
+        } catch {
+            return
+        }
+        // Answered: sync now, so a type the user just allowed leaves its
+        // "Needs Apple Health access" row at once instead of at the next
+        // background wake -- otherwise the grant looks like it did nothing.
+        // (A type still declined just reports needsPermission again.)
+        // Backfill resumes on its own: it runs only while its screen is
+        // open, which restarts the walk on appearing.
+        appEnvironment.foregroundSync.startManualSync()
     }
 
     /// The flow's single exit. Persist first, so a crash right after

@@ -119,6 +119,19 @@ public final class HealthKitAuth: Sendable {
         !(sampleType is HKCorrelationType)
     }
 
+    /// Whether HealthKit's refusal `error` is one the user can lift: an
+    /// authorization refusal (`HealthKitWriterError.notAuthorized`) for a
+    /// type the share sheet can ask about -- THE test SyncEngine and
+    /// Backfill apply before reporting `SyncStatus.needsPermission`, whose
+    /// copy sends the user to that sheet. A type no sheet can grant (the
+    /// Food correlation, `isShareRequestable`) or a run with no HealthKit
+    /// type stays an error: telling the user to tap a button that asks for
+    /// nothing relevant would leave them stuck for good.
+    public nonisolated static func refusalNeedsPermission(_ error: any Error, sampleType: HKSampleType?) -> Bool {
+        guard (error as? HealthKitWriterError) == .notAuthorized, let sampleType else { return false }
+        return isShareRequestable(sampleType)
+    }
+
     /// Whether `sampleType` may appear in a `read:` authorization set. Same fail-closed
     /// shape as `isShareRequestable`: on this platform (iOS 27 sim, crash frame still
     /// `_throwIfAuthorizationDisallowedForSharing`) the Food correlation is disallowed
@@ -141,8 +154,11 @@ public final class HealthKitAuth: Sendable {
     /// a future share extension through this function lands in the wipe
     /// automatically; one through any other channel stays visible in
     /// review (this is the only share-set computation to grep).
-    /// NOTE: the wipe needs the UNFILTERED set (deletion requires no share grant) —
-    /// it resolves via `resolveAllSampleTypes(for:)`, a superset of this set.
+    /// NOTE: the wipe resolves via `resolveAllSampleTypes(for:)`, a superset of this
+    /// set, so it attempts every type this app could have written. A delete in a type
+    /// the app can't share is expected to be refused like a save (code 4; Apple
+    /// documents it for saves) -- `deleteAllAppData(types:)` throws it, so the wipe's
+    /// HealthKit step shows as failed instead of done.
     public func authorizedShareTypes(
         sharing types: [GoogleDataType],
         includingWorkoutShare: Bool
@@ -160,8 +176,8 @@ public final class HealthKitAuth: Sendable {
     /// termination, same `_throwIfAuthorizationDisallowedForSharing` frame). A Food
     /// type is therefore unauthorizable on this platform, full stop: its writes fail
     /// at save time with an authorization error and its reads return empty (both
-    /// graceful, existing postures), while the wipe still deletes it by predicate via
-    /// `resolveAllSampleTypes` (deletion requires no grant) — nothing is silently
+    /// graceful, existing postures), while the wipe still attempts it by predicate via
+    /// `resolveAllSampleTypes` (a refusal fails that wipe step visibly) — nothing is silently
     /// dropped from the product, only from the ungrantable prompt. Pure over values
     /// (no store, no prompt) so tests pin it directly — `requestShareAndRead` is the
     /// thin adapter that resolves then calls.

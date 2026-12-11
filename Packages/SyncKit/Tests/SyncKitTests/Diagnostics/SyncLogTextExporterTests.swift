@@ -6,6 +6,7 @@
 // but this is new, pure, package-level logic backing a real deliverable
 // (the Settings viewer's share-sheet export) -- covered with a light golden
 // test rather than left unverified.
+import CoreModel
 import Foundation
 import Testing
 @testable import SyncKit
@@ -53,7 +54,9 @@ import Testing
             itemCount: 0
         )
         let text = SyncLogTextExporter.export([entry], generatedAt: Date(timeIntervalSince1970: 2_000))
-        let line = text.components(separatedBy: "\n").first { $0.contains("respiratory_rate_sleep_summary") }
+        let line = text.components(separatedBy: "\n").first {
+            $0.contains(GoogleDataType.respiratoryRateSleepSummary.rawValue)
+        }
         #expect(line?.contains(SyncStatus.needsPermission.rawValue) == true)
         #expect(line?.contains(SyncStatus.needsPermissionText) == true)
     }

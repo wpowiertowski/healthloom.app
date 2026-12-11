@@ -615,6 +615,53 @@ nonisolated struct StubWatchPriorityPreference: WatchPriorityPreferenceReading {
         #expect(sweptTypes.contains(HKQuantityTypeIdentifier.distanceWalkingRunning.rawValue))
     }
 
+    // catches: the cleanup deleting a HealthLoom workout whose own
+    // distance sample sits in a bucket the app can no longer write -- the
+    // attachment is found only through its workout, so it was stranded
+    // for good, double-counting against the watch.
+    @available(*, deprecated, message: "constructs a test-only fake HKWorkout via a deprecated initializer, see MockWorkoutBuilder.swift")
+    @Test func cleanupKeepsAWorkoutWhoseAttachmentItCannotDelete() async throws {
+        let harness = try Self.makeHarness(windows: [])
+        let point = TypeMapperFixtures.exercisePoint(
+            id: "fitbit-run-6", start: Self.at("10:02:00"), end: Self.at("10:43:00")
+        )
+        harness.mock.setPage(type: .exercise, pageToken: nil, page: Page(points: [point], nextPageToken: nil))
+        harness.builderFactory.builder.storeToSeedOnFinish = harness.store
+        seedFinishResult(harness, point: point)
+        let first = await harness.engine.sync(type: .exercise)
+        #expect(first.status == .ok)
+        let distanceType = try #require(HKObjectType.quantityType(forIdentifier: .distanceWalkingRunning))
+        let attachmentID = MappedMetadata.suffixedUUID(base: "fitbit-run-6", role: MappedMetadata.workoutDistanceRole)
+        harness.store.seed(
+            HKQuantitySample(
+                type: distanceType,
+                quantity: HKQuantity(unit: .meter(), doubleValue: 8000),
+                start: Self.at("10:02:00"),
+                end: Self.at("10:43:00"),
+                metadata: [HKMetadataKeyExternalUUID: attachmentID]
+            ),
+            isAppWritten: true
+        )
+
+        harness.store.sharingStatuses[distanceType.identifier] = .sharingDenied
+        harness.coverage.windows = [Self.morningRunWindow()]
+        harness.clock.set(Self.fixedNow.addingTimeInterval(3600))
+        let second = await harness.engine.sync(type: .exercise)
+
+        #expect(second.status == .ok)
+        #expect(harness.store.sampleCount(ofType: .workoutType()) == 1, "kept until its distance can go with it")
+        #expect(harness.store.sampleCount(ofType: distanceType) == 1)
+        #expect(harness.store.deleteObjectsCalls.isEmpty)
+
+        // Distance writable again: the next run removes both together.
+        harness.store.sharingStatuses[distanceType.identifier] = nil
+        harness.clock.set(Self.fixedNow.addingTimeInterval(2 * 3600))
+        let third = await harness.engine.sync(type: .exercise)
+        #expect(third.status == .ok)
+        #expect(harness.store.sampleCount(ofType: .workoutType()) == 0)
+        #expect(harness.store.sampleCount(ofType: distanceType) == 0)
+    }
+
     // catches: the cleanup deleting a HealthLoom workout (or only its
     // attachments) after workouts were turned off -- the refused delete
     // held every exercise run as needsPermission.

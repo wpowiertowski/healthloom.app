@@ -246,5 +246,18 @@ import Testing
         let all = try auth.resolveAllSampleTypes(for: [.food, .steps])
         #expect(all.contains { $0 is HKCorrelationType })
     }
+
+    // catches: a refusal no sheet can lift (Food, never share-requestable)
+    // reported as needsPermission -- the row would tell the user, for good,
+    // to tap a button that asks for nothing relevant.
+    @Test func onlyARefusalTheSheetCanLiftNeedsPermission() throws {
+        let food = try #require(HKObjectType.correlationType(forIdentifier: .food))
+        let steps = try #require(HKObjectType.quantityType(forIdentifier: .stepCount))
+        let refused = HealthKitWriterError.notAuthorized
+        #expect(HealthKitAuth.refusalNeedsPermission(refused, sampleType: steps))
+        #expect(!HealthKitAuth.refusalNeedsPermission(refused, sampleType: food))
+        #expect(!HealthKitAuth.refusalNeedsPermission(refused, sampleType: nil))
+        #expect(!HealthKitAuth.refusalNeedsPermission(HealthKitWriterError.underlying("x"), sampleType: steps))
+    }
 }
 #endif

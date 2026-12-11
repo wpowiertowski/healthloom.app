@@ -507,6 +507,26 @@ import Testing
         #expect(state.lastSyncedAt == nil)
     }
 
+    // catches: a Food refusal (never share-requestable, so no sheet can
+    // lift it) shown as needsPermission with advice that can't help,
+    // instead of the error it is.
+    @Test func refusalNoSheetCanLiftStaysAnError() async throws {
+        let container = try CoreModel.makeContainer(inMemory: true)
+        let store = MockHealthStore()
+        store.existingExternalIDsError = .notAuthorized
+        let engine = SyncEngine(
+            client: MockGoogleReconcileClient(),
+            writer: HealthKitWriter(store: store),
+            modelContainer: container,
+            clock: TestSyncClock(Self.fixedNow)
+        )
+        let outcome = await engine.sync(type: .nutritionLog)
+        #expect(outcome.status == .error)
+        let state = try #require(try Self.syncState(container, type: .nutritionLog))
+        #expect(state.lastStatus == SyncStatus.error.rawValue)
+        #expect(state.lastError != nil)
+    }
+
     // catches: a HealthKit error reaching the Data tab as "[REDACTED](Error
     // Domain=...)" -- the redactor took the 31-character type-name prefix
     // for a token (WP-53).

@@ -81,6 +81,11 @@ nonisolated public struct WorkoutRecord: Sendable, Hashable, Identifiable {
     public let activityName: String
     public let totalEnergyKilocalories: Double?
     public let totalDistanceMeters: Double?
+    /// The Google data-point ID HealthLoom stamped on a workout it imported
+    /// (`MappedMetadata.externalIDKey`); nil for one the watch or another
+    /// app recorded. `SessionWorkoutMatcher` needs it: an imported
+    /// session's LocalSample row is this workout, not a second activity.
+    public let externalID: String?
 
     public init(
         id: UUID,
@@ -88,7 +93,8 @@ nonisolated public struct WorkoutRecord: Sendable, Hashable, Identifiable {
         end: Date,
         activityName: String,
         totalEnergyKilocalories: Double?,
-        totalDistanceMeters: Double?
+        totalDistanceMeters: Double?,
+        externalID: String?
     ) {
         self.id = id
         self.start = start
@@ -96,6 +102,7 @@ nonisolated public struct WorkoutRecord: Sendable, Hashable, Identifiable {
         self.activityName = activityName
         self.totalEnergyKilocalories = totalEnergyKilocalories
         self.totalDistanceMeters = totalDistanceMeters
+        self.externalID = externalID
     }
 
     public var duration: TimeInterval { end.timeIntervalSince(start) }

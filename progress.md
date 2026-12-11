@@ -7195,3 +7195,39 @@ Review of PR #98 (F1–F7):
 - The guidance names the button and opens with the label.
 
 **Not verified locally:** there is no Swift toolchain here (F7). CI is the build of record.
+
+### WP-88 (review round 2 fixes)
+
+- **N1:** the exercise cleanup keeps a HealthLoom workout whose own attachment sits in a
+  bucket the app can't write.
+  - Why: attachments are found only through their workout, so deleting it stranded the
+    sample for good. The workout is removed with its attachment once the bucket is
+    writable again.
+  - HealthKit lets an app read what it wrote, so the check reads the bucket. An
+    unreadable bucket keeps every conflicting workout that run.
+  - Corrected comments: `HealthKitAuth`'s "deletion requires no share grant" was wrong.
+    Apple documents the code-4 refusal for saves; deletes are treated the same as the
+    safe reading, and the wipe's `deleteAllAppData` throws such a refusal.
+- **N2 + N5:** SyncKit's `SessionWorkoutMatcher` (in `WatchCoverage.swift`) is now the
+  single session→workout rule.
+  - Placement order: imported-as-workout, then a readable link, then a coverage match,
+    then an unreadable link, else standalone.
+  - Used by the Activities consolidator and by the coach's `workoutsField`.
+    `WorkoutRecord` gained `externalID` and `ExerciseSupplement` gained `end`.
+  - A padded date-span check runs before the per-window coverage scan.
+  - `WorkoutSummary.coverageWindow` was removed.
+- **N3:** the launch Health grant starts a manual sync through
+  `ForegroundSync.startManualSync`. It is the Data tab's Sync Now entry too, so both share
+  one set of gates (wipe latched, Google skipped).
+- **N4:** `HealthKitAuth.refusalNeedsPermission` is the test SyncEngine and Backfill
+  apply. Only a share-requestable type becomes `needsPermission`; a Food/nutrition
+  refusal stays an error.
+- **N6:** the exporter test uses `GoogleDataType.respiratoryRateSleepSummary.rawValue`.
+
+**Tests:**
+- N1: a workout is kept while its distance can't be deleted, and both go once it can.
+- Matcher: imported, readable link, fold, the tolerance match outside the workout span
+  (pins the padded check), an import never covers, unreadable vs standalone.
+- Coach: an unlinked matching session counts once; an imported session counts once.
+- N4: a nutrition refusal stays an error; the refusal rule as a pure test.
+- N3: the Sync Now gates.

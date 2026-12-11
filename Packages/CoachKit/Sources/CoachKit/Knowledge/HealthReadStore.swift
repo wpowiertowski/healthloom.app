@@ -170,7 +170,8 @@ nonisolated public final class HealthKitReadStore: HealthReadStore, Sendable {
                 end: workout.endDate,
                 activityName: Self.displayName(for: workout.workoutActivityType),
                 totalEnergyKilocalories: energy?.doubleValue(for: .kilocalorie()),
-                totalDistanceMeters: distance?.doubleValue(for: .meter())
+                totalDistanceMeters: distance?.doubleValue(for: .meter()),
+                externalID: workout.metadata?[MappedMetadata.externalIDKey] as? String
             )
         }
     }

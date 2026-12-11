@@ -134,16 +134,6 @@ struct WorkoutSummary: Identifiable, Hashable {
     /// recording. Derived from `externalID`, so the two can't disagree.
     var isHealthLoomImport: Bool { externalID != nil }
 
-    /// The workout as the sync resolver sees Apple Health coverage
-    /// (`WatchCoverageWindow`), or nil for HealthLoom's own import -- the
-    /// resolver never defers a session to a workout HealthLoom wrote.
-    var coverageWindow: WatchCoverageWindow? {
-        guard !isHealthLoomImport else { return nil }
-        return WatchCoverageWindow(
-            workoutUUID: uuid, start: start, end: end, source: isAppleWatch ? .appleWatch : .otherApp
-        )
-    }
-
     /// A HealthLoom import is a Google session; otherwise the watch or the
     /// app that saved it.
     var source: ActivitySource {
@@ -376,26 +366,20 @@ enum ActivityConsolidator {
     /// supplement; every other session becomes a standalone entry. Newest
     /// first.
     ///
-    /// A session belongs to a workout when:
-    ///   1. sync linked it to that workout (`linkedWatchWorkoutUUID`, the
-    ///      resolver's ground truth) and the workout is readable; or
-    ///   2. it carries no usable link but the resolver's own session rule
-    ///      (`WatchCoverageIndex.matchingWorkout`, `policy`) matches it to a
-    ///      readable workout HealthLoom didn't write. The link goes missing
-    ///      whenever the exercise run that deferred the session failed (a
-    ///      failed run used to drop every link), or the link names a workout
-    ///      that's since been replaced -- and the session then listed again
-    ///      next to the workout it duplicates.
-    /// A session HealthLoom also imported as a workout (same external ID)
-    /// is that workout's entry already and is not listed again.
+    /// Which workout a session belongs to is SyncKit's
+    /// `SessionWorkoutMatcher` -- the same rule the coach counts workouts
+    /// by, so the two never disagree about a second activity.
     static func consolidate(
         workouts: [WorkoutSummary],
         supplements: [FitbitActivitySupplement],
         policy: WatchConflictPolicy = .default
     ) -> [ActivityEntry] {
-        let readable = Set(workouts.map(\.uuid))
-        let imported = Set(workouts.compactMap(\.externalID))
-        let coverage = WatchCoverageIndex(windows: workouts.compactMap(\.coverageWindow), policy: policy)
+        let matcher = SessionWorkoutMatcher(
+            workouts: workouts.map {
+                SessionWorkoutMatcher.Workout(uuid: $0.uuid, start: $0.start, end: $0.end, externalID: $0.externalID)
+            },
+            policy: policy
+        )
 
         // Several sessions can belong to one workout: Google Health can hold
         // two copies of one activity (a Hydrow row the tracker also logged),
@@ -407,19 +391,23 @@ enum ActivityConsolidator {
         var byUnreadableWorkout: [UUID: [FitbitActivitySupplement]] = [:]
         var standalone: [FitbitActivitySupplement] = []
         for supplement in supplements {
-            if imported.contains(supplement.externalID) { continue }
-            // The link is ground truth (the resolver matched this session to
-            // a real workout by coverage), while `isAppleWatch` is a
+            // A readable link always attaches, whatever recorded the
+            // workout: the link is ground truth, while `isAppleWatch` is a
             // source-name heuristic that diverges from the classifier
-            // whenever `productType` is nil at read time -- so a readable
-            // link always attaches, whatever recorded the workout.
-            if let uuid = supplement.linkedWatchWorkoutUUID, readable.contains(uuid) {
+            // whenever `productType` is nil at read time.
+            switch matcher.placement(
+                externalID: supplement.externalID,
+                linkedWorkoutUUID: supplement.linkedWatchWorkoutUUID,
+                start: supplement.start,
+                end: supplement.end
+            ) {
+            case .importedAsWorkout:
+                continue
+            case .workout(let uuid):
                 byWorkout[uuid, default: []].append(supplement)
-            } else if let match = coverage.matchingWorkout(forSessionStart: supplement.start, end: supplement.end) {
-                byWorkout[match.workoutUUID, default: []].append(supplement)
-            } else if let uuid = supplement.linkedWatchWorkoutUUID {
+            case .unreadableWorkout(let uuid):
                 byUnreadableWorkout[uuid, default: []].append(supplement)
-            } else {
+            case .standalone:
                 standalone.append(supplement)
             }
         }

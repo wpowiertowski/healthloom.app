@@ -51,7 +51,7 @@ private func seedBaseline(_ readStore: MockHealthReadStore, now: Date) {
             end: now.addingTimeInterval(-day + 1_800),
             activityName: "Running",
             totalEnergyKilocalories: 300,
-            totalDistanceMeters: 5_000
+            totalDistanceMeters: 5_000, externalID: nil
         ),
     ]
 }

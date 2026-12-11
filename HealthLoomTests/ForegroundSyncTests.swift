@@ -154,4 +154,20 @@ import Testing
         #expect(key([SyncState(dataType: "activeMinutes", lastSyncedAt: date, itemCount: 10)], syncing: true) != base)
         #expect(key([SyncState(dataType: "activeMinutes", lastSyncedAt: date, lastError: "x", itemCount: 10)]) == base)
     }
+
+    // catches: the launch Health grant and the Data tab's button gating
+    // Sync Now differently -- a grant syncing during a latched wipe, or
+    // minting ".unauthorized" rows for an install that skipped Google.
+    @Test func manualSyncRunsOnlyWhenNeitherGateIsClosed() async throws {
+        let recorder = Recorder()
+        let sync = ForegroundSync(backgroundTime: recorder.backgroundTime) { type in
+            recorder.synced.append(type)
+        }
+        #expect(sync.startManualSync(wipeLatched: true, googleSkipped: false, types: [.steps]) == nil)
+        #expect(sync.startManualSync(wipeLatched: false, googleSkipped: true, types: [.steps]) == nil)
+        #expect(recorder.synced.isEmpty)
+        let task = try #require(sync.startManualSync(wipeLatched: false, googleSkipped: false, types: [.steps]))
+        await task.value
+        #expect(recorder.synced == [.steps])
+    }
 }
