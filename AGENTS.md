@@ -31,6 +31,15 @@ this file is its enforceable distillate plus build policy.
    pass `SWIFT_SUPPRESS_WARNINGS=NO`, and its warnings promote and fail
    the build like ours. A warning there holds the merge until fixed at the
    source per this rule. Never narrow strictness to make a dependency pass.
+   **Owner exception (2026-12):** when a pinned remote dependency's newest
+   release warns and there is nothing to upgrade to, the owner may waive
+   those exact warnings in `scripts/dependency-warning-waivers.txt` --
+   package, pinned version, file, line and message. They stay visible in the
+   log; any other warning still fails; a waiver whose package is no longer
+   pinned at that version fails the gate until it is re-checked or removed.
+   Current: `ClaudeForFoundationModels` 0.2.3, two "switch must be
+   exhaustive" under the iOS 27.2 SDK (`Transcript.Entry.data`,
+   `Transcript.Attachment.data`).
 4. **Keep the scopes in sync.** `Makefile`, `project.yml` (base note +
    per-target flags), and `.github/workflows/ci.yml` must describe the same
    policy. A change to one is a change to all three, with comments rewritten

@@ -1,0 +1,18 @@
+# Dependency warnings the owner has waived (AGENTS.md §1.3, owner exception).
+#
+# scripts/no-compiler-warnings.sh fails a build log on any compiler warning
+# except an exact match for a line below. Each line is
+#   package|pinned version|path from the package root:line:col: warning: message
+# and stays valid only while project.yml pins that package at exactly that
+# version: a bump fails the gate until the waiver is re-checked or removed.
+# A waived warning still prints in the build log.
+#
+# ClaudeForFoundationModels 0.2.3 under the iOS 27.2 SDK: Apple added
+# `Transcript.Entry.data` and `Transcript.Attachment.data`, and a switch over
+# a `@nonexhaustive` enum warns about a known case it doesn't name, even with
+# `@unknown default`. Both switches already send the new case to their
+# `@unknown default` (the entry is skipped, the attachment adds nothing), and
+# HealthLoom creates neither. 0.2.3 is the newest release; remove these once
+# a release handles `.data`.
+ClaudeForFoundationModels|0.2.3|Sources/ClaudeForFoundationModels/RequestBuilder.swift:47:7: warning: switch must be exhaustive
+ClaudeForFoundationModels|0.2.3|Sources/ClaudeForFoundationModels/RequestBuilder.swift:530:9: warning: switch must be exhaustive

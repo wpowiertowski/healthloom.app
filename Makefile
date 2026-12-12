@@ -20,7 +20,8 @@ xcode: check-xcodegen
 	xcodegen generate
 	open HealthLoom.xcodeproj
 
-# Xcode 27 graduated from beta: /Applications/Xcode.app IS 27.0.
+# /Applications/Xcode.app is Xcode 27.2, the version CI pins
+# (XCODE_VERSION in .github/workflows/ci.yml).
 # (Variable keeps its name so CI/local scripts referencing it survive.)
 XCODE_BETA := /Applications/Xcode.app/Contents/Developer
 
@@ -66,7 +67,9 @@ test: check-xcodegen
 	# `-suppress-warnings`, which would hide their warnings and conflicts
 	# with `-warnings-as-errors`; `SWIFT_SUPPRESS_WARNINGS=NO` overrides it,
 	# so upstream warnings surface, promote and fail like ours (AGENTS.md
-	# §1.3: fixed at the source, never suppressed). Any other remote package
+	# §1.3: fixed at the source, never suppressed) -- save the exact ones
+	# the owner waived for a pinned version with no fixed release
+	# (scripts/dependency-warning-waivers.txt). Any other remote package
 	# must build warning-free under this SDK before it lands (WP-33 kept
 	# swift-snapshot-testing out for exactly this).
 

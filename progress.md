@@ -7349,3 +7349,27 @@ Round 7 was clean. These are its remaining non-blocking items:
 - A grant while idle survives a cut-short run, and a return during the resumed run
   queues nothing.
 - The follow-up's background time begins before the earlier run's ends.
+
+## Toolchain: Xcode 27.2 everywhere; two ClaudeForFoundationModels warnings waived
+
+Local development had moved to Xcode 27.2 while CI pinned 27.0, and Xcode Cloud's workflow
+is now set to 27.2 too (in App Store Connect).
+
+- **CI:** `XCODE_VERSION: "27.2"` is the one pin; both "Select Xcode" steps and the package
+  jobs' cache key derive from it (compiled 27.0 modules are never restored under 27.2).
+  `codeql.yml` mirrors it. The comment notes Xcode Cloud's version is set in App Store
+  Connect and moves with it.
+- **The dependency:** under 27.2, `ClaudeForFoundationModels` 0.2.3 -- the newest release --
+  emits two "switch must be exhaustive" warnings (`RequestBuilder.swift:47` and `:530`): the
+  SDK added `Transcript.Entry.data` and `Transcript.Attachment.data`, and a switch over a
+  `@nonexhaustive` enum warns about a known case it doesn't name even with
+  `@unknown default`. Both switches already send `.data` to `@unknown default` (skipped /
+  no content), and HealthLoom creates neither.
+- **Owner decision -- waive, don't vendor:** a patched copy of the package (5,000 lines for
+  a two-line fix) was built and then dropped in favour of waiving the two exact warnings.
+  AGENTS.md §1.3 records the exception. `scripts/dependency-warning-waivers.txt` names each
+  waived warning by package, pinned version, file, line and message;
+  `scripts/no-compiler-warnings.sh` reports those as waived, still fails on anything else
+  (including another warning in the same file), and fails as stale once `project.yml` no
+  longer pins the package at that version. The warnings still print in the build log.
+  Remove the waivers when a release handles `.data`.
