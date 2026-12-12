@@ -28,7 +28,7 @@ The MIT License above applies to the source code of HealthLoom only. It does
 NOT apply to the HealthLoom name, logo, or icon assets, including but not
 limited to all files under:
 
-    HealthLoomApp/AppIcon.icon/**
+    HealthLoomApp/AppIcons/**
 
 These brand assets are Copyright (c) 2026 Wojtek Powiertowski,
 All Rights Reserved. They are not licensed under the MIT License and may not

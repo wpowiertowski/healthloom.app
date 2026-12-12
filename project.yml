@@ -83,17 +83,29 @@ targets:
     sources:
       - path: HealthLoomApp
         excludes:
-          - AppIcon.icon
-      # The Icon Composer app icon (LumiVault pattern): an `.icon` bundle,
-      # added as one resource so actool compiles it as the `AppIcon` the
-      # build's default ASSETCATALOG_COMPILER_APPICON_NAME names. Brand
+          - AppIcons
+      # WP-90: the app icons (LumiVault pattern) -- Icon Composer `.icon`
+      # bundles, each added as one resource so actool compiles them:
+      # `AppIcon` (Woven, the default -- the build's default
+      # ASSETCATALOG_COMPILER_APPICON_NAME) and the alternates the Settings
+      # picker offers (ASSETCATALOG_COMPILER_ALTERNATE_APPICON_NAMES below,
+      # `AppIconChoice` in code), plus the picker's preview images. Brand
       # assets, All Rights Reserved -- not MIT (LICENSE, "Brand Assets
-      # Exception", and the bundle's own LICENSE).
-      - path: HealthLoomApp/AppIcon.icon
+      # Exception", and AppIcons/LICENSE, which is not shipped).
+      - path: HealthLoomApp/AppIcons/AppIcon.icon
         buildPhase: resources
+      - path: HealthLoomApp/AppIcons/AppIcon-Heart.icon
+        buildPhase: resources
+      - path: HealthLoomApp/AppIcons/AppIcon-Classic.icon
+        buildPhase: resources
+      - path: HealthLoomApp/AppIcons/IconPreviews.xcassets
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: app.healthloom
+        # WP-90: the alternate icons -- one per `AppIconChoice` other than
+        # the default (AppIconChoiceTests checks the built Info.plist
+        # declares exactly these).
+        ASSETCATALOG_COMPILER_ALTERNATE_APPICON_NAMES: "AppIcon-Heart AppIcon-Classic"
         # Xcode Cloud repo-prep (LumiVault pattern): the committed .xcodeproj
         # must carry the team so cloud builds sign. Automatic style only —
         # no profiles or checked-in secrets, ever.
