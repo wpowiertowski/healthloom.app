@@ -1,0 +1,111 @@
+// AppIconPickerTests.swift
+//
+// WP-90: the app icon picker. `AppIconSetting` stands in for UIApplication's
+// alternate-icon calls; the Info.plist and asset checks read the real app
+// bundle the tests are hosted in.
+
+import Foundation
+import Testing
+import UIKit
+@testable import HealthLoom
+
+@MainActor
+@Suite struct AppIconPickerTests {
+    /// Records the names asked for; `fail` plays iOS refusing.
+    @MainActor
+    final class FakeIcons {
+        var current: String?
+        var requested: [String?] = []
+        var fail = false
+
+        var setting: AppIconSetting {
+            AppIconSetting(
+                isSupported: { true },
+                current: { self.current },
+                set: { name in
+                    self.requested.append(name)
+                    if self.fail { throw CocoaError(.featureUnsupported) }
+                    self.current = name
+                }
+            )
+        }
+    }
+
+    // catches: Woven not being the primary icon, two choices claiming one
+    // iOS name, or a name that doesn't map back to its own choice.
+    @Test func eachChoiceMapsToItsOwnIconName() {
+        #expect(AppIconChoice.default == .woven)
+        #expect(AppIconChoice.default.alternateIconName == nil)
+        let names = AppIconChoice.allCases.map(\.alternateIconName)
+        #expect(Set(names).count == names.count)
+        for choice in AppIconChoice.allCases {
+            #expect(AppIconChoice(alternateIconName: choice.alternateIconName) == choice)
+        }
+        #expect(AppIconChoice(alternateIconName: "AppIcon-Retired") == .default)
+    }
+
+    // catches: project.yml's ASSETCATALOG_COMPILER_ALTERNATE_APPICON_NAMES
+    // and the picker drifting apart -- a choice iOS has no icon for (the
+    // switch fails), or a shipped icon nothing can select -- and the primary
+    // icon not being AppIcon.
+    @Test func theBuiltAppDeclaresExactlyThePickersIcons() throws {
+        let icons = try #require(Bundle.main.infoDictionary?["CFBundleIcons"] as? [String: Any])
+        let primary = try #require(icons["CFBundlePrimaryIcon"] as? [String: Any])
+        #expect(primary["CFBundleIconName"] as? String == "AppIcon")
+        let alternates = try #require(icons["CFBundleAlternateIcons"] as? [String: Any])
+        #expect(Set(alternates.keys) == Set(AppIconChoice.allCases.compactMap(\.alternateIconName)))
+    }
+
+    // catches: a picker row with a blank preview (an imageset renamed or
+    // left out of the build).
+    @Test func everyChoiceHasAPreview() {
+        for choice in AppIconChoice.allCases {
+            #expect(UIImage(named: choice.previewImageName) != nil, "\(choice)")
+        }
+    }
+
+    // catches: the picker opening on the wrong row -- not reading the icon
+    // iOS has in use.
+    @Test func thePickerOpensOnTheIconInUse() {
+        let icons = FakeIcons()
+        icons.current = AppIconChoice.classic.alternateIconName
+        #expect(AppIconPickerModel(setting: icons.setting).selection == .classic)
+        icons.current = nil
+        #expect(AppIconPickerModel(setting: icons.setting).selection == .woven)
+    }
+
+    // catches: a choice asking iOS for the wrong name (or none), choosing
+    // the default not clearing the alternate, and re-choosing the icon in
+    // use triggering iOS's change alert again.
+    @Test func choosingAnIconAsksIOSForItsName() async {
+        let icons = FakeIcons()
+        let model = AppIconPickerModel(setting: icons.setting)
+
+        await model.choose(.heart)
+        await model.choose(.heart)
+        await model.choose(.woven)
+
+        #expect(icons.requested == [AppIconChoice.heart.alternateIconName, nil])
+        #expect(model.selection == .woven)
+        #expect(model.errorMessage == nil)
+    }
+
+    // catches: a refused change moving the checkmark to an icon that isn't
+    // in use, or failing silently.
+    @Test func aRefusedChangeKeepsTheIconInUse() async {
+        let icons = FakeIcons()
+        icons.fail = true
+        let model = AppIconPickerModel(setting: icons.setting)
+
+        await model.choose(.classic)
+
+        #expect(model.selection == .woven)
+        #expect(model.errorMessage == AppIconPickerModel.failureMessage)
+        #expect(!model.isChanging)
+
+        icons.fail = false
+        await model.choose(.classic)
+        #expect(model.selection == .classic)
+        #expect(model.errorMessage == nil)
+    }
+}

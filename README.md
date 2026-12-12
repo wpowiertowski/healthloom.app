@@ -188,4 +188,4 @@ What remains:
 
 ## License
 
-This project is licensed under the [MIT License](LICENSE).
+This project is licensed under the [MIT License](LICENSE). The HealthLoom name and icon assets (`HealthLoomApp/AppIcons`) are not: they are All Rights Reserved (see the Brand Assets Exception in [LICENSE](LICENSE)).
