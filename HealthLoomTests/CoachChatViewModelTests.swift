@@ -223,6 +223,27 @@ struct CoachChatViewModelTests {
             #expect(viewModel.turns.isEmpty)
         }
     }
+
+    // catches (WP-93, review F5): a device without Apple Intelligence
+    // shown "Coach unavailable" with Claude selected -- the on-device
+    // model's availability gating a tier that doesn't use it.
+    @Test("on-device availability blocks only the on-device tier")
+    func onDeviceAvailabilityGatesOnlyOnDevice() async throws {
+        for tier in ModelTier.allCases {
+            #expect(CoachChatViewModel.onDeviceAvailabilityBlocks(tier: tier, availability: .available) == false)
+            #expect(CoachChatViewModel.onDeviceAvailabilityBlocks(tier: tier, availability: .deviceNotEligible) == (tier == .onDevice))
+        }
+        let coachFixture = try makeCoachViewModel(session: TestCoachSession(), availability: .deviceNotEligible)
+        let viewModel = coachFixture.viewModel
+        viewModel.onAppear()
+        try await waitForCondition({ viewModel.availability != .available }, timeout: 2)
+        viewModel.selectedTier = .claude
+        #expect(!viewModel.isBlockedByOnDeviceAvailability)
+        // Past the availability gate, the send stops at Claude's own
+        // enablement (no key in this fixture) -- not at the on-device one.
+        #expect(viewModel.send("hi") == false)
+        #expect(viewModel.errorMessage?.contains(ModelTier.claude.displayName) == true)
+    }
 }
 
 @Suite("Coach stream survival + launch matrix (WP-25 round-2)")

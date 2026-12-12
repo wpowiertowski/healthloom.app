@@ -38,6 +38,20 @@ struct TierConsentCopy: Sendable, Equatable {
     var privacy: String
     var forgetNote: String
 
+    /// WP-93: the wording's version. Consent records the version it was
+    /// given under, and `TierSettingsStore` treats a consent from an older
+    /// version as no consent -- so changing what this copy says the user
+    /// shares asks everyone again before the next send. Bump it whenever
+    /// the copy changes what it says leaves the device.
+    static let version = 2
+
+    /// What a cloud tier receives, for every cloud tier: messages, profile,
+    /// and the Apple Health data the coach's tools read
+    /// (`CoachTools.healthDataSent`, one entry per tool).
+    static let offDeviceData =
+        "Your messages, the profile details you've entered, and the Apple Health data the coach looks up to answer you: "
+        + CoachTools.healthDataSent.map(\.data).formatted(.list(type: .and)) + "."
+
     static func forTier(_ tier: ModelTier) -> TierConsentCopy? {
         switch tier {
         case .onDevice:
@@ -45,21 +59,21 @@ struct TierConsentCopy: Sendable, Equatable {
         case .privateCloudCompute:
             TierConsentCopy(
                 destination: "Apple Private Cloud Compute",
-                dataLeaves: "Your profile fields and messages needed for the reply.",
+                dataLeaves: offDeviceData,
                 privacy: "Apple does not store your requests and does not use them for training.",
                 forgetNote: "Withdrawing consent stops future use. Turns already sent can't be recalled."
             )
         case .claude:
             TierConsentCopy(
                 destination: "Anthropic's API (your key)",
-                dataLeaves: "Your profile fields and messages needed for the reply.",
+                dataLeaves: offDeviceData,
                 privacy: "Anthropic's commercial terms apply to what you send.",
                 forgetNote: "Deleting your key or withdrawing consent stops future use. Turns already sent can't be recalled."
             )
         case .gemini:
             TierConsentCopy(
                 destination: "Google's Gemini API (your key)",
-                dataLeaves: "Your profile fields and messages needed for the reply.",
+                dataLeaves: offDeviceData,
                 privacy: "Google's API terms apply to what you send.",
                 forgetNote: "Deleting your key or withdrawing consent stops future use. Turns already sent can't be recalled."
             )

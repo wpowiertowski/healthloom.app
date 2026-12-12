@@ -44,6 +44,18 @@ public enum CoachTools {
         ]
     }
 
+    /// WP-93: the Apple Health data each tool puts into a reply, keyed by
+    /// tool name, in `all()`'s order -- THE list the cloud-AI consent sheet
+    /// names, so it can't understate what a cloud provider receives (App
+    /// Store Guideline 5.1.2(i)). A test pins one entry per tool in `all()`.
+    public static let healthDataSent: [(tool: String, data: String)] = [
+        ("getSteps", "daily steps"),
+        ("getRecentSleep", "sleep times and stages"),
+        ("getWorkouts", "your workout list"),
+        ("getWorkoutDetail", "workout details such as heart rate, pace and distance"),
+        ("getVitals", "resting heart rate and heart rate variability"),
+    ]
+
     /// Single template for every tool's exclusion refusal, so a new
     /// tool can't drift the wording WP-25's UI copy review signs off on.
     /// Each tool still exposes its own `excludedMessage` (stable per-tool

@@ -68,7 +68,7 @@ struct CoachChatView: View {
             .accessibilityIdentifier("chat.tierSlot")
         } content: {
             VStack(spacing: 0) {
-                if viewModel.availability != .available {
+                if viewModel.isBlockedByOnDeviceAvailability {
                     ThemedCallout(
                         title: "Coach unavailable",
                         message: [viewModel.availability.userMessage, viewModel.availability.fallbackSuggestion]
@@ -117,7 +117,7 @@ struct CoachChatView: View {
     private var inputBar: some View {
         HStack {
             TextField(
-                viewModel.availability == .available ? "Message the coach…" : "Coach unavailable",
+                viewModel.isBlockedByOnDeviceAvailability ? "Coach unavailable" : "Message the coach…",
                 text: $viewModel.inputText
             )
             .textFieldStyle(.roundedBorder)
@@ -149,7 +149,7 @@ struct CoachChatView: View {
     }
 
     private var canSend: Bool {
-        viewModel.availability == .available && !viewModel.isResponding
+        !viewModel.isBlockedByOnDeviceAvailability && !viewModel.isResponding
     }
 }
 

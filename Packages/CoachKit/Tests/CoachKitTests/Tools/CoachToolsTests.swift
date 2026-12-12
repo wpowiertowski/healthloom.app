@@ -126,6 +126,17 @@ struct CoachToolsWiringTests {
         #expect(tools[3].description == GetWorkoutDetailTool.live(store: store, detail: { _, _ in "" }).description)
     }
 
+    // catches (WP-93): a tool added without saying what health data it
+    // sends -- the cloud-AI consent sheet, built from this list, would
+    // understate what leaves the device.
+    @Test("every tool names the health data it sends, in order")
+    func everyToolNamesItsData() throws {
+        let (store, _) = try makeToolsStore()
+        let tools = CoachTools.all(store: store, workouts: WorkoutQueriesProbe().queries, activity: ActivityProbe().activity)
+        #expect(CoachTools.healthDataSent.map(\.tool) == tools.map(\.name))
+        #expect(CoachTools.healthDataSent.allSatisfy { !$0.data.isEmpty })
+    }
+
     // catches: the typing indicator left naming a finished (or failed)
     // tool, or the detail call not saying which workout it reads.
     @Test("tools report what they're doing until they answer or fail")

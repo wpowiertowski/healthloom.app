@@ -7603,3 +7603,29 @@ From the App Store readiness review: F2 (blocker), F4 (high), F8 (low).
 **Tests:** the built app ships the manifest with the UserDefaults reason; the policy link
 is the HTTPS policy page. The guard script passes on the manifest and fails with the
 UserDefaults declaration removed. Welcome snapshots re-recorded for the new button.
+
+## WP-93 — Honest AI consent; the coach without Apple Intelligence
+
+From the App Store readiness review: F3 (high, Guidelines 5.1.2(i)/5.1.1), F5 (medium).
+
+- **What the consent names:** `CoachTools.healthDataSent` (CoachKit) lists, per tool and
+  in `all()`'s order, the Apple Health data its answers carry (steps, sleep times and
+  stages, the workout list, workout details such as heart rate, pace and distance, resting
+  heart rate and HRV). `TierConsentCopy.offDeviceData` is built from it, and every cloud
+  tier's "What leaves your device" is that text -- messages, profile details and that
+  health data. Before, it said only "profile fields and messages" while every tool ran.
+- **Re-asking:** consent records the copy's version (`TierConsentCopy.version`, now 2).
+  `TierSettingsStore` reads a consent from an older version -- including every consent
+  from before versioning -- as no consent, so the gates (seeded from `hasConsent`) block
+  Claude until the user agrees to the new wording. Withdraw and reset clear the version.
+- **F5:** `CoachChatViewModel.onDeviceAvailabilityBlocks(tier:availability:)` -- the
+  on-device model's availability blocks only the on-device tier. `send`, the in-stream
+  re-check, the "Coach unavailable" banner, the input placeholder and the send button all
+  read it, so a device without Apple Intelligence can use Claude. (Whether Claude's
+  FoundationModels path needs Apple Intelligence at runtime is for a device check.)
+
+**Tests:** CoachKit -- every tool in `all()` names its data, in order. App -- every cloud
+tier's consent copy contains every tool's data; a consent from older (or no) version
+doesn't count until given again, then survives a relaunch, and withdrawing clears it;
+on-device availability blocks only the on-device tier, and a Claude send gets past it.
+Mutation-checked: no version check, and availability gating every tier, each fail a test.

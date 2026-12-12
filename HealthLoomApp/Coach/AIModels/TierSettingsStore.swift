@@ -57,6 +57,11 @@ final class TierSettingsStore {
         "tierConsent.\(tier.rawValue)"
     }
 
+    /// WP-93: the consent copy's version the user agreed to.
+    private static func consentVersionKey(for tier: ModelTier) -> String {
+        "tierConsentVersion.\(tier.rawValue)"
+    }
+
     private static func toggleKey(for tier: ModelTier) -> String {
         "tierEnabled.\(tier.rawValue)"
     }
@@ -88,7 +93,11 @@ final class TierSettingsStore {
                 toggles.removeValue(forKey: tier)
             }
             let interval = defaults.double(forKey: Self.consentKey(for: tier))
-            if interval > 0 {
+            // WP-93: a consent given to older wording -- one that said less
+            // about what leaves the device -- doesn't count; the gates ask
+            // again. Consents from before versioning read as version 0.
+            let version = defaults.integer(forKey: Self.consentVersionKey(for: tier))
+            if interval > 0, version >= TierConsentCopy.version {
                 consentDates[tier] = Date(timeIntervalSince1970: interval)
             } else {
                 consentDates.removeValue(forKey: tier)
@@ -110,6 +119,7 @@ final class TierSettingsStore {
     static func resetAll(in defaults: UserDefaults = .standard) {
         for tier in ModelTier.allCases {
             defaults.removeObject(forKey: Self.consentKey(for: tier))
+            defaults.removeObject(forKey: Self.consentVersionKey(for: tier))
             defaults.removeObject(forKey: Self.toggleKey(for: tier))
             defaults.removeObject(forKey: Self.modelKey(for: tier))
         }
@@ -132,6 +142,7 @@ final class TierSettingsStore {
 
     func recordConsent(for tier: ModelTier, at date: Date = .now) {
         defaults.set(date.timeIntervalSince1970, forKey: Self.consentKey(for: tier))
+        defaults.set(TierConsentCopy.version, forKey: Self.consentVersionKey(for: tier))
         consentDates[tier] = date
     }
 
@@ -140,6 +151,7 @@ final class TierSettingsStore {
     /// unaffected (the consent sheet says so verbatim).
     func withdrawConsent(for tier: ModelTier) {
         defaults.removeObject(forKey: Self.consentKey(for: tier))
+        defaults.removeObject(forKey: Self.consentVersionKey(for: tier))
         consentDates.removeValue(forKey: tier)
     }
 

@@ -127,6 +127,19 @@ final class CoachChatViewModel {
     /// window between appear and gate resolution, or a state change since,
     /// aborts with an error instead of streaming under a stale `.available`.
     private(set) var availability: CoachAvailability = .available
+
+    /// WP-93 (review F5): the on-device model's availability decides only
+    /// for the on-device tier. A cloud tier (Claude) answers without Apple
+    /// Intelligence, so a device without it can still use the coach.
+    static func onDeviceAvailabilityBlocks(tier: ModelTier, availability: CoachAvailability) -> Bool {
+        tier == .onDevice && availability != .available
+    }
+
+    /// Whether the selected tier is blocked by the on-device model's
+    /// availability -- THE check `send`, the banner and the input bar read.
+    var isBlockedByOnDeviceAvailability: Bool {
+        Self.onDeviceAvailabilityBlocks(tier: selectedTier, availability: availability)
+    }
     var errorMessage: String?
     /// Selected serving tier (WP-32). Starts on the tier last picked from
     /// the menu (WP-86, `TierSettingsStore.chatTier`), else on-device; the
@@ -313,7 +326,7 @@ final class CoachChatViewModel {
     @discardableResult
     func send(_ text: String) -> Bool {
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmed.isEmpty, !isResponding, availability == .available else { return false }
+        guard !trimmed.isEmpty, !isResponding, !isBlockedByOnDeviceAvailability else { return false }
         // WP-32 dispatch gate: the selection may have lost enablement
         // (consent withdrawn, key deleted) since it was picked. Block with
         // a named error instead of dispatching on a dead tier or silently
@@ -352,7 +365,7 @@ final class CoachChatViewModel {
             // mismatch aborts before any model/streaming work, leaving the
             // already-queued user turn with an explanatory error.
             availability = await deps.availability.current()
-            guard availability == .available else {
+            guard !Self.onDeviceAvailabilityBlocks(tier: servingTier, availability: availability) else {
                 errorMessage = "The coach isn't available right now. Try again later."
                 return
             }
