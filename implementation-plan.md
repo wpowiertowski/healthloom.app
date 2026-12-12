@@ -13,9 +13,9 @@ public `LanguageModel` protocol (architecture D9/D14). No hand-rolled provider R
 clients or SSE parsing anywhere in this plan.
 
 **Toolchain note (WP-83, revisit before launch):** local development and every CI Swift
-job build with Xcode 27.0 (Swift 6.4), and the package manifests are at
+job build with Xcode 27.2 (Swift 6.4.2), and the package manifests are at
 `// swift-tools-version: 6.4`. GitHub ships Xcode 27 only on the `xcode-27` image
-(actions/runner-images#14404, still labelled preview; 27A266a in run 227), while the
+(actions/runner-images#14404, still labelled preview), while the
 regular `macos-26` image tops out at Xcode 26.6. So the package `swift test` jobs and the
 app job both run on `xcode-27`. Until WP-83 the package jobs ran Xcode 26.4.1, a
 different compiler from the one the app ships with. Every build log also goes through

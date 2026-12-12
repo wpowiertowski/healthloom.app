@@ -20,16 +20,21 @@ concurrency:
 permissions:
   contents: read
 
-# Toolchain (WP-83): every Swift job builds with Xcode 27.0 / Swift 6.4 --
-# the toolchain local dev uses (`make test` runs /Applications/Xcode.app,
-# which is 27.0) and the one the app ships with. GitHub ships Xcode 27 only
-# on the `xcode-27` image (actions/runner-images#14404, still labelled
-# preview); the regular macos-26 image tops out at Xcode 26.6. So both the
+# Toolchain (WP-83): every Swift job builds with Xcode 27.2 / Swift 6.4.2
+# -- the toolchain local dev uses (`make test` runs /Applications/Xcode.app,
+# which is 27.2) and the one the app ships with. XCODE_VERSION is the one
+# pin: the Xcode path and the package jobs' cache key derive from it, so a
+# bump moves both. codeql.yml mirrors it (a workflow can't read another's
+# env), and Xcode Cloud's workflow is set to the same version in App Store
+# Connect (not in the repo) -- change both in the same bump.
+# GitHub ships Xcode 27 only on the `xcode-27` image
+# (actions/runner-images#14404, still labelled preview); the regular
+# macos-26 image tops out at Xcode 26.6. So both the
 # package jobs and the app job run there, and the package manifests are at
 # swift-tools-version 6.4. Move both back to the regular image once it
 # carries Xcode 27 (implementation-plan.md "Toolchain note", WP-38).
 env:
-  XCODE_APP: "/Applications/Xcode_27.0.app"
+  XCODE_VERSION: "27.2"
   # Pinned so the project-drift job compares against a fixed generator —
   # see the comment on that job. Keep in lockstep with the version used
   # locally and with the committed HealthLoom.xcodeproj.
@@ -173,15 +178,15 @@ jobs:
             ~/.swiftpm
             ~/Library/Caches/org.swift.swiftpm
             Packages/${{ matrix.package }}/.build
-          # `xcode27` in the key: .build holds compiled modules, so a cache
-          # written by another toolchain (these jobs used Xcode 26.4.1 before
-          # WP-83) must never be restored into this one.
-          key: ${{ runner.os }}-xcode27-swiftpm-${{ matrix.package }}-${{ hashFiles(format('Packages/{0}/Package.resolved', matrix.package)) }}
+          # The Xcode version in the key: .build holds compiled modules, so a
+          # cache written by another toolchain (26.4.1 before WP-83, 27.0
+          # before the 27.2 bump) must never be restored into this one.
+          key: ${{ runner.os }}-xcode${{ env.XCODE_VERSION }}-swiftpm-${{ matrix.package }}-${{ hashFiles(format('Packages/{0}/Package.resolved', matrix.package)) }}
           restore-keys: |
-            ${{ runner.os }}-xcode27-swiftpm-${{ matrix.package }}-
+            ${{ runner.os }}-xcode${{ env.XCODE_VERSION }}-swiftpm-${{ matrix.package }}-
 
-      - name: Select Xcode 27
-        run: sudo xcode-select -s "$XCODE_APP"
+      - name: Select Xcode ${{ env.XCODE_VERSION }}
+        run: sudo xcode-select -s "/Applications/Xcode_${XCODE_VERSION}.app"
 
       - name: Show Xcode version
         run: xcodebuild -version
@@ -299,11 +304,11 @@ jobs:
           restore-keys: |
             ${{ runner.os }}-swiftpm-app-
 
-      - name: Select Xcode 27
-        # Xcode 27.0 (27A266a in run 227, a release build number, not a beta
-        # one) is the image default, but select it explicitly so a future
-        # default bump on the image can't silently change what we build with.
-        run: sudo xcode-select -s "$XCODE_APP"
+      - name: Select Xcode ${{ env.XCODE_VERSION }}
+        # Selected explicitly, never the image default, so a default bump on
+        # the image can't silently change what we build with (27.0 was the
+        # default when this job moved to the xcode-27 image).
+        run: sudo xcode-select -s "/Applications/Xcode_${XCODE_VERSION}.app"
 
       - name: Show Xcode version
         run: xcodebuild -version
@@ -417,7 +422,9 @@ jobs:
           # overrides it and upstream code builds warning-free-or-fail like
           # ours (AGENTS.md §1.3). The flags don't promote every diagnostic,
           # so the log check after the build fails on any warning they let
-          # through (scripts/no-compiler-warnings.sh).
+          # through (scripts/no-compiler-warnings.sh) -- except the exact
+          # dependency warnings the owner waived for the pinned version
+          # (scripts/dependency-warning-waivers.txt, AGENTS.md §1.3).
           xcodebuild build test \
             -project HealthLoom.xcodeproj \
             -scheme HealthLoom \
