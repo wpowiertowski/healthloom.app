@@ -551,6 +551,9 @@ struct SettingsView: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(.top, 10)
 
+            // WP-90: the app icon -- Woven by default, two alternates.
+            AppIconPickerPanel()
+
             ForEach(groupedByScope, id: \.scope) { group in
                 ThemedSectionHeader(title: scopeDisplayName(group.scope))
                 ThemedPanel {

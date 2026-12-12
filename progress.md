@@ -7504,3 +7504,34 @@ the next activation resumes them.
   > Decided: `rerunRequested` stays ungated by `appActive`. WP-88 keeps the request
   > owed until a run finishes uncut, so a background attempt that iOS cuts short is
   > retried at the next activation, and its full pass also covers lock-held types.
+
+## WP-90 — App icon picker: Woven by default, Knotted Heart and Classic as alternates
+
+The owner chose E2 from the icon proposals (the old loom mark rebuilt as quiet yarn -- teal
+warp, peach/cream/peach weft -- on the new basketweave background) and asked for all three
+icons in the app, with E2 the default.
+
+- **Icons** (`HealthLoomApp/AppIcons/`, Icon Composer bundles): `AppIcon.icon` = Woven (the
+  basketweave background layers plus a mark layer with its soft shadows baked in, each with
+  a dark variant; the mark group has no translucency or extra shadow, so the colours stay as
+  approved); `AppIcon-Heart.icon` = the submitted asset unchanged; `AppIcon-Classic.icon` =
+  the old placeholder as one full-bleed layer. `IconPreviews.xcassets` holds the picker's
+  previews (light/dark). The old `AppIcon.appiconset` is gone.
+- **Build:** project.yml adds each bundle as a resource and declares
+  `ASSETCATALOG_COMPILER_ALTERNATE_APPICON_NAMES: "AppIcon-Heart AppIcon-Classic"`; the built
+  Info.plist carries `AppIcon` as primary and both alternates.
+- **Code:** `AppIconChoice` (pure) is THE list and the one place each iOS icon name is
+  written; `AppIconSetting` is the seam over UIApplication's alternate-icon calls;
+  `AppIconPickerModel` moves the checkmark only after iOS makes the change. Settings shows an
+  "App Icon" panel after Units (hidden where alternate icons aren't supported).
+- **License:** the Brand Assets Exception covers `HealthLoomApp/AppIcons/**` (all three icons
+  and the previews), with `AppIcons/LICENSE` (not shipped in the app). The Classic artwork,
+  under MIT since #46, now falls under it too (owner's decision to carve out the icons).
+
+**Tests** (`AppIconPickerTests`): the choice/name mapping (Woven primary, names unique,
+unknown name reads as default); the built Info.plist declares exactly the picker's
+alternates; every preview image exists; the picker opens on the icon in use; choosing asks
+iOS for the right name and re-choosing the current one asks nothing; a refused change keeps
+the icon in use and shows the error. Mutation-checked: dropping Classic from project.yml,
+moving the checkmark on refusal, and re-asking for the current icon each fail a test.
+
