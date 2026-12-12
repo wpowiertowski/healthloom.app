@@ -12,10 +12,21 @@
 // longer cuts off the types in flight. If iOS's time runs out anyway, the
 // run is cancelled (the engine records it as cancelled, not failed) and
 // no further type starts.
+//
+// WP-89: a run reports how far each type has come (`SyncRunProgress`), to
+// the Data tab and to the lease -- Sync Now's lease is iOS's continued
+// processing task, which keeps the run going in the background while it
+// progresses and shows it in a system banner. A locked phone seals Apple
+// Health against the reads a type opens with, so no type starts while it
+// is locked. Those types, and any the lock stopped, start when the app
+// next becomes active, or when a run ends while the app is on screen --
+// never from the background, where the resumed run couldn't get the
+// continued task and would lose them when its UIKit time ran out.
 
 import CoreModel
 import Observation
 import SyncKit
+import UIKit
 
 /// What a manual sync checks before it starts: a latched wipe, a skipped
 /// Google connection, and the types to sync. Read each time a run starts
@@ -26,26 +37,52 @@ struct ManualSyncGates {
     let wipeLatched: @MainActor () -> Bool
     let googleSkipped: @MainActor () -> Bool
     let types: @MainActor () -> [GoogleDataType]
+    /// WP-89: Apple Health is readable -- false while the phone is locked.
+    /// Asked before each type starts, not only when the run does.
+    var healthReadable: @MainActor () -> Bool = { true }
+    /// WP-89 review N1: the app is on screen. Lock-held types resume only
+    /// then: a run started in the background can't get iOS's continued
+    /// task, and the half minute of UIKit time it falls back to would cut
+    /// it short and lose them.
+    var appActive: @MainActor () -> Bool = { true }
 
     static var live: ManualSyncGates {
         ManualSyncGates(
             wipeLatched: { WipeQuiesce.isLatched },
             googleSkipped: { GoogleConnectionSetting().isSkipped },
-            types: { SyncPreferences.manualSyncTypes() }
+            types: { SyncPreferences.manualSyncTypes() },
+            healthReadable: { UIApplication.shared.isProtectedDataAvailable },
+            // The scene, not `UIApplication.applicationState` (review B1):
+            // when SwiftUI's scene phase turns `.active` -- the activation
+            // resume's trigger -- the app's state still reads `.inactive`,
+            // while the scene is already `.foregroundActive`.
+            appActive: {
+                UIApplication.shared.connectedScenes.contains { $0.activationState == .foregroundActive }
+            }
         )
     }
 }
 
+/// Syncs one type, reporting its progress, and returns how it ended. The
+/// engine in production; tests pass a recorder.
+typealias SyncTypeWork = @MainActor (GoogleDataType, @escaping SyncProgressHandler) async -> SyncStatus
+
 @Observable
 @MainActor
 final class ForegroundSync {
-    /// The types syncing right now, in the order they started (WP-63: a
-    /// few run at once); empty when idle.
-    private(set) var inFlight: [GoogleDataType] = []
+    /// How far the run under way has come (WP-89); nil when idle.
+    private(set) var progress: SyncRunProgress?
     private(set) var isRunning = false
 
-    /// Syncs one type. The engine in production; tests pass a recorder.
-    @ObservationIgnored private let syncType: @MainActor (GoogleDataType) async -> Void
+    /// The types syncing right now, in the order they started (WP-63: a
+    /// few run at once); empty when idle.
+    var inFlight: [GoogleDataType] { progress?.inFlight ?? [] }
+
+    /// WP-89: types a run left for the phone's lock -- never started, or
+    /// stopped by it. `resumeRequestedSync` starts them.
+    private(set) var stoppedByLock: [GoogleDataType] = []
+
+    @ObservationIgnored private let syncType: SyncTypeWork
     /// The background-time assertion. UIKit in production; tests record.
     @ObservationIgnored private let backgroundTime: BackgroundTime
     @ObservationIgnored private let gates: ManualSyncGates
@@ -60,16 +97,16 @@ final class ForegroundSync {
     /// A grant's re-sync is still owed.
     var rerunRequested: Bool { requestedDuring != nil }
 
-    init(engine: SyncEngine) {
-        self.syncType = { type in _ = await engine.sync(type: type) }
-        self.backgroundTime = .system
+    init(engine: SyncEngine, backgroundTime: BackgroundTime = .continuedSync) {
+        self.syncType = { type, progress in await engine.sync(type: type, progress: progress).status }
+        self.backgroundTime = backgroundTime
         self.gates = .live
     }
 
     init(
         backgroundTime: BackgroundTime,
         gates: ManualSyncGates = .live,
-        syncType: @escaping @MainActor (GoogleDataType) async -> Void
+        syncType: @escaping SyncTypeWork
     ) {
         self.syncType = syncType
         self.backgroundTime = backgroundTime
@@ -86,21 +123,38 @@ final class ForegroundSync {
         runGeneration += 1
         let generation = runGeneration
         let syncType = syncType
-        let endBackgroundTime = backgroundTime.begin("sync-now") { [weak self] in
+        let gates = gates
+        progress = SyncRunProgress(types: types)
+        // This run takes over any lock-stopped type it covers.
+        stoppedByLock.removeAll { types.contains($0) }
+        let lease = backgroundTime.begin("sync-now") { [weak self] in
             self?.run?.cancel()
         }
+        lease.report(SyncRunProgress(types: types).backgroundProgress)
         let task = Task {
-            // Once cancelled (out of background time), start nothing more.
-            _ = await SyncSchedule.run(types, shouldStart: {
-                !Task.isCancelled
+            // Once cancelled (out of background time), start nothing more;
+            // while the phone is locked, nothing more either (WP-89). Each
+            // started type reports whether the lock stopped it: `.cancelled`
+            // while Apple Health is sealed -- not every `.cancelled` (a wipe,
+            // or a joined background run iOS expired, also stop a type).
+            let stoppedByTheLock = await SyncSchedule.run(types, shouldStart: { @MainActor in
+                !Task.isCancelled && gates.healthReadable()
             }, didStart: { @MainActor type in
-                self.inFlight.append(type)
+                self.update(generation, lease) { $0.start(type) }
             }, didFinish: { @MainActor type in
-                self.inFlight.removeAll { $0 == type }
+                self.update(generation, lease) { $0.finish(type) }
             }, work: { type in
-                await syncType(type)
+                let status = await syncType(type) { @MainActor report in
+                    self.update(generation, lease) { $0.report(report, for: type) }
+                }
+                return await MainActor.run { status == .cancelled && !gates.healthReadable() }
             })
-            inFlight = []
+            // Cut short by iOS (or the user, in the banner): nothing is
+            // kept for the lock -- the run was stopped, not paused.
+            if !Task.isCancelled {
+                stoppedByLock += Self.leftForTheLock(types: types, stoppedByTheLock: stoppedByTheLock)
+            }
+            progress = nil
             isRunning = false
             run = nil
             // A request made during this run (a Health grant) starts now,
@@ -115,10 +169,38 @@ final class ForegroundSync {
                     startManualSync(whileRunning: .skip)
                 }
             }
-            endBackgroundTime()
+            // WP-89 review F1: the phone may have unlocked, and the app come
+            // back, while this run's last types finished -- the activation's
+            // own resume found it still running -- so what the lock held
+            // back starts now. Not after a cut-short run, not when the
+            // grant's follow-up just began (it covers every type), and not
+            // in the background (N1: `resumeRequestedSync`'s gates).
+            if !Task.isCancelled {
+                resumeRequestedSync()
+            }
+            lease.end()
         }
         run = task
         return task
+    }
+
+    /// Applies `change` to the run's progress and shows the result in the
+    /// background banner -- only while `generation` is the run under way.
+    private func update(_ generation: Int, _ lease: BackgroundLease, _ change: (inout SyncRunProgress) -> Void) {
+        guard generation == runGeneration, var current = progress else { return }
+        change(&current)
+        progress = current
+        lease.report(current.backgroundProgress)
+    }
+
+    /// The types an uncancelled run left for the lock: the ones that never
+    /// started (the only other reason a type isn't started is cancellation)
+    /// and the ones the lock stopped. `stoppedByTheLock` holds one flag per
+    /// started type, in `types` order.
+    static func leftForTheLock(types: [GoogleDataType], stoppedByTheLock: [Bool]) -> [GoogleDataType] {
+        let started = types.prefix(stoppedByTheLock.count)
+        let stopped = zip(started, stoppedByTheLock).filter(\.1).map(\.0)
+        return stopped + types.dropFirst(stoppedByTheLock.count)
     }
 }
 
@@ -156,13 +238,27 @@ extension ForegroundSync {
         return nil
     }
 
-    /// Starts a request a cut-short run left waiting (iOS ran out of
-    /// background time before it could start). Called when the app becomes
-    /// active; does nothing when none is waiting, or while a run is under
-    /// way (that run clears the request or starts its follow-up).
+    /// Starts what a run left waiting: a request a cut-short run couldn't
+    /// serve (iOS ran out of background time before it could start), or
+    /// the types the phone's lock held back (WP-89) -- those only while the
+    /// app is on screen. Called when the app becomes active, when the phone
+    /// unlocks, and when a run ends; does nothing when none is waiting, or
+    /// while a run is under way
+    /// (that run clears the request or starts its follow-up, and keeps what
+    /// the lock holds back again).
     @discardableResult
     func resumeRequestedSync() -> Task<Void, Never>? {
-        guard rerunRequested, !isRunning else { return nil }
-        return startManualSync(whileRunning: .runAfter)
+        guard !isRunning else { return nil }
+        // A full pass covers every lock-stopped type too.
+        if rerunRequested { return startManualSync(whileRunning: .runAfter) }
+        // Still locked: starting would only leave them again. In the
+        // background: the run couldn't hold on long enough (N1).
+        guard !stoppedByLock.isEmpty, gates.healthReadable(), gates.appActive(),
+              !gates.wipeLatched(), !gates.googleSkipped() else { return nil }
+        // Through the gates' types, so one turned off since is left out.
+        let types = gates.types().filter(stoppedByLock.contains)
+        stoppedByLock = []
+        guard !types.isEmpty else { return nil }
+        return start(types: types)
     }
 }

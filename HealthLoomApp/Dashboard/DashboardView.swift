@@ -30,6 +30,7 @@ import CoachKit
 import CoreModel
 import SwiftData
 import SwiftUI
+import UIKit
 
 struct DashboardView: View {
     @Environment(AppEnvironment.self) private var appEnvironment
@@ -113,7 +114,10 @@ struct DashboardView: View {
             ThemedPanel {
                 ForEach(Array(orderedRows.enumerated()), id: \.element.0) { index, row in
                     if index > 0 { ThemedRowDivider() }
-                    SyncTypeRow(type: row.0, state: row.1, trend: trendText(for: row.0))
+                    SyncTypeRow(
+                        type: row.0, state: row.1, trend: trendText(for: row.0),
+                        latestReading: values.latestReadings[row.0]
+                    )
                 }
             }
 
@@ -154,10 +158,18 @@ struct DashboardView: View {
             let summarizer = LocalRowSummarizer(modelContainer: appEnvironment.modelContainer)
             let p0Types = AppEnvironment.p0Types
             let localTypes = AppEnvironment.p1LocalOnlyTypes
-            async let trends = DataTrendProvider().trends(for: p0Types)
+            let provider = DataTrendProvider()
+            async let trends = provider.trends(for: p0Types)
+            async let latestReadings = provider.latestReadings(for: p0Types)
             async let localSummaries = summarizer.summaries(for: localTypes, now: Date(), calendar: .current)
-            let fresh = await DataTabSnapshot(trends: trends, localSummaries: localSummaries)
-            guard !Task.isCancelled else { return }
+            let fresh = await DataTabSnapshot(
+                trends: trends, localSummaries: localSummaries, latestReadings: latestReadings
+            )
+            // A refresh while the phone is locked (a Sync Now run ending
+            // on the lock) reads a sealed Apple Health: every query comes
+            // back empty, and keeping that would open the tab on "No recent
+            // data" after the unlock (WP-89 review F5).
+            guard !Task.isCancelled, UIApplication.shared.isProtectedDataAvailable else { return }
             appEnvironment.dataTabValues.update(fresh)
         }
     }
@@ -188,24 +200,34 @@ struct DashboardView: View {
 
     /// Names the types in flight during Sync Now (WP-53): a first heart-rate
     /// sync runs for minutes and logs nothing until it finishes, so without
-    /// this the tab looks done while it's still working.
+    /// this the tab looks done while it's still working. WP-89: with each
+    /// type's percentage, over a bar for the whole run.
     @ViewBuilder
     private var syncProgress: some View {
-        if let text = Self.syncProgressText(appEnvironment.foregroundSync.inFlight) {
-            Text(text)
-                .font(Theme.font(Theme.Step.caption, .regular, relativeTo: .footnote))
-                .foregroundStyle(Theme.secondary)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(.top, 12)
-                .accessibilityIdentifier("dashboard.syncProgress")
+        if let run = appEnvironment.foregroundSync.progress {
+            VStack(alignment: .leading, spacing: 8) {
+                if let text = Self.syncProgressText(run) {
+                    Text(text)
+                        .font(Theme.font(Theme.Step.caption, .regular, relativeTo: .footnote))
+                        .foregroundStyle(Theme.secondary)
+                        .monospacedDigit()
+                        .accessibilityIdentifier("dashboard.syncProgress")
+                }
+                ProgressView(value: run.overall)
+                    .tint(Theme.accent)
+                    .accessibilityLabel("Sync progress")
+                    .accessibilityValue(SyncRunProgress.percentText(run.overall))
+                    .accessibilityIdentifier("dashboard.syncProgressBar")
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.top, 12)
         }
     }
 
-    /// "Syncing Steps, Sleep and Weight…" -- several types run at once
-    /// since WP-63; nil when none is in flight.
-    static func syncProgressText(_ inFlight: [GoogleDataType]) -> String? {
-        guard !inFlight.isEmpty else { return nil }
-        return "Syncing \(inFlight.map(\.displayName).formatted(.list(type: .and)))…"
+    /// "Syncing Heart Rate 42% and Steps 90%…" -- several types run at
+    /// once since WP-63; nil when none is in flight.
+    static func syncProgressText(_ run: SyncRunProgress) -> String? {
+        run.inFlightSummary.map { "Syncing \($0)…" }
     }
 
     private func trendText(for type: GoogleDataType) -> DataTrendText {

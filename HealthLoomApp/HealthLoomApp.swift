@@ -91,6 +91,14 @@ struct HealthLoomApp: App {
                 .environment(appEnvironment)
                 .environment(\.unitPreferences, appEnvironment.unitSettings.preferences)
                 .modelContainer(appEnvironment.modelContainer)
+                // WP-89 (review N4): the app can come on screen a moment
+                // before Apple Health unseals, and that activation's resume
+                // finds it still locked; the unlock retries. Safe in any
+                // state: `resumeRequestedSync` starts lock-held types only
+                // while the app is on screen and Apple Health is readable.
+                .onReceive(NotificationCenter.default.publisher(for: UIApplication.protectedDataDidBecomeAvailableNotification)) { _ in
+                    appEnvironment.foregroundSync.resumeRequestedSync()
+                }
         }
         // Single dispatcher, re-merged (round-3 item 15 overrode the
         // round-2 split) and KEPT (round-4 item 8 — picked with
@@ -122,7 +130,8 @@ struct HealthLoomApp: App {
                 CloudSyncBackgroundFlush.run(appEnvironment.cloudSync)
             }
             guard phase == .active else { return }
-            // A Health grant's re-sync that iOS cut short (WP-88).
+            // A Health grant's re-sync that iOS cut short (WP-88), or the
+            // types the phone's lock held back (WP-89).
             appEnvironment.foregroundSync.resumeRequestedSync()
             Task {
                 await InsightRunnerHost.runIfDue()

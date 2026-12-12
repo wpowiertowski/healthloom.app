@@ -67,7 +67,7 @@ final class DashboardUITests: XCTestCase {
 
         // weight: seeded "idle" (never synced) -- no error row, "Never synced" text.
         XCTAssertTrue(anyElement["dashboard.row.weight.name"].exists)
-        XCTAssertEqual(anyElement["dashboard.row.weight.lastSynced"].label, "Never synced")
+        XCTAssertEqual(anyElement["dashboard.row.weight.latest"].label, "Never synced")
         XCTAssertFalse(anyElement["dashboard.row.weight.error"].exists)
 
         scrollUntilExists(anyElement["dashboard.row.sleep.name"], in: app)

@@ -379,7 +379,13 @@ final class AppEnvironment {
             isQuiesced: { WipeQuiesce.isLatched }
         )
         self.syncEngine = syncEngine
-        self.foregroundSync = ForegroundSync(engine: syncEngine)
+        // WP-89: Sync Now continues in the background under iOS's
+        // continued-processing task. UI tests keep UIKit's assertion: the
+        // simulator refuses the task, and the run must not wait on it.
+        self.foregroundSync = ForegroundSync(
+            engine: syncEngine,
+            backgroundTime: launchConfiguration.isUITest ? .system : .continuedSync
+        )
 
         // WP-15: same reconcile client + a fresh HealthKitWriter (its own
         // `HKHealthStore` wrapper, but the same underlying store -- HK

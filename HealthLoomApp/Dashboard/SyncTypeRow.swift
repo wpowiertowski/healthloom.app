@@ -1,7 +1,8 @@
 // SyncTypeRow.swift
 //
 // WP-10 (implementation-plan.md step 2): one row per P0 type -- status icon,
-// last-sync time ("synced 9m ago" framing, architecture.md §1), item count,
+// last-sync time ("synced 9m ago" framing, architecture.md §1; WP-89: the
+// newest reading's time instead), item count,
 // and error text. `state` is `nil` only if `SyncEngine` has literally never
 // created a `SyncState` row for this type yet (fresh install, before any
 // sync attempt); `SyncState.lastStatus` itself defaults to `"idle"`
@@ -24,6 +25,11 @@
 // the 30-day average (`DataTrendText`, computed by the caller from Apple
 // Health), not `SyncState.itemCount` -- a running total of readings ever
 // synced read as a heart rate ("373285") and meant nothing at a glance.
+//
+// WP-89: the time line reads "Latest 12 min. ago" -- when the newest reading
+// HealthLoom synced into Apple Health was taken -- instead of "Synced 12 min.
+// ago". The sync time said the app had asked Google recently, not that
+// anything new arrived: a watch that stopped uploading still read fresh.
 
 import CoreModel
 import SwiftUI
@@ -33,6 +39,9 @@ struct SyncTypeRow: View {
     let type: GoogleDataType
     let state: SyncState?
     let trend: DataTrendText
+    /// When the newest reading HealthLoom synced for `type` was taken
+    /// (`DataTabSnapshot.latestReadings`); nil when there is none.
+    let latestReading: Date?
 
     // WP-33 follow-on (Shared/ThemedChrome.swift): Yacht club presentation --
     // `TodayMetricRowView`'s geometry, a rust/gray status dot instead of the
@@ -59,10 +68,10 @@ struct SyncTypeRow: View {
                     }
                 }
                 // D16.3: a timestamp is an instrument reading, not prose.
-                Text(lastSyncedText)
+                Text(Self.freshnessText(lastSyncedAt: state?.lastSyncedAt, latestReading: latestReading, now: Date()))
                     .font(Theme.mono(Theme.Step.caption, .regular, relativeTo: .caption2))
                     .foregroundStyle(Theme.tertiary)
-                    .accessibilityIdentifier("dashboard.row.\(type.rawValue).lastSynced")
+                    .accessibilityIdentifier("dashboard.row.\(type.rawValue).latest")
                 if let error = state?.lastError, isErrored {
                     ThemedErrorText(
                         message: error,
@@ -103,11 +112,24 @@ struct SyncTypeRow: View {
         state?.lastStatus == SyncStatus.ok.rawValue ? Theme.accent : Theme.gray
     }
 
-    private var lastSyncedText: String {
-        guard let last = state?.lastSyncedAt else { return "Never synced" }
+    static let latestPrefix = "Latest"
+    static let neverSyncedText = "Never synced"
+    /// Synced, but nothing of this type has arrived from Google.
+    static let noReadingsText = "No readings yet"
+
+    /// "Latest 12 min. ago" from the newest reading; without one,
+    /// `neverSyncedText` before the first sync and `noReadingsText` after.
+    /// A reading dated after `now` reads as now, never "in 5 min.".
+    static func freshnessText(lastSyncedAt: Date?, latestReading: Date?, now: Date, locale: Locale = .current) -> String {
+        guard let latestReading else {
+            return lastSyncedAt == nil ? neverSyncedText : noReadingsText
+        }
         let formatter = RelativeDateTimeFormatter()
         formatter.unitsStyle = .abbreviated
-        return "Synced \(formatter.localizedString(for: last, relativeTo: Date()))"
+        // "now" for a reading this instant, not "in 0s".
+        formatter.dateTimeStyle = .named
+        formatter.locale = locale
+        return "\(latestPrefix) \(formatter.localizedString(for: min(latestReading, now), relativeTo: now))"
     }
 }
 
@@ -170,15 +192,17 @@ struct DataRowTitleLine<Title: View>: View {
         SyncTypeRow(
             type: .steps,
             state: SyncState(dataType: "steps", lastSyncedAt: Date(), lastStatus: "ok", itemCount: 4213),
-            trend: DataTrendText(value: "8,240", comparison: "7d avg · +310 vs 30d")
+            trend: DataTrendText(value: "8,240", comparison: "7d avg · +310 vs 30d"),
+            latestReading: Date().addingTimeInterval(-12 * 60)
         )
         ThemedRowDivider()
-        SyncTypeRow(type: .weight, state: nil, trend: .empty)
+        SyncTypeRow(type: .weight, state: nil, trend: .empty, latestReading: nil)
         ThemedRowDivider()
         SyncTypeRow(
             type: .sleep,
             state: SyncState(dataType: "sleep", lastStatus: "error", lastError: "Google 429: rate limited"),
-            trend: .empty
+            trend: .empty,
+            latestReading: nil
         )
     }
     .padding(22)
