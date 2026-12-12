@@ -22,7 +22,7 @@ struct DashboardSnapshotTests {
         for scheme in [ColorScheme.light, .dark] {
             for (label, size) in sizes {
                 SnapshotAssert.assert(
-                    SyncTypeRow(type: .steps, state: nil, trend: .empty),
+                    SyncTypeRow(type: .steps, state: nil, trend: .empty, latestReading: nil),
                     named: "syncRow-neverSynced-\(scheme == .light ? "light" : "dark")-\(label)",
                     colorScheme: scheme,
                     sizeCategory: size
@@ -40,8 +40,8 @@ struct DashboardSnapshotTests {
             ("XS", .extraSmall),
             ("AXXXL", .accessibilityExtraExtraExtraLarge),
         ]
-        // No `lastSyncedAt`: the relative "Synced … ago" text would make the
-        // reference depend on the clock.
+        // No `lastSyncedAt` or latest reading: the relative "Latest … ago"
+        // text would make the reference depend on the clock.
         let synced = SyncState(dataType: "heart_rate", lastStatus: "ok", itemCount: 373_285)
         for scheme in [ColorScheme.light, .dark] {
             for (label, size) in sizes {
@@ -49,7 +49,8 @@ struct DashboardSnapshotTests {
                     SyncTypeRow(
                         type: .heartRate,
                         state: synced,
-                        trend: DataTrendText(value: "62 bpm", comparison: "7d avg · +3 bpm vs 30d")
+                        trend: DataTrendText(value: "62 bpm", comparison: "7d avg · +3 bpm vs 30d"),
+                        latestReading: nil
                     ),
                     named: "syncRow-trend-\(scheme == .light ? "light" : "dark")-\(label)",
                     colorScheme: scheme,

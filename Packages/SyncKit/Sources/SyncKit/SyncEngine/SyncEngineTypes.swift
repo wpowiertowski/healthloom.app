@@ -320,3 +320,33 @@ nonisolated public struct SyncOutcome: Sendable, Equatable {
         self.errorMessage = errorMessage
     }
 }
+
+// MARK: - Per-type progress (WP-89)
+
+/// How far one type's run has walked its window: spans committed out of
+/// the spans the run planned (`SyncConfiguration.chunks(for:from:to:)`).
+/// A first heart-rate sync is weeks of day-long spans and runs for minutes;
+/// this is what the Data tab's percentage and the system's background
+/// progress banner read. Spans, not points: a span's point count is unknown
+/// until its pages are walked, and the span is the unit the cursor commits.
+nonisolated public struct SyncProgress: Sendable, Equatable {
+    public let completedSpans: Int
+    public let totalSpans: Int
+
+    /// Clamped to `0 ... totalSpans`, and a negative total reads as none,
+    /// so `fraction` is always in `0 ... 1`.
+    public init(completedSpans: Int, totalSpans: Int) {
+        self.totalSpans = max(0, totalSpans)
+        self.completedSpans = min(max(0, completedSpans), self.totalSpans)
+    }
+
+    /// `0 ... 1`. A window with no spans (nothing to walk) is complete.
+    public var fraction: Double {
+        totalSpans == 0 ? 1 : Double(completedSpans) / Double(totalSpans)
+    }
+}
+
+/// Where `SyncEngine` delivers a run's `SyncProgress`: once when the run has
+/// planned its spans, then after each span commits. Awaited by the engine,
+/// so a receiver sees the reports in order.
+public typealias SyncProgressHandler = @Sendable (SyncProgress) async -> Void

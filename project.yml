@@ -185,8 +185,9 @@ targets:
           HealthLoom writes your steps, heart rate, sleep, and weight data
           from your Fitbit (synced via the Google Health API) into Apple
           Health, so all your health data lives in one place.
-        # Background modes + the one BGTaskScheduler identifier this app
-        # registers (WP-01 step 4 / WP-16 registers the handler). `fetch` is
+        # Background modes + the BGTaskScheduler identifiers this app
+        # registers: WP-16's refresh task (WP-01 step 4), and WP-89's Sync
+        # Now continued-processing tasks (a wildcard, one per run). `fetch` is
         # paired with the BGAppRefreshTask WP-16 registers; `processing` is
         # kept for the optional BGProcessingTask backfill path (WP-15/§4.16).
         UIBackgroundModes:
@@ -194,6 +195,11 @@ targets:
           - processing
         BGTaskSchedulerPermittedIdentifiers:
           - com.healthloom.sync.refresh
+          # WP-89: Sync Now's continued-processing task
+          # (`ContinuedSyncTask.identifierPrefix`). A continued task's
+          # identifier must start with the bundle ID; each run registers a
+          # unique one under this wildcard.
+          - app.healthloom.sync-now.*
         # OAuth redirect URL scheme (WP-04's ASWebAuthenticationSession
         # redirect target): the reversed iOS client ID of the real Google
         # Cloud OAuth client (P-1.3). Must equal

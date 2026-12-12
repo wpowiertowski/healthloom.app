@@ -78,10 +78,10 @@ enum CloudSyncBackgroundFlush {
     static func run(_ engine: CloudSyncEngine) {
         // Out of time: the assertion ends; the change stays local and
         // syncs at the next activation.
-        let end = BackgroundTime.system.begin("cloud-sync-flush") {}
+        let lease = BackgroundTime.system.begin("cloud-sync-flush") {}
         Task {
             await engine.flushPendingSync()
-            end()
+            lease.end()
         }
     }
 }

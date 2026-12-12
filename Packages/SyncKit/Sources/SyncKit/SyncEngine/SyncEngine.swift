@@ -111,6 +111,12 @@ public actor SyncEngine {
     /// rather than interleave", not merely "drop").
     private var inFlight: [GoogleDataType: InFlightRun] = [:]
 
+    /// WP-89: who hears each in-flight run's `SyncProgress` -- its starter
+    /// and every caller that joined it -- and the last report, which a
+    /// joiner gets first. Keyed by run, cleared with the run's entry.
+    private var progressObservers: [UUID: [SyncProgressHandler]] = [:]
+    private var latestProgress: [UUID: SyncProgress] = [:]
+
     /// Types a backfill chunk holds (`claimForBackfill(_:)`), and the
     /// `sync(type:)` callers waiting for each to be released.
     private var backfillClaims: Set<GoogleDataType> = []
@@ -156,6 +162,16 @@ public actor SyncEngine {
     /// `SyncOutcome`.
     @discardableResult
     public func sync(type: GoogleDataType) async -> SyncOutcome {
+        await sync(type: type, progress: nil)
+    }
+
+    /// `sync(type:)`, reporting the run's `SyncProgress` to `progress`
+    /// (WP-89): once its spans are planned, then after each span commits.
+    /// A caller that joins a run already under way hears it too, starting
+    /// with the run's latest report -- a Sync Now that coalesces onto a
+    /// background run still shows that run's percentage.
+    @discardableResult
+    public func sync(type: GoogleDataType, progress: SyncProgressHandler?) async -> SyncOutcome {
         // Third-party r9: quiesced (wipe latched, relaunch pending) — a stop, not
         // a failure. Checked before the coalesce map so a post-wipe Sync Now
         // returns stopped without touching HealthKit or the store.
@@ -163,7 +179,7 @@ public actor SyncEngine {
             return SyncOutcome(dataType: type, status: .cancelled, itemCount: 0)
         }
         if let running = inFlight[type] {
-            return await running.task.value
+            return await join(running, of: type, progress: progress)
         }
         // WP-58: a backfill chunk claimed this type -- wait for it to
         // finish instead of writing the same overlap window alongside it
@@ -176,12 +192,13 @@ public actor SyncEngine {
                 return SyncOutcome(dataType: type, status: .cancelled, itemCount: 0)
             }
             if let running = inFlight[type] {
-                return await running.task.value
+                return await join(running, of: type, progress: progress)
             }
         }
         let runID = UUID()
+        if let progress { progressObservers[runID] = [progress] }
         let task = Task { [self] in
-            let outcome = await performSync(type: type)
+            let outcome = await performSync(type: type, runID: runID)
             // Cleared inside the task, before any waiter resumes: a caller
             // arriving after completion finds no entry and starts a fresh
             // run instead of receiving this run's stale outcome. (Clearing
@@ -277,13 +294,47 @@ public actor SyncEngine {
     /// task -- would let a completing run A clear run B's entry, and
     /// `claimForBackfill(_:)` would admit a chunk mid-flight.)
     private func clearInFlight(_ type: GoogleDataType, runID: UUID) {
+        progressObservers[runID] = nil
+        latestProgress[runID] = nil
         guard inFlight[type]?.runID == runID else { return }
         inFlight[type] = nil
     }
 
+    /// A coalesced caller (see `sync(type:progress:)`): hears the run's
+    /// progress from its latest report on, then shares its outcome. The
+    /// latest report is re-read after each delivery and the observer is
+    /// added only once it is current -- with no suspension between that
+    /// check and the append -- so a report published while one was being
+    /// delivered is neither missed nor delivered out of order.
+    private func join(_ running: InFlightRun, of type: GoogleDataType, progress: SyncProgressHandler?) async -> SyncOutcome {
+        if let progress {
+            var delivered: SyncProgress?
+            while let latest = latestProgress[running.runID], latest != delivered {
+                await progress(latest)
+                delivered = latest
+            }
+            // The run may have ended during a delivery; its observers are
+            // gone with it and must not be re-created.
+            if inFlight[type]?.runID == running.runID {
+                progressObservers[running.runID, default: []].append(progress)
+            }
+        }
+        return await running.task.value
+    }
+
+    /// Records `progress` as the run's latest and delivers it to every
+    /// observer, in order. Records and snapshots the observers with no
+    /// suspension between, which `join` relies on.
+    private func publish(_ progress: SyncProgress, runID: UUID) async {
+        latestProgress[runID] = progress
+        for observer in progressObservers[runID] ?? [] {
+            await observer(progress)
+        }
+    }
+
     // MARK: - Per-type pipeline
 
-    private func performSync(type: GoogleDataType) async -> SyncOutcome {
+    private func performSync(type: GoogleDataType, runID: UUID) async -> SyncOutcome {
         let context = ModelContext(modelContainer)
         let now = clock.now()
 
@@ -355,7 +406,10 @@ public actor SyncEngine {
             // walk restarted from zero every run and never finished a first
             // heart-rate sync, and a page-cap hit advanced the cursor past
             // the unwalked remainder.)
-            for chunk in configuration.chunks(for: type, from: windowStart, to: windowEnd) {
+            let chunks = configuration.chunks(for: type, from: windowStart, to: windowEnd)
+            // WP-89: the plan, then one report per committed span below.
+            await publish(SyncProgress(completedSpans: 0, totalSpans: chunks.count), runID: runID)
+            for (index, chunk) in chunks.enumerated() {
                 // Re-checked per span, not just at `sync(type:)`'s door: a
                 // dense first sync runs for minutes, and a wipe latched
                 // mid-run must not let the remaining days write behind it.
@@ -427,6 +481,7 @@ public actor SyncEngine {
                     // ownership.
                     throw HealthKitWriterError.underlying(String(describing: error))
                 }
+                await publish(SyncProgress(completedSpans: index + 1, totalSpans: chunks.count), runID: runID)
             }
             let suppressedCount = await conflictFilter.drainSuppressedCount(for: type)
             let outcome = SyncOutcome(

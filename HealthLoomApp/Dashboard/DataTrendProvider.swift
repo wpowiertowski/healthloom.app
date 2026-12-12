@@ -52,6 +52,50 @@ nonisolated final class DataTrendProvider: Sendable {
         }
     }
 
+    /// WP-89: when the newest sample HealthLoom wrote for each type ends --
+    /// the Data tab's "Latest 12 min. ago". HealthLoom's own samples only:
+    /// the row is about what arrives from Google, and another source (the
+    /// iPhone's own steps) would read fresh while the Google feed stalled.
+    /// The type -> sample-type mapping is the writer's
+    /// (`writability` + `HealthKitObjectTypeResolver`). A type with no
+    /// mapping, no samples or no read access is left out.
+    func latestReadings(for types: [GoogleDataType]) async -> [GoogleDataType: Date] {
+        guard HKHealthStore.isHealthDataAvailable() else { return [:] }
+        let sampleTypes: [(GoogleDataType, HKSampleType)] = await MainActor.run {
+            types.compactMap { type in
+                guard case .healthKit(let identifier) = type.writability,
+                      let sampleType = try? HealthKitObjectTypeResolver.sampleType(for: identifier)
+                else { return nil }
+                return (type, sampleType)
+            }
+        }
+        return await withTaskGroup(of: (GoogleDataType, Date?).self) { group in
+            for (type, sampleType) in sampleTypes {
+                group.addTask { (type, await self.latestOwnSampleEnd(of: sampleType)) }
+            }
+            var latest: [GoogleDataType: Date] = [:]
+            for await (type, end) in group {
+                latest[type] = end
+            }
+            return latest
+        }
+    }
+
+    /// The end of the newest `sampleType` sample this app wrote, or nil.
+    private func latestOwnSampleEnd(of sampleType: HKSampleType) async -> Date? {
+        await withCheckedContinuation { (continuation: CheckedContinuation<Date?, Never>) in
+            let query = HKSampleQuery(
+                sampleType: sampleType,
+                predicate: HKQuery.predicateForObjects(from: HKSource.default()),
+                limit: 1,
+                sortDescriptors: [NSSortDescriptor(key: HKSampleSortIdentifierEndDate, ascending: false)]
+            ) { _, samples, _ in
+                continuation.resume(returning: samples?.first?.endDate)
+            }
+            healthStore.execute(query)
+        }
+    }
+
     private func dailyValues(for type: GoogleDataType, now: Date) async -> [Date: Double] {
         let today = calendar.startOfDay(for: now)
         guard let start = calendar.date(byAdding: .day, value: -RollingTrend.monthDays, to: today) else { return [:] }

@@ -22,8 +22,27 @@ nonisolated struct DataTabSnapshot: Codable, Equatable, Sendable {
     var trends: [GoogleDataType: RollingTrend]
     /// The in-app rows' summaries (`LocalRowSummarizer`).
     var localSummaries: [GoogleDataType: LocalRowSummary]
+    /// WP-89: when each P0 row's newest synced reading was taken
+    /// (`DataTrendProvider.latestReadings`).
+    var latestReadings: [GoogleDataType: Date] = [:]
 
     static let empty = DataTabSnapshot(trends: [:], localSummaries: [:])
+}
+
+nonisolated extension DataTabSnapshot {
+    private enum CodingKeys: String, CodingKey {
+        case trends, localSummaries, latestReadings
+    }
+
+    /// A snapshot kept by a build before WP-89 has no `latestReadings`;
+    /// it still opens (with none), rather than failing to decode and
+    /// opening every row empty.
+    init(from decoder: any Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        trends = try container.decode([GoogleDataType: RollingTrend].self, forKey: .trends)
+        localSummaries = try container.decode([GoogleDataType: LocalRowSummary].self, forKey: .localSummaries)
+        latestReadings = try container.decodeIfPresent([GoogleDataType: Date].self, forKey: .latestReadings) ?? [:]
+    }
 }
 
 /// The values the Data tab shows: the last known ones until a refresh

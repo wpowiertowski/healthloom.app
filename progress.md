@@ -7373,3 +7373,134 @@ is now set to 27.2 too (in App Store Connect).
   (including another warning in the same file), and fails as stale once `project.yml` no
   longer pins the package at that version. The warnings still print in the build log.
   Remove the waivers when a release handles `.data`.
+
+## WP-89 — Sync Now shows a percentage, keeps going in the background, and rows show the latest reading
+
+**What the user asked for:** a completion percentage for Google Health sync (a first
+heart-rate sync is weeks of dense data and runs for minutes); the Data tab rows to say
+"Latest <x> ago" instead of "Synced <x> ago"; and a sync that keeps going when the phone
+idles or locks, or the user switches apps.
+
+- **Progress (SyncKit):** `SyncProgress` (spans committed / spans planned, `fraction`
+  clamped to 0...1). `SyncEngine.sync(type:progress:)` reports the plan, then once per
+  committed span; a failed span isn't reported. A caller that coalesces onto a run already
+  under way hears it too, starting from the run's latest report (`join`: delivered until
+  current, then registered with no suspension between, so no report is missed or
+  reordered). `sync(type:)` is unchanged for every other caller.
+- **Progress (app):** `SyncRunProgress` (pure) holds one Sync Now run: types in flight,
+  finished, each type's latest report, the overall fraction (each type weighs the same),
+  `percentText` (rounded down, so nothing reads 100% early) and `inFlightSummary`
+  ("Heart Rate 42% and Steps 90%") -- THE wording for the Data tab line and the
+  background banner. The Data tab shows that line over a bar for the whole run.
+- **Background:** Sync Now's lease is iOS 26's continued-processing task
+  (`ContinuedSyncTask`, `BackgroundTime.continuedSync`). It keeps the run going while the
+  user is in another app, for as long as it reports progress, and shows the run in a
+  system banner the user can stop it from. UIKit's assertion bridges the moment before
+  the task arrives, and stays the whole lease if iOS refuses it (`.fail`, not queued).
+  Each run registers a unique identifier under `app.healthloom.sync-now.*` (Info.plist).
+  UI-test launches keep `.system`.
+- **The lock:** a locked phone seals Apple Health against the existence read every type
+  opens with, so no type starts while it is locked (`ManualSyncGates.healthReadable`).
+  Types already writing keep going. The types the lock held back -- never started, or
+  stopped (`.cancelled` while Apple Health is sealed) -- are kept in `stoppedByLock`, and
+  `resumeRequestedSync` starts them through the gates again, only while the app is on
+  screen: when the app next becomes active, when the phone unlocks while it is, or when
+  a run ends while it is (review N1:
+  started from the background, the resumed run can't get the continued task and would
+  lose them when its UIKit time ran out). So "keeps going when the phone locks" means
+  the types in flight finish and the rest wait for the next time HealthLoom is opened. A
+  run iOS or the user cut short keeps nothing: it was stopped, not paused.
+- **"Latest <x> ago":** `DataTrendProvider.latestReadings` -- the end of the newest sample
+  HealthLoom wrote per P0 type (the writer's own type mapping), kept in
+  `DataTabSnapshot.latestReadings` (decodes a pre-WP-89 snapshot without it).
+  `SyncTypeRow.freshnessText`: "Latest 6h ago", "Never synced" before a first sync, "No
+  readings yet" after one with nothing written; a reading ahead of the clock reads "now".
+  The row's identifier is `dashboard.row.<type>.latest`.
+
+**Tests:** SyncKit (`SyncEngineProgressTests`): plan then each span; a failed span not
+reported; a joining caller hears the run from its latest report, in order; a one-span run
+leaves nothing for the next; fraction range. App: per-type and overall fractions; reports
+only for types in flight; percent rounding; the summary; progress reaching the tab and the
+lease; the lock holding types back and resuming them on unlock (not while still locked);
+a cut-short run keeping nothing; a resume going through the gates; the lock bookkeeping;
+"Latest" timing the reading, not the sync; old snapshots decoding.
+
+**Not covered by tests:** `ContinuedSyncTask` and the `latestReadings` query are thin
+adapters over `BGTaskScheduler` and HealthKit, neither drivable in a test host. The
+continued task needs a device to see (the simulator refuses it).
+
+### WP-89 (review round 1 fixes)
+
+- **F1 (medium):** an unlock while a long type was still syncing found the run under
+  way, so its resume did nothing, and the held types then waited for an activation that
+  might not come. A run now starts them itself when it ends uncancelled on an unlocked
+  phone (`resumeRequestedSync` in the run's tail, before its lease ends).
+- **F2:** only a type that ends `.cancelled` while Apple Health is sealed counts as
+  stopped by the lock. A wipe or a joined background run iOS expired also end
+  `.cancelled`, and with F1 those would have re-run in a loop.
+- **F3:** the header, the app hook and the notes above describe what resuming on
+  unlock actually does (see "The lock").
+- **F4:** the continued task's progress is in 10,000 units, so every committed span
+  moves it. At 100, a span of a first heart-rate sync was under one unit.
+- **F5:** the Data tab keeps no refresh made while the phone is locked: every query
+  reads a sealed store and comes back empty.
+- **F6 (CI branch):** `codeql.yml` mirrors `ci.yml`'s `XCODE_VERSION` (27.2).
+- **F7:** `project.yml`'s background-modes comment names both identifiers.
+- **F9:** the continued task's expiration handler is formed in a `nonisolated` function,
+  as `register`'s handler is, so it inherits no main-actor isolation.
+- **F8:**
+  > Decided: every run under `ForegroundSync` (Sync Now, a grant's follow-up, a resume
+  > on activation) uses the continued task. Each is the user's sync finishing; a resume
+  > started in the background can't submit one and falls back to UIKit time. The
+  > per-run registration (one identifier, one small lease kept by the scheduler's
+  > handler) is the documented way to submit continued tasks.
+- **F10:**
+  > Decided: "Latest" times what HealthLoom wrote from Google. With watch priority on,
+  > points suppressed for Apple Watch coverage aren't written, so the line lags after a
+  > workout -- correct for what it says (the newest synced reading).
+- **F11:**
+  > Decided: the UI tests already assume a simulator with no HealthLoom data in Apple
+  > Health (the trend column reads it too); `latestReadings` adds no new assumption.
+- **F12:**
+  > Decided: a resumed run that iOS cuts short keeps nothing, like any cut-short run --
+  > the run can't tell iOS's expiry from the user stopping it in the banner.
+
+**Tests:** an unlock during a long type starts the held types when the run ends (and the
+unlock's own resume is refused while it runs); a `.cancelled` on an unlocked phone isn't
+kept; the lock bookkeeping takes per-type lock flags.
+
+### WP-89 (review round 2 fixes)
+
+Round 2 confirmed F1-F11 (F12 partly, see N1) and that the F1 tail resume can't loop
+and composes with WP-88's grant follow-up.
+
+- **N1 (medium):** a tail resume while the app was in the background ran on UIKit's half
+  minute alone (iOS refuses a continued task from the background) and, cut short, lost
+  the held types -- worse than waiting for the next open. Lock-held types now resume
+  only while the app is active (`ManualSyncGates.appActive`). The unlock notification
+  hook is gone: its only safe case, the app on screen, is the activation's own resume.
+- **N2:** the F1 test's held types now finish, and it asserts the resumed run ended.
+- **N3:**
+  > Decided: a Data tab refresh skipped while locked (F5) isn't redone at the unlock.
+  > The values shown are the last correct ones, the next sync that lands refreshes
+  > them, and switching to the tab again rebuilds it and refreshes.
+
+**Tests:** a run ending while the app is in the background keeps the held types, and
+the next activation resumes them.
+
+### WP-89 (review round 3 fixes)
+
+- **B1 (blocker):** `appActive` read `UIApplication.applicationState`, which is still
+  `.inactive` when SwiftUI's scene phase turns `.active` (the reviewer reproduced it on
+  the simulator with the app's own `.onChange(of: scenePhase, initial: true)` shape), so
+  the activation resume never started the held types. It now asks whether a connected
+  scene is `.foregroundActive`, which is already true then. A live seam, so the unit
+  tests can't see the ordering; the reviewer's probe is the evidence, and a device run
+  should confirm.
+- **N4:** the `protectedDataDidBecomeAvailable` hook is back. An app that comes on
+  screen a moment before Apple Health unseals finds it locked at activation; the unlock
+  retries. With the gates inside `resumeRequestedSync` it is safe in every state.
+- **Grant branch** (the reviewer's answer to the author's question):
+  > Decided: `rerunRequested` stays ungated by `appActive`. WP-88 keeps the request
+  > owed until a run finishes uncut, so a background attempt that iOS cuts short is
+  > retried at the next activation, and its full pass also covers lock-held types.
