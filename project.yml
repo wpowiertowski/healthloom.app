@@ -196,16 +196,25 @@ targets:
         UIRequiredDeviceCapabilities: [arm64]
         # HealthKit usage strings: specific and honest, per WP-01 step 4 -- App
         # Review reads these verbatim.
+        # WP-92: each string names what HealthLoom actually reads or writes
+        # (GoogleDataType.writability is the list) and, for reads, that the
+        # coach can send them to a cloud AI provider only with the user's
+        # consent (App Store Guidelines 5.1.1(ii), 5.1.2(i)).
         NSHealthShareUsageDescription: >-
-          HealthLoom reads your Apple Health workouts, heart rate, and sleep
-          data so it can avoid creating duplicate entries when it imports the
-          same activity from your Fitbit, and so your on-device AI coach can
-          reference your recent activity, sleep, and vitals to give you
-          personalized guidance.
+          HealthLoom reads your workouts and their routes, activity, heart
+          rate and heart rate variability, sleep, and body measurements from
+          Apple Health to show your daily summaries, readiness and trends, to
+          avoid importing the same Fitbit activity twice, and so the AI coach
+          can answer questions about your health. The coach runs on your
+          iPhone unless you choose a cloud AI provider, which is sent this
+          data only after you agree.
         NSHealthUpdateUsageDescription: >-
-          HealthLoom writes your steps, heart rate, sleep, and weight data
-          from your Fitbit (synced via the Google Health API) into Apple
-          Health, so all your health data lives in one place.
+          HealthLoom writes your Fitbit or Pixel Watch data, synced from
+          Google Health, into Apple Health: workouts with their distance and
+          energy, steps, distance, floors, active and resting energy, heart
+          rate, resting heart rate, heart rate variability, cardio fitness
+          (VO2 max), blood oxygen, respiratory rate, sleep, weight, height,
+          body fat, blood glucose, body temperature, food and water.
         # Background modes + the BGTaskScheduler identifiers this app
         # registers: WP-16's refresh task (WP-01 step 4), and WP-89's Sync
         # Now continued-processing tasks (a wildcard, one per run). `fetch` is

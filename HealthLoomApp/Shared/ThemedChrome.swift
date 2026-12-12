@@ -445,6 +445,34 @@ struct ThemedNavRow<Destination: View>: View {
     }
 }
 
+/// A row that opens a web page (WP-92), styled like `ThemedNavRow` with an
+/// outbound arrow instead of a chevron, so it reads as leaving the app.
+struct ThemedLinkRow: View {
+    let title: String
+    let destination: URL
+    var accessibilityIdentifier: String
+
+    var body: some View {
+        Link(destination: destination) {
+            HStack {
+                Text(title)
+                    .font(Theme.font(Theme.Step.body, .medium, relativeTo: .subheadline))
+                    .foregroundStyle(Theme.ink)
+                Spacer()
+                Image(systemName: "arrow.up.right")
+                    .font(.system(size: 12, weight: .light))
+                    .foregroundStyle(Theme.tertiary)
+                    .accessibilityHidden(true)
+            }
+            .padding(.horizontal, 16).padding(.vertical, 14)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityHint("Opens in Safari")
+        .accessibilityIdentifier(accessibilityIdentifier)
+    }
+}
+
 /// Toggle row on a panel. `.tint(Theme.accent)` replaces the system green.
 struct ThemedToggleRow: View {
     let title: String

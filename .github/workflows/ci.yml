@@ -108,6 +108,13 @@ jobs:
           fi
           echo "no Claude server-tools references"
 
+      - name: Required-reason APIs are declared in the privacy manifest
+        # WP-92: App Store Connect rejects an upload that uses an Apple
+        # "required reason" API (UserDefaults, file timestamps, boot time,
+        # disk space, active keyboards) without declaring it in
+        # PrivacyInfo.xcprivacy (ITMS-91053). Fails here first.
+        run: scripts/check-privacy-manifest.sh
+
       - name: Uppercase display text goes through SilkscreenText
         # WP-46 / WP-48: `.textCase(.uppercase)` also rewrites the
         # accessibility label (VoiceOver and DashboardUITests read "NOT IN
