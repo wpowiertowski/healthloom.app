@@ -7535,3 +7535,13 @@ iOS for the right name and re-choosing the current one asks nothing; a refused c
 the icon in use and shows the error. Mutation-checked: dropping Classic from project.yml,
 moving the checkmark on refusal, and re-asking for the current icon each fail a test.
 
+
+### WP-90 follow-up — Knotted Heart is the default icon
+
+After seeing the icons on a device, the owner picked Knotted Heart as the default. The heart
+bundle is now `AppIcons/AppIcon.icon` (the build's primary `AppIcon`) and Woven moved to the
+alternate `AppIcon-Woven.icon`; `ASSETCATALOG_COMPILER_ALTERNATE_APPICON_NAMES` is
+`"AppIcon-Woven AppIcon-Classic"`. `AppIconChoice.default` is `.heart`, listed first in the
+picker. Someone who had picked the heart as an alternate keeps it: iOS falls back to the
+primary for the removed `AppIcon-Heart` name, and `AppIconChoice` reads an unknown name as
+the default. Tests follow the new default.

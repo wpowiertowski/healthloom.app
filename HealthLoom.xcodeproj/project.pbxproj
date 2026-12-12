@@ -14,7 +14,6 @@
 		0662DA34D3EC8DCB3641BED6 /* InsightUITests.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA89693D81AB7314BCB9E27F /* InsightUITests.swift */; };
 		079958850E9C4341E915B5FF /* HealthKitPermissionView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0E4B4ADD9559FAE4AF8FC030 /* HealthKitPermissionView.swift */; };
 		09103A1E33371150AD5F13C2 /* sleepSourceRow-light-AXXXL.png in Resources */ = {isa = PBXBuildFile; fileRef = C0287897F336D956E5EDBCE2 /* sleepSourceRow-light-AXXXL.png */; };
-		093C7F848124279568828915 /* AppIcon-Heart.icon in Resources */ = {isa = PBXBuildFile; fileRef = 91AB5DF326D5F31480818164 /* AppIcon-Heart.icon */; };
 		09D6C2BAC69F7DC1BC9059E0 /* PromptEditorView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2B322C46D38152457304B3A0 /* PromptEditorView.swift */; };
 		0D008BFE1FFB2D51C0C976A5 /* ClaudeTier.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5158B656DDE5B66C05D721F0 /* ClaudeTier.swift */; };
 		0D70ADC2EF2853001988CAEA /* pendingHero-light-XS.png in Resources */ = {isa = PBXBuildFile; fileRef = 7DCF9C17D685952B245A6692 /* pendingHero-light-XS.png */; };
@@ -109,6 +108,7 @@
 		6D7F1E86CE93ECE287462D44 /* CoachChatViewModelTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = B30FD6CED69D7B5609EA0D90 /* CoachChatViewModelTests.swift */; };
 		71CC59FD8ACC9F4B77379E16 /* welcome-dark-AXXXL.png in Resources */ = {isa = PBXBuildFile; fileRef = B9016C7A02AAAFFC517044AD /* welcome-dark-AXXXL.png */; };
 		72D65547F93894A4D67C8681 /* ClaudeCoachSession.swift in Sources */ = {isa = PBXBuildFile; fileRef = BC104A370945CD7D52A0C49A /* ClaudeCoachSession.swift */; };
+		741F688B1C266F3F4A7333C1 /* AppIcon-Woven.icon in Resources */ = {isa = PBXBuildFile; fileRef = 59FDEDD8126EE77F4AF3BE7E /* AppIcon-Woven.icon */; };
 		74E00BD5EE434E7707E94179 /* pendingHero-dark-XS.png in Resources */ = {isa = PBXBuildFile; fileRef = ECDE5B503B794B587E3A09DE /* pendingHero-dark-XS.png */; };
 		74E6A701DC55C18B534BCEE6 /* TestDoubles.swift in Sources */ = {isa = PBXBuildFile; fileRef = ED8706F893B71AC8DB1CE841 /* TestDoubles.swift */; };
 		75AD4FB24C30E45A85099F23 /* DataTabValues.swift in Sources */ = {isa = PBXBuildFile; fileRef = D8AE30E191E1D9B10FB151B3 /* DataTabValues.swift */; };
@@ -360,6 +360,7 @@
 		56FDCC3E30EFF4768DCF32AE /* coachPlaceholder-light-AXXXL.png */ = {isa = PBXFileReference; lastKnownFileType = image.png; path = "coachPlaceholder-light-AXXXL.png"; sourceTree = "<group>"; };
 		57D3E1F4CF05962C558B46D8 /* YouViewModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = YouViewModel.swift; sourceTree = "<group>"; };
 		58ED32585EC0399BDE367678 /* unitsPanel-light-XS.png */ = {isa = PBXFileReference; lastKnownFileType = image.png; path = "unitsPanel-light-XS.png"; sourceTree = "<group>"; };
+		59FDEDD8126EE77F4AF3BE7E /* AppIcon-Woven.icon */ = {isa = PBXFileReference; lastKnownFileType = wrapper.icon; path = "AppIcon-Woven.icon"; sourceTree = "<group>"; };
 		5A8E8D2509AADBA469AB8FCF /* BackfillView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BackfillView.swift; sourceTree = "<group>"; };
 		5AB77FF503908AA1285996E1 /* HealthLoomUITests.xctest */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.cfbundle; path = HealthLoomUITests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 		5D714B4A131601CFE2780FC3 /* ActivitiesSnapshotTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ActivitiesSnapshotTests.swift; sourceTree = "<group>"; };
@@ -427,7 +428,6 @@
 		8DB65107E5622A86BF645716 /* panel-light-XL.png */ = {isa = PBXFileReference; lastKnownFileType = image.png; path = "panel-light-XL.png"; sourceTree = "<group>"; };
 		8E525CA73C5512443ACDAC6F /* firstScoreHero-dark-XS.png */ = {isa = PBXFileReference; lastKnownFileType = image.png; path = "firstScoreHero-dark-XS.png"; sourceTree = "<group>"; };
 		9126F67A6EF4050877C5972A /* coachPlaceholder-light-XS.png */ = {isa = PBXFileReference; lastKnownFileType = image.png; path = "coachPlaceholder-light-XS.png"; sourceTree = "<group>"; };
-		91AB5DF326D5F31480818164 /* AppIcon-Heart.icon */ = {isa = PBXFileReference; lastKnownFileType = wrapper.icon; path = "AppIcon-Heart.icon"; sourceTree = "<group>"; };
 		92F98798F4C00A7788BB9B1D /* ContinuedSyncTask.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ContinuedSyncTask.swift; sourceTree = "<group>"; };
 		935574DA4FD63831875814FF /* detail-light-AXXXL.png */ = {isa = PBXFileReference; lastKnownFileType = image.png; path = "detail-light-AXXXL.png"; sourceTree = "<group>"; };
 		93910D48DA29A35F9B043B6C /* TierSwitcherTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TierSwitcherTests.swift; sourceTree = "<group>"; };
@@ -647,7 +647,7 @@
 			isa = PBXGroup;
 			children = (
 				4BA54406AD4FECF71A76C656 /* AppIcon-Classic.icon */,
-				91AB5DF326D5F31480818164 /* AppIcon-Heart.icon */,
+				59FDEDD8126EE77F4AF3BE7E /* AppIcon-Woven.icon */,
 				491C01BB4B0D3AD312398EBC /* AppIcon.icon */,
 				3A90CD6F79F88F61ABCE4CE1 /* IconPreviews.xcassets */,
 			);
@@ -1296,7 +1296,7 @@
 			buildActionMask = 2147483647;
 			files = (
 				FDC0CDF44CDAC6961BBCECC9 /* AppIcon-Classic.icon in Resources */,
-				093C7F848124279568828915 /* AppIcon-Heart.icon in Resources */,
+				741F688B1C266F3F4A7333C1 /* AppIcon-Woven.icon in Resources */,
 				C28B733A60874BEE6AB8005F /* AppIcon.icon in Resources */,
 				F89DE3A9340A6893F06EFC18 /* Archivo.ttf in Resources */,
 				013BAC8CFE7D0B224F7396B5 /* Assets.xcassets in Resources */,
@@ -1543,7 +1543,7 @@
 		3BF6FD361A1446E096737822 /* Debug */ = {
 			isa = XCBuildConfiguration;
 			buildSettings = {
-				ASSETCATALOG_COMPILER_ALTERNATE_APPICON_NAMES = "AppIcon-Heart AppIcon-Classic";
+				ASSETCATALOG_COMPILER_ALTERNATE_APPICON_NAMES = "AppIcon-Woven AppIcon-Classic";
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				CODE_SIGN_ENTITLEMENTS = HealthLoomApp/HealthLoom.entitlements;
 				CODE_SIGN_IDENTITY = "iPhone Developer";
@@ -1657,7 +1657,7 @@
 		CDD6C785741FEF40061B9435 /* Release */ = {
 			isa = XCBuildConfiguration;
 			buildSettings = {
-				ASSETCATALOG_COMPILER_ALTERNATE_APPICON_NAMES = "AppIcon-Heart AppIcon-Classic";
+				ASSETCATALOG_COMPILER_ALTERNATE_APPICON_NAMES = "AppIcon-Woven AppIcon-Classic";
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				CODE_SIGN_ENTITLEMENTS = HealthLoomApp/HealthLoom.entitlements;
 				CODE_SIGN_IDENTITY = "iPhone Developer";
