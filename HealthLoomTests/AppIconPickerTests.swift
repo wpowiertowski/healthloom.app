@@ -31,10 +31,10 @@ import UIKit
         }
     }
 
-    // catches: Woven not being the primary icon, two choices claiming one
+    // catches: Knotted Heart not being the primary icon, two choices claiming one
     // iOS name, or a name that doesn't map back to its own choice.
     @Test func eachChoiceMapsToItsOwnIconName() {
-        #expect(AppIconChoice.default == .woven)
+        #expect(AppIconChoice.default == .heart)
         #expect(AppIconChoice.default.alternateIconName == nil)
         let names = AppIconChoice.allCases.map(\.alternateIconName)
         #expect(Set(names).count == names.count)
@@ -71,7 +71,7 @@ import UIKit
         icons.current = AppIconChoice.classic.alternateIconName
         #expect(AppIconPickerModel(setting: icons.setting).selection == .classic)
         icons.current = nil
-        #expect(AppIconPickerModel(setting: icons.setting).selection == .woven)
+        #expect(AppIconPickerModel(setting: icons.setting).selection == .heart)
     }
 
     // catches: a choice asking iOS for the wrong name (or none), choosing
@@ -81,12 +81,12 @@ import UIKit
         let icons = FakeIcons()
         let model = AppIconPickerModel(setting: icons.setting)
 
-        await model.choose(.heart)
-        await model.choose(.heart)
         await model.choose(.woven)
+        await model.choose(.woven)
+        await model.choose(.heart)
 
-        #expect(icons.requested == [AppIconChoice.heart.alternateIconName, nil])
-        #expect(model.selection == .woven)
+        #expect(icons.requested == [AppIconChoice.woven.alternateIconName, nil])
+        #expect(model.selection == .heart)
         #expect(model.errorMessage == nil)
     }
 
@@ -99,7 +99,7 @@ import UIKit
 
         await model.choose(.classic)
 
-        #expect(model.selection == .woven)
+        #expect(model.selection == .heart)
         #expect(model.errorMessage == AppIconPickerModel.failureMessage)
         #expect(!model.isChanging)
 

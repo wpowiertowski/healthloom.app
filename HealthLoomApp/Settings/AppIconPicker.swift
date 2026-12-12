@@ -1,8 +1,8 @@
 // AppIconPicker.swift
 //
-// WP-90: the app icon, chosen in Settings. Woven (the loom mark on the woven
-// background) is the default; Knotted Heart and Classic are alternates iOS
-// switches to with `setAlternateIconName`. The artwork lives in
+// WP-90: the app icon, chosen in Settings. Knotted Heart (the heart tied in
+// teal rope) is the default; Woven and Classic are alternates iOS switches to
+// with `setAlternateIconName`. The artwork lives in
 // HealthLoomApp/AppIcons (brand assets, All Rights Reserved -- not MIT).
 //
 // `AppIconChoice` is THE list of icons and the one place each one's iOS name
@@ -17,11 +17,11 @@ import UIKit
 
 /// The icons the app offers.
 enum AppIconChoice: String, CaseIterable, Identifiable {
-    case woven
     case heart
+    case woven
     case classic
 
-    static let `default`: AppIconChoice = .woven
+    static let `default`: AppIconChoice = .heart
 
     var id: Self { self }
 
@@ -29,8 +29,8 @@ enum AppIconChoice: String, CaseIterable, Identifiable {
     /// an alternate declared in project.yml.
     var alternateIconName: String? {
         switch self {
-        case .woven: nil
-        case .heart: "AppIcon-Heart"
+        case .heart: nil
+        case .woven: "AppIcon-Woven"
         case .classic: "AppIcon-Classic"
         }
     }

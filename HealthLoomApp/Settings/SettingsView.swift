@@ -551,7 +551,7 @@ struct SettingsView: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(.top, 10)
 
-            // WP-90: the app icon -- Woven by default, two alternates.
+            // WP-90: the app icon -- Knotted Heart by default, two alternates.
             AppIconPickerPanel()
 
             ForEach(groupedByScope, id: \.scope) { group in
