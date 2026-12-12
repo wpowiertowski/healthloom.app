@@ -10,8 +10,8 @@
 // - pull (last-sync-wins with seen-watermark): server-newer applies to
 //   local defaults (and posts `.cloudSyncDidApply`); newer-schema and
 //   missing-field records are skipped without touching local state.
-// - turns: new turns push once (watermark advances); existing records
-//   are never rewritten; pull inserts missing turns, skips present ones.
+// - coach turns (WP-91): never pushed or pulled; every sync and the wipe
+//   delete the `CoachTurn` records earlier builds uploaded.
 // - account/offline: no account → silent local-only + retry flag;
 //   undetermined → flagged; retryable → flagged + "will retry" status;
 //   structural failure → surfaced, NOT flagged; outage→recovery clears.
@@ -222,7 +222,7 @@ struct CloudSyncHarness {
     ) -> CloudSyncEngine {
         let now = self.now
         return CloudSyncEngine(
-            container: container, defaults: defaults, database: db, now: { now },
+            defaults: defaults, database: db, now: { now },
             isQuiesced: isQuiesced, sleep: sleep
         )
     }
@@ -235,6 +235,24 @@ struct CloudSyncHarness {
 
     func localTurnCount() throws -> Int {
         try ModelContext(container).fetchCount(FetchDescriptor<ChatTurn>())
+    }
+
+    /// A coach-turn record as builds before WP-91 uploaded it.
+    func seedServerTurn(_ index: Int, content: String = "uploaded turn") async {
+        let record = CKRecord(
+            recordType: CloudRecordType.coachTurn,
+            recordID: CKRecord.ID(recordName: "turn-legacy-\(index)")
+        )
+        record["v"] = 1 as CKRecordValue
+        record["turnID"] = "legacy-\(index)" as CKRecordValue
+        record["role"] = "assistant" as CKRecordValue
+        record["content"] = "\(content) \(index)" as CKRecordValue
+        record["createdAt"] = now.addingTimeInterval(Double(-index)) as CKRecordValue
+        await db.seedRecord(record)
+    }
+
+    func serverTurnCount() async -> Int {
+        await db.records.values.filter { $0.recordType == CloudRecordType.coachTurn }.count
     }
 }
 
@@ -563,78 +581,6 @@ struct CloudSyncTests {
         }
     }
 
-    @Test("more than 500 turns push oldest-first with no pull duplicates")
-    func overLimitTurnsPushOldestFirst() async throws {
-        // Round-7 item 4 supersedes round-4-sync item 1's newest-first
-        // window: 600 local turns — the first sync pushes the OLDEST
-        // 500 (watermark covers a contiguous prefix), the second sync
-        // pushes the rest and inserts ZERO duplicates.
-        let harness = try CloudSyncHarness.make()
-        let base = harness.now.addingTimeInterval(-10_000)
-        let context = ModelContext(harness.container)
-        for i in 0..<600 {
-            context.insert(ChatTurn(role: "user", content: "turn \(i)", createdAt: base.addingTimeInterval(Double(i))))
-        }
-        try context.save()
-        #expect(try harness.localTurnCount() == 600)
-        await harness.engine().syncNow()
-        let saved = await harness.db.saved(ofType: CloudRecordType.coachTurn)
-        #expect(saved.count == 500)
-        let pushedDates = try saved.map { try CloudRecordDecoder.turn(from: $0).createdAt }.sorted()
-        #expect(pushedDates.first == base)
-        #expect(pushedDates.last == base.addingTimeInterval(499))
-        await harness.engine().syncNow()
-        #expect(try harness.localTurnCount() == 600)
-        #expect(await harness.db.saved(ofType: CloudRecordType.coachTurn).count == 600)
-    }
-
-    @Test("multi-page server turns are all pulled")
-    func pagedServerTurnsAllPulled() async throws {
-        // Round-6 item 4 + fix-round N1 (history stated exactly):
-        // pre-fix there was NO paging at all — one single-shot fetch
-        // whose cursor was discarded, so past CloudKit's page limit
-        // only an arbitrary first fragment arrived. The stub models a
-        // 2-per-page server; the engine must walk all 3 pages for the
-        // 5 turns (a single fetch could return at most 2).
-        let harness = try CloudSyncHarness.make()
-        await harness.db.setTurnPageSize(2)
-        let base = harness.now.addingTimeInterval(-5000)
-        for i in 0..<5 {
-            try harness.seedTurn(content: "server \(i)", at: base.addingTimeInterval(Double(i) * 60))
-        }
-        // Push them server-side first (clean slate locally after).
-        await harness.engine().syncNow()
-        #expect(await harness.db.saved(ofType: CloudRecordType.coachTurn).count == 5)
-        // Fresh local store, same server: pull must recover all 5.
-        let fresh = try CloudSyncHarness.makeFreshContainerHarness(db: harness.db, now: harness.now)
-        await fresh.engine().syncNow()
-        #expect(try fresh.localTurnCount() == 5)
-    }
-
-    @Test("second sync inserts zero duplicates past the push window")
-    func pullDedupesAgainstFullLocalSet() async throws {
-        // Round-6 item 5: 600 turns, sync (pushes newest 500), 600 more
-        // arrive, sync again — the pull dedupe must cover ALL local
-        // rows, not the newest 500, or the 500 older server turns
-        // re-insert every run (600 → 1700 here, pre-fix).
-        let harness = try CloudSyncHarness.make()
-        let base = harness.now.addingTimeInterval(-100_000)
-        let context = ModelContext(harness.container)
-        for i in 0..<600 {
-            context.insert(ChatTurn(role: "user", content: "first \(i)", createdAt: base.addingTimeInterval(Double(i))))
-        }
-        try context.save()
-        await harness.engine().syncNow()
-        let context2 = ModelContext(harness.container)
-        for i in 0..<600 {
-            context2.insert(ChatTurn(role: "user", content: "second \(i)", createdAt: base.addingTimeInterval(60_000 + Double(i))))
-        }
-        try context2.save()
-        #expect(try harness.localTurnCount() == 1200)
-        await harness.engine().syncNow()
-        #expect(try harness.localTurnCount() == 1200)
-    }
-
     @Test("toggle after launch is visible to the next push")
     func toggleThenSyncNowPushes() async throws {
         // Round-6 item 6: the engine's owner mirrors are built at init
@@ -668,82 +614,103 @@ struct CloudSyncTests {
     func wipeDeletesCloudData() async throws {
         // Round-6 item 1: the alert promises "cannot be undone" —
         // server records go, then watermarks, so the next sync finds
-        // nothing to repull (pre-fix the wiped transcript came back).
+        // nothing to repull. WP-91: the turns are ones an earlier build
+        // uploaded; nothing uploads them now.
         let harness = try CloudSyncHarness.make()
-        try harness.seedTurn(content: "doomed", at: harness.now)
-        await harness.engine().syncNow()
-        #expect(await harness.db.saved(ofType: CloudRecordType.coachTurn).count == 1)
+        try harness.seedTurn(content: "local only", at: harness.now)
+        await harness.engine().syncNow() // pushes the two singletons
+        await harness.seedServerTurn(1)
         let engine = harness.engine()
         let deleted = try await engine.deleteAllCloudData()
         #expect(deleted == 3) // settings + prefs + 1 turn
         #expect(await harness.db.records.isEmpty)
-        // Post-wipe sync: nothing pulled back, local stays as wiped.
+        // Post-wipe sync: the local chat stays local (the store step
+        // deletes it), and nothing comes back from the server.
         await engine.syncNow()
-        #expect(try harness.localTurnCount() == 1) // the local row itself is the store step's job
-        // The surviving local row re-pushes (correct — the store step,
-        // not the engine, deletes local rows); nothing is repulled.
-        #expect(await harness.db.saved(ofType: CloudRecordType.coachTurn).count == 2)
-    }
-
-    @Test("900-turn offline accumulation uploads all, oldest first")
-    func offlineAccumulationUploadsAll() async throws {
-        // Round-7 item 4: 900 local turns, watermark nil — the old
-        // newest-500 window pushed turns 400-899 and jumped the
-        // watermark past 0-399 forever (silent loss under `.synced`).
-        // Oldest-first pages upload everything: 500, then 400.
-        let harness = try CloudSyncHarness.make()
-        let base = harness.now.addingTimeInterval(-100_000)
-        let context = ModelContext(harness.container)
-        for i in 0..<900 {
-            context.insert(ChatTurn(role: "user", content: "offline \(i)", createdAt: base.addingTimeInterval(Double(i))))
-        }
-        try context.save()
-        await harness.engine().syncNow()
-        var saved = await harness.db.saved(ofType: CloudRecordType.coachTurn)
-        #expect(saved.count == 500)
-        let firstDates = try saved.map { try CloudRecordDecoder.turn(from: $0).createdAt }.sorted()
-        #expect(firstDates.first == base)
-        #expect(firstDates.last == base.addingTimeInterval(499))
-        await harness.engine().syncNow()
-        saved = await harness.db.saved(ofType: CloudRecordType.coachTurn)
-        #expect(saved.count == 900)
+        #expect(try harness.localTurnCount() == 1)
+        #expect(await harness.db.saved(ofType: CloudRecordType.coachTurn).isEmpty)
     }
 
     @Test("looping turn cursor terminates instead of spinning")
     func loopingCursorTerminates() async throws {
         // Round-7 item 5: an echoing cursor must hit the same-token
         // break (mirroring PagePipeline) — reachable from every scene
-        // activation and mid-wipe, where a spin hangs with no timeout.
+        // activation (WP-91: the purge walk) and mid-wipe, where a spin
+        // hangs with no timeout.
         let harness = try CloudSyncHarness.make()
-        try harness.seedTurn(content: "looped", at: harness.now)
+        await harness.seedServerTurn(1)
         await harness.db.setTurnLoopCursor(Data("loop".utf8))
         let engine = harness.engine()
         await engine.syncNow() // must return, not spin
-        #expect(try harness.localTurnCount() == 1)
+        #expect(await harness.serverTurnCount() == 0)
         if case .synced = engine.status {
         } else {
             Issue.record("expected synced status, got \(engine.status)")
         }
     }
 
-    @Test("same-key pair in one pull inserts once")
-    func sameKeyPairInsertsOnce() async throws {
-        // Round-7 item 10: two server records sharing a dedupe key
-        // (cross-device content collision — turnRecordName omits
-        // content) must insert once. Pre-fix the pre-loop snapshot let
-        // both through.
+    // MARK: WP-91 — coach turns are no longer stored in iCloud
+
+    // catches: coach chats left in iCloud after the update -- assistant
+    // replies quote Apple Health values (Guideline 5.1.3(ii)) -- because the
+    // purge stopped at the first page or never ran from a normal sync, or
+    // took the synced settings with it.
+    @Test("a sync deletes every uploaded coach turn, across pages")
+    func syncPurgesUploadedTurns() async throws {
         let harness = try CloudSyncHarness.make()
-        let at = harness.now.addingTimeInterval(-100)
-        for turnID in ["aaa", "bbb"] {
-            await harness.db.seedRecord(try CloudRecordBuilder.record(for: CoachTurnSnapshot(
-                turnID: turnID,
-                role: "user",
-                content: "same words",
-                createdAt: at
-            )))
+        await harness.db.setTurnPageSize(2)
+        for i in 0..<7 {
+            await harness.seedServerTurn(i)
         }
+        let engine = harness.engine()
+        await engine.syncNow()
+
+        #expect(await harness.serverTurnCount() == 0)
+        #expect(await harness.db.deletedRecordNames.count == 7)
+        #expect(await harness.db.records[CloudRecordType.settingsRecordName] != nil)
+        #expect(await harness.db.records[CloudRecordType.insightPrefsRecordName] != nil)
+        if case .synced = engine.status {
+        } else {
+            Issue.record("expected synced status, got \(engine.status)")
+        }
+    }
+
+    // catches: chats going back up to iCloud (a push resurrected), or a
+    // turn another device uploaded being pulled into this device's chat
+    // before the purge removes it.
+    @Test("local chats are never uploaded, and server turns never pulled")
+    func turnsNeitherPushedNorPulled() async throws {
+        let harness = try CloudSyncHarness.make()
+        try harness.seedTurn(content: "how did I sleep?", at: harness.now)
+        try harness.seedTurn(role: "assistant", content: "7h 40m, HRV 52 ms", at: harness.now)
+        await harness.seedServerTurn(1, content: "from another device")
+
         await harness.engine().syncNow()
-        #expect(try harness.localTurnCount() == 1)
+        await harness.engine().syncNow()
+
+        #expect(await harness.db.saved(ofType: CloudRecordType.coachTurn).isEmpty)
+        #expect(try harness.localTurnCount() == 2)
+        #expect(await harness.serverTurnCount() == 0)
+    }
+
+    // catches: a purge whose cursor never settles spinning forever on
+    // every scene activation, or failing silently under a green status --
+    // and the settings sync being skipped because of it.
+    @Test("a purge that never settles fails the sync loudly, after settings sync")
+    func unsettledPurgeFailsLoudly() async throws {
+        let harness = try CloudSyncHarness.make()
+        await harness.seedServerTurn(1)
+        await harness.db.setHostileFreshCursor(true)
+        let engine = harness.engine()
+
+        await engine.syncNow()
+
+        #expect(await harness.db.hostileTurnPageCalls == 100)
+        guard case .failed = engine.status else {
+            Issue.record("expected a failed status, got \(engine.status)")
+            return
+        }
+        #expect(await harness.db.saved(ofType: CloudRecordType.settings).count == 1)
     }
 
     @Test("multi-page wipe deletes everything and reports honestly")
@@ -756,15 +723,8 @@ struct CloudSyncTests {
         // past-100 hostile termination is pinned by the hostile test.
         let harness = try CloudSyncHarness.make()
         await harness.db.setTurnPageSize(5)
-        let base = harness.now.addingTimeInterval(-100_000)
         for i in 0..<250 {
-            let snap = CoachTurnSnapshot(
-                turnID: "wipe-\(i)",
-                role: "user",
-                content: "wipe me \(i)",
-                createdAt: base.addingTimeInterval(Double(i))
-            )
-            await harness.db.seedRecord(try CloudRecordBuilder.record(for: snap))
+            await harness.seedServerTurn(i, content: "wipe me")
         }
         let engine = harness.engine()
         let deleted = try await engine.deleteAllCloudData()
@@ -811,43 +771,7 @@ struct CloudSyncTests {
         })
     }
 
-    @Test("equal-createdAt pair straddling the batch cut both push")
-    func equalCreatedAtPairBothPush() async throws {
-        // Round-8 item 7: two turns sharing one timestamp at positions
-        // 500/501 — strict `>` vs `max(batch)` excluded the second one
-        // FOREVER (same-second pairs are routine: user+assistant). The
-        // batch extends through the edge date: both push, no dupes.
-        // Round-9 item 5: this test ALSO pins the single-context +
-        // key dedupe — a naive single-context hoist WITHOUT key
-        // dedupe (identity only) drops the in-page mate here and
-        // strands it forever (watermark lands on its date while it
-        // stays unpushed: 500 saved, never 501 — the livelock class).
-        // A larger same-date flood is unconstructible by design: the
-        // synthetic turnID is `time-role` (third-party N1), so same-
-        // stamp same-role turns collapse server-side by save-if-absent
-        // (500 seeded → 1 saved, proven) — the pair is the maximal
-        // realistic edge group, and this straddle is its hardest shape.
-        let harness = try CloudSyncHarness.make()
-        let base = harness.now.addingTimeInterval(-100_000)
-        let context = ModelContext(harness.container)
-        for i in 0..<499 {
-            context.insert(ChatTurn(role: "user", content: "filler \(i)", createdAt: base.addingTimeInterval(Double(i))))
-        }
-        let edge = base.addingTimeInterval(10_000)
-        context.insert(ChatTurn(role: "user", content: "edge-a", createdAt: edge))
-        context.insert(ChatTurn(role: "assistant", content: "edge-b", createdAt: edge))
-        try context.save()
-        #expect(try harness.localTurnCount() == 501)
-        await harness.engine().syncNow()
-        // The batch extends through the edge date: 499 fillers + BOTH
-        // pair members in ONE sync (pre-fix: 500, with the second
-        // member excluded forever after).
-        #expect(await harness.db.saved(ofType: CloudRecordType.coachTurn).count == 501)
-        await harness.engine().syncNow()
-        #expect(await harness.db.saved(ofType: CloudRecordType.coachTurn).count == 501)
-        #expect(try harness.localTurnCount() == 501)
-    }
-
+ 
     @Test("wipe while a sync runs fails loud, deletes nothing")
     func wipeVsSyncMutualExclusion() async throws {
         // Round-8 item 8: a wipe racing an in-flight syncNow must take
@@ -858,7 +782,7 @@ struct CloudSyncTests {
         // returns — rides the same claim, pinned by the concurrent-
         // sync test.)
         let harness = try CloudSyncHarness.make()
-        try harness.seedTurn(content: "keep me", at: harness.now)
+        await harness.seedServerTurn(1)
         let engine = harness.engine()
         await harness.db.setHoldAccountState(true)
         let syncing = Task { await engine.syncNow() }
@@ -873,9 +797,10 @@ struct CloudSyncTests {
         await #expect(throws: CloudSyncError.wipeBlockedBySync) {
             try await engine.deleteAllCloudData()
         }
+        // The refused wipe deleted nothing.
+        #expect(await harness.db.deletedRecordNames.isEmpty)
         await harness.db.releaseAccountState()
         await syncing.value
-        #expect(await harness.db.saved(ofType: CloudRecordType.coachTurn).count == 1)
         if case .synced = engine.status {
         } else {
             Issue.record("expected synced status, got \(engine.status)")
@@ -911,63 +836,8 @@ struct CloudSyncTests {
         })
     }
 
-    @Test("pathological edge group pushes whole and advances")
-    func pathologicalEdgeGroupPushesWhole() async throws {
-        // Round-10 item 8, amended third-party r9: 600 same-date turns (alternating
-        // roles) — the edge group alone exceeds a full page. The old whole-deferral
-        // (zero pushed, watermark unmoved) stalled EVERY newer turn behind the group
-        // forever under `.synced`. Same-date same-role turns share a turnID and
-        // collapse server-side (round-9 proof), so the group pushes as its distinct
-        // IDs only (2 saves here — in-batch save-if-absent, never 600 round trips),
-        // the watermark advances past the group, rows stay intact, and the next sync
-        // is stable (no new saves, no dupes, no growth). Every REACHABLE group (at
-        // most one pair) still pushes atomically, pinned by the straddling-pair test.
-        let harness = try CloudSyncHarness.make()
-        let at = harness.now.addingTimeInterval(-1000)
-        let context = ModelContext(harness.container)
-        for i in 0..<600 {
-            context.insert(ChatTurn(
-                role: i.isMultiple(of: 2) ? "user" : "assistant",
-                content: "flood \(i)",
-                createdAt: at
-            ))
-        }
-        try context.save()
-        await harness.engine().syncNow()
-        #expect(await harness.db.saved(ofType: CloudRecordType.coachTurn).count == 2)
-        await harness.engine().syncNow()
-        #expect(await harness.db.saved(ofType: CloudRecordType.coachTurn).count == 2)
-        #expect(try harness.localTurnCount() == 600)
-    }
-
-    @Test("huge edge group with pre-edge rows defers the group, pushes the prefix")
-    func hugeEdgeGroupDefersWhenPrefixExists() async throws {
-        // Round-10 item 8's preserved half: when rows predate the pathological group,
-        // the batch is the pre-edge prefix and the watermark lands strictly before the
-        // group — the group retries whole next sync (pushed as its distinct IDs),
-        // never split, never stranded.
-        let harness = try CloudSyncHarness.make()
-        let base = harness.now.addingTimeInterval(-10_000)
-        let edge = harness.now.addingTimeInterval(-1000)
-        let context = ModelContext(harness.container)
-        for i in 0..<3 {
-            context.insert(ChatTurn(role: "user", content: "old \(i)", createdAt: base.addingTimeInterval(Double(i))))
-        }
-        for i in 0..<510 {
-            context.insert(ChatTurn(
-                role: i.isMultiple(of: 2) ? "user" : "assistant",
-                content: "flood \(i)",
-                createdAt: edge
-            ))
-        }
-        try context.save()
-        await harness.engine().syncNow()
-        #expect(await harness.db.saved(ofType: CloudRecordType.coachTurn).count == 3)
-        await harness.engine().syncNow()
-        #expect(await harness.db.saved(ofType: CloudRecordType.coachTurn).count == 5)
-        #expect(try harness.localTurnCount() == 513)
-    }
-
+ 
+ 
     @Test("hostile fresh cursor terminates the wipe loudly")
     func hostileCursorTerminatesWipe() async throws {
         // Round-9 item 3: a server returning a fresh-but-unequal cursor
@@ -979,9 +849,9 @@ struct CloudSyncTests {
         // loudly with watermarks intact (no silent truncation, retry
         // resumes) — pinned here by the exact error.
         let harness = try CloudSyncHarness.make()
-        try harness.seedTurn(content: "hostile one", at: harness.now)
-        try harness.seedTurn(content: "hostile two", at: harness.now)
-        await harness.engine().syncNow() // push both server-side first
+        await harness.engine().syncNow() // pushes the two singletons
+        await harness.seedServerTurn(1)
+        await harness.seedServerTurn(2)
         await harness.db.setHostileFreshCursor(true)
         await #expect(
             throws: CloudSyncError.failed("turn delete cursor never settled")
@@ -1046,64 +916,10 @@ struct CloudSyncTests {
     // catches: the push and the pull each walking every server turn record
     // (up to 2×100 pages per sync). One walk serves both, and the pull
     // still finds the other device's turn.
-    @Test("a sync with turns to push walks the server turns once")
-    func oneTurnWalkPerSync() async throws {
-        let harness = try CloudSyncHarness.make()
-        let otherDevice = CoachTurnSnapshot(turnID: "ipad-turn-1", role: "assistant", content: "from the iPad", createdAt: harness.now.addingTimeInterval(-60))
-        await harness.db.seedRecord(try CloudRecordBuilder.record(for: otherDevice))
-        try harness.seedTurn(content: "hello", at: harness.now)
-        await harness.engine().syncNow()
-        #expect(await harness.db.turnWalks == 1)
-        #expect(try harness.localTurnCount() == 2)
-    }
-
-    @Test("new turns push once and advance the watermark")
-    func newTurnsPush() async throws {
-        let harness = try CloudSyncHarness.make()
-        try harness.seedTurn(content: "hello", at: harness.now)
-        await harness.engine().syncNow()
-        let saves = await harness.db.saved(ofType: CloudRecordType.coachTurn)
-        #expect(saves.count == 1)
-        let snap = try CloudRecordDecoder.turn(from: saves[0])
-        #expect(snap.content == "hello")
-        #expect(snap.role == "user")
-        // Second sync pushes nothing (watermark advanced past the turn).
-        await harness.engine().syncNow()
-        #expect(await harness.db.saved(ofType: CloudRecordType.coachTurn).count == 1)
-    }
-
-    @Test("existing server turns are never rewritten")
-    func existingTurnsSkipped() async throws {
-        let harness = try CloudSyncHarness.make()
-        try harness.seedTurn(content: "hello", at: harness.now)
-        let existing = CoachTurnSnapshot(
-            turnID: "\(harness.now.timeIntervalSince1970)-user",
-            role: "user",
-            content: "hello",
-            createdAt: harness.now
-        )
-        await harness.db.seedRecord(try CloudRecordBuilder.record(for: existing))
-        await harness.engine().syncNow()
-        #expect(await harness.db.saved(ofType: CloudRecordType.coachTurn).isEmpty)
-    }
-
-    @Test("pull inserts missing turns and skips present ones")
-    func pullTurns() async throws {
-        let harness = try CloudSyncHarness.make()
-        try harness.seedTurn(content: "local", at: harness.now)
-        let remote = CoachTurnSnapshot(
-            turnID: "remote-1",
-            role: "assistant",
-            content: "from my other device",
-            createdAt: harness.now.addingTimeInterval(60)
-        )
-        await harness.db.seedRecord(try CloudRecordBuilder.record(for: remote))
-        await harness.engine().syncNow()
-        #expect(try harness.localTurnCount() == 2)
-        await harness.engine().syncNow()
-        #expect(try harness.localTurnCount() == 2) // no duplicates on re-pull
-    }
-
+ 
+ 
+ 
+ 
     // MARK: Account / offline / errors
 
     @Test("no account means silent local-only with queued intent")
@@ -1224,7 +1040,7 @@ struct CloudSyncTests {
             .appendingPathComponent("HealthLoomApp/iCloud/CloudSyncPayload.swift")
         let source = try String(contentsOf: payload, encoding: .utf8)
         let builders = source.components(separatedBy: "static func record(for ")
-        #expect(builders.count == 4, "expected 3 record builders, found \(builders.count - 1)")
+        #expect(builders.count == 3, "expected 2 record builders, found \(builders.count - 1)")
         for chunk in builders.dropFirst() {
             let body = chunk.components(separatedBy: "\n    static func ").first ?? chunk
             let signature = String(chunk.prefix(while: { $0 != "\n" }))
@@ -1255,7 +1071,6 @@ struct CloudSyncTests {
     func noHealthKitSymbolsInSyncSources() throws {
         try assertNoHealthKitSymbols(in: "HealthLoomApp/iCloud")
     }
-
 
     @Test("both container sites opt out of automatic CloudKit (removal goes red)")
     func containersOptOutOfAutomaticCloudKit() throws {
@@ -1467,9 +1282,6 @@ struct CloudKitSchemaTests {
                 morningInsightsEnabled: true, lockScreenDetails: false, insightsViaCloud: true,
                 lastRun: now, updatedAt: now
             )),
-            try CloudRecordBuilder.record(for: CoachTurnSnapshot(
-                turnID: "t1", role: "user", content: "hello", createdAt: now
-            )),
         ]
         for record in records {
             #expect(
@@ -1479,11 +1291,21 @@ struct CloudKitSchemaTests {
         }
     }
 
+    // catches: the WP-91 purge failing in Production. It queries every
+    // CoachTurn (TRUEPREDICATE), which CloudKit refuses unless recordName
+    // is Queryable -- so the type stays in the schema (deployed types
+    // can't be removed anyway) with that index.
+    @Test func coachTurnRecordNameIsQueryable() throws {
+        let schema = try Self.parse(Self.schemaText())
+        let recordID = schema[CloudRecordType.coachTurn]?["___recordID"] ?? ""
+        #expect(recordID.contains("QUERYABLE"))
+    }
+
     // catches: the schema and the privacy allowlist disagreeing, so a field
     // the decoder rejects could be deployed (or an allowed one missing).
     @Test func schemaFieldsAreExactlyTheAllowlists() throws {
         let schema = try Self.parse(Self.schemaText())
-        for type in [CloudRecordType.settings, CloudRecordType.insightPrefs, CloudRecordType.coachTurn] {
+        for type in [CloudRecordType.settings, CloudRecordType.insightPrefs] {
             #expect(Set(Self.appFields(schema, type).keys) == CloudRecordFields.allowlist(for: type), "\(type)")
         }
     }
@@ -1491,12 +1313,7 @@ struct CloudKitSchemaTests {
     // catches: the coach-history pull failing in Production. It queries
     // every CoachTurn (TRUEPREDICATE), which CloudKit refuses unless
     // recordName is Queryable.
-    @Test func coachTurnRecordNameIsQueryable() throws {
-        let schema = try Self.parse(Self.schemaText())
-        let recordID = schema[CloudRecordType.coachTurn]?["___recordID"] ?? ""
-        #expect(recordID.contains("QUERYABLE"))
-    }
-}
+ }
 
 @Suite("CloudSyncCopy")
 struct CloudSyncCopyTests {
@@ -1608,18 +1425,7 @@ struct ChangeTriggeredSyncTests {
 
     // catches: a save that added no turn requesting a sync, and a new coach
     // turn not reaching iCloud until the next foreground.
-    @Test func onlyNewTurnsRequestASync() async throws {
-        let harness = try CloudSyncHarness.make()
-        let gate = SleepGate()
-        let engine = harness.engine(sleep: { _ in try await gate.sleep() })
-        await engine.syncNow()
-        engine.noteLocalTurnsChange()
-        #expect(!engine.hasPendingSync)
-        try harness.seedTurn(content: "new question", at: harness.now)
-        engine.noteLocalTurnsChange()
-        #expect(engine.hasPendingSync)
-    }
-
+ 
     // catches: a change made while a sync is in flight being lost -- that
     // sync may already have read the old state, so one more must follow.
     @Test func changeDuringASyncRunsAnotherAfterIt() async throws {
@@ -1645,33 +1451,7 @@ struct ChangeTriggeredSyncTests {
         engine.requestSync()
         SyncPreferences(defaults: harness.defaults).setEnabled(false, for: .steps)
         engine.noteLocalPreferencesChange()
-        try harness.seedTurn(content: "after wipe", at: harness.now)
-        engine.noteLocalTurnsChange()
         #expect(!engine.hasPendingSync)
     }
 }
 
-@Suite("CloudSyncChangeMonitor")
-@MainActor
-struct CloudSyncChangeMonitorTests {
-    // catches: Google sync's sample and cursor saves waking the engine (a
-    // store count per save), or chat saves being ignored.
-    @Test func onlySavesTouchingChatTurnsCount() throws {
-        let container = try CoreModel.makeContainer(inMemory: true)
-        let context = ModelContext(container)
-        let turn = ChatTurn(role: "user", content: "hi", createdAt: Date())
-        let sample = LocalSample(
-            externalID: "s1", dataType: GoogleDataType.exercise.rawValue, payloadJSON: Data("{}".utf8),
-            start: Date(), end: Date(), source: "Fitbit Air", linkedWatchWorkoutUUID: nil
-        )
-        context.insert(turn)
-        context.insert(sample)
-        try context.save()
-        let inserted = ModelContext.NotificationKey.insertedIdentifiers.rawValue
-        let deleted = ModelContext.NotificationKey.deletedIdentifiers.rawValue
-        #expect(CloudSyncChangeMonitor.touchesTurns([inserted: [turn.persistentModelID]]))
-        #expect(CloudSyncChangeMonitor.touchesTurns([deleted: [sample.persistentModelID, turn.persistentModelID]]))
-        #expect(!CloudSyncChangeMonitor.touchesTurns([inserted: [sample.persistentModelID]]))
-        #expect(!CloudSyncChangeMonitor.touchesTurns(nil))
-    }
-}

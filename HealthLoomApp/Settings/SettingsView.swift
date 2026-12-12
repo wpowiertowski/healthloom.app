@@ -223,8 +223,8 @@ struct SettingsView: View {
                     }
                 }
 
-            // iCloud sync (private DB: settings, insight prefs, coach
-            // history — never HealthKit values). Status-first surface:
+            // iCloud sync (private DB: settings and insight prefs only --
+            // never HealthKit values or coach chats, WP-91). Status-first surface:
             // local-only is silent-by-design at the engine, but Settings
             // names it so "why isn't my other device updated" has an
             // answer; failures show their message; nothing is ever lost

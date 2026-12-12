@@ -1220,6 +1220,33 @@ sessions; exercise buckets over real enum values; app families via the decode pa
 
 ---
 
+## App Store readiness (WP-91 – WP-96)
+
+From the App Store readiness review (2026-12-12, reviews/app-store-readiness-review.md --
+working notes). Landed as one native GitHub stack, bottom first:
+
+- **WP-91 — Coach chats stay off iCloud (F1, blocker, Guideline 5.1.3(ii)).** Assistant
+  replies quote Apple Health values, so `CoachTurn` records no longer sync; every sync and
+  the wipe delete any earlier builds uploaded (IDs only). Settings and insight preferences
+  still sync.
+- **WP-92 — Privacy manifest, policy link, Health strings (F2 blocker, F4 high, F8 low).**
+  `PrivacyInfo.xcprivacy` (no tracking; UserDefaults `CA92.1`; collected types matching
+  App Store Connect), a CI guard tying required-reason APIs to the manifest, the privacy
+  policy (healthloom.app/privacy/) linked from Settings, onboarding and the Claude consent
+  sheet, and Health usage strings that name what is written and read.
+- **WP-93 — Honest AI consent; coach without Apple Intelligence (F3 high, F5 medium).**
+  Consent copy built from the data the coach's tools actually send, versioned so a changed
+  wording re-asks; the Apple Intelligence gate applies only to the on-device tier.
+- **WP-94 — Nothing unshipped on screen (F6 medium, F10 low).** Only live AI tiers; the
+  Apple cloud toggle hidden until PCC is live; the deletion footnote corrected; the tip
+  jar hidden when no products load.
+- **WP-95 — HRV as RMSSD (F7).** Fitbit's RMSSD goes to iOS 27's
+  `HKQuantityTypeIdentifierHeartRateVariabilityRMSSD` (owner chose RMSSD only); readers
+  take RMSSD for Fitbit nights and SDNN for Apple Watch nights; a one-time repair deletes
+  HealthLoom's RMSSD-tagged SDNN samples and restarts HRV history.
+- **WP-96 — Lows and nits (F9, F11, N1–N4).** Background modes match use; portrait only;
+  icon-picker stale-name fix; version 1.0.0.
+
 ## Sequencing summary
 
 ```
@@ -1275,6 +1302,12 @@ P5  WP-52..   Real-device fixes and polish (progress.md):
       WP-82   24 h lookback for heart rate
       WP-83   Xcode 27 everywhere, warnings log-checked
       WP-85   Claude tier live (BYO key, package 0.2.3)
+      WP-91   Coach chats stay off iCloud
+      WP-92   Privacy manifest, policy link, Health strings
+      WP-93   Honest AI consent; coach without Apple Intelligence
+      WP-94   Nothing unshipped on screen
+      WP-95   HRV as RMSSD
+      WP-96   App Store lows and nits
 ```
 
 Day-one priorities: **Google OAuth verification** (P-1.4), the **PCC entitlement

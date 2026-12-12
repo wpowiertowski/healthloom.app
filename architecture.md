@@ -496,8 +496,8 @@ workout actually recorded — distance, average heart rate, pool or open water �
 from the workout's own statistics and metadata, never shown as zero when absent. The
 mockup's Activities filter button is not built: there is no filter behind it.
 
-**D17 — iCloud sync: private database, app-owned data only, schema as code.** Settings,
-insight preferences and coach history sync through CloudKit's **private** database in
+**D17 — iCloud sync: private database, app-owned data only, schema as code.** Settings
+and insight preferences sync through CloudKit's **private** database in
 container `iCloud.app.healthloom` — the user's own iCloud, no app server. HealthKit-sourced
 values never cross: builders accept app-owned snapshots only, and every record type has a
 field allowlist the encoder and decoder both enforce (`CloudRecordFields`). Both SwiftData
@@ -508,14 +508,19 @@ Records live in the default zone: `SyncSettings` and `InsightPrefs` are singleto
 resolved against a seen-watermark (server `modificationDate` ordering). When the server
 changed since this device last saw it, a three-way merge against the last agreed content
 keeps the fields only this device changed and takes the server's for the rest; disabled
-types merge per type, and only a field both devices changed goes to the server (WP-59);
-`CoachTurn` is append-only and saved if absent, so it needs no resolution. No account →
+types merge per type, and only a field both devices changed goes to the server (WP-59).
+**Coach chats do not sync (WP-91):** assistant replies quote Apple Health values, and App
+Store Guideline 5.1.3(ii) forbids storing health information in iCloud. The `CoachTurn`
+type stays in the schema (deployed types can't be removed; its queryable `recordName`
+index serves the purge), and every sync and the wipe delete any `CoachTurn` records
+earlier builds uploaded, fetching record IDs only. Chat history stays on the device that
+wrote it. No account →
 silent local-only; transient failures set a retry flag; local state is always the source
 of truth, so a failed sync loses nothing.
 
 **When it syncs (WP-49).** A local change syncs about 5 seconds after the last edit:
 `CloudSyncChangeMonitor` watches where the synced data lives (`UserDefaults` for settings
-and insight preferences, SwiftData saves touching `ChatTurn`), the engine compares a
+and insight preferences), the engine compares a
 fingerprint of the synced fields with what the last sync saw, and only a real change
 requests a debounced sync. A change during a sync queues one more; a change still waiting
 when the app backgrounds syncs at once under a background-task assertion. Foreground
