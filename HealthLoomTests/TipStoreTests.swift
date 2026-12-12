@@ -480,6 +480,17 @@ struct TipStoreTests {
         #expect(TipStore.slot(productCount: 0, loadState: .failed) == .errorAlone)
     }
 
+    // catches (WP-94, review F10): Settings saying "Tips are coming soon"
+    // to App Review when no products loaded, or hiding a past tipper's
+    // thanks, or hiding the loading and error states.
+    @Test func anEmptySettledTipJarIsHidden() {
+        #expect(!TipStore.showsSection(slot: .comingSoon, tipCount: 0))
+        #expect(TipStore.showsSection(slot: .comingSoon, tipCount: 2))
+        for slot in [TipSectionSlot.tiers, .spinner, .errorAlone] {
+            #expect(TipStore.showsSection(slot: slot, tipCount: 0), "\(slot)")
+        }
+    }
+
     @Test("stub session never falls through to the live fetch")
     func stubStaysStubbed() async throws {
         // Round-3 item 1: a single-token stub replays after the queue

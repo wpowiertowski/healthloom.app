@@ -480,6 +480,17 @@ final class TipStore {
     /// Slot decision for the tip section (round-4 item 3 — the pure
     /// half of the rule; the View renders the slot, then the
     /// `.failed` error + retry block underneath when tiers persist).
+    /// WP-94 (review F10): whether Settings shows the tip jar at all. A
+    /// settled, empty catalogue (products not set up, or not attached to
+    /// the App Store submission) hides it instead of saying "coming soon";
+    /// a past tipper still sees their thanks.
+    nonisolated static func showsSection(slot: TipSectionSlot, tipCount: Int) -> Bool {
+        // A pattern match, not `!=`: this is nonisolated, and the enum's
+        // Equatable conformance is main-actor isolated in this target.
+        if case .comingSoon = slot { return tipCount > 0 }
+        return true
+    }
+
     nonisolated static func slot(productCount: Int, loadState: TipLoadState) -> TipSectionSlot {
         if productCount > 0 { return .tiers }
         switch loadState {
