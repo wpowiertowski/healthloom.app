@@ -82,6 +82,15 @@ targets:
     deploymentTarget: "27.0"
     sources:
       - path: HealthLoomApp
+        excludes:
+          - AppIcon.icon
+      # The Icon Composer app icon (LumiVault pattern): an `.icon` bundle,
+      # added as one resource so actool compiles it as the `AppIcon` the
+      # build's default ASSETCATALOG_COMPILER_APPICON_NAME names. Brand
+      # assets, All Rights Reserved -- not MIT (LICENSE, "Brand Assets
+      # Exception", and the bundle's own LICENSE).
+      - path: HealthLoomApp/AppIcon.icon
+        buildPhase: resources
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: app.healthloom

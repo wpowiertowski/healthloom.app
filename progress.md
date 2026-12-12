@@ -7504,3 +7504,15 @@ the next activation resumes them.
   > Decided: `rerunRequested` stays ungated by `appActive`. WP-88 keeps the request
   > owed until a run finishes uncut, so a background attempt that iOS cuts short is
   > retried at the next activation, and its full pass also covers lock-held types.
+
+## App icon: Icon Composer bundle, brand assets outside the MIT license
+
+- `HealthLoomApp/AppIcon.icon` (Icon Composer: a knotted heart over a woven background,
+  each with a dark variant) replaces the placeholder `AppIcon.appiconset`. `project.yml`
+  excludes it from the app's sources and adds it as one resource (LumiVault pattern);
+  actool compiles it as `AppIcon`, the build's default app-icon name (`CFBundleIconName`).
+- License carve-out, as in LumiVault (#34 there): `LICENSE` gains a "Brand Assets
+  Exception" -- the MIT license covers the source code, not the HealthLoom name, logo or
+  `HealthLoomApp/AppIcon.icon/**`, which are All Rights Reserved -- and the bundle carries
+  its own `LICENSE` saying so and telling forks to replace it. README's License section
+  points at the exception.

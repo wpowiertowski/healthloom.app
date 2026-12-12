@@ -61,6 +61,7 @@
 		3713189EC3038011FF2AE50F /* SyncPreferencesTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 260DEF38CD6BB5D9E58E74C8 /* SyncPreferencesTests.swift */; };
 		37FBAE93A2A28E11618F4BED /* Probe.swift in Sources */ = {isa = PBXBuildFile; fileRef = BCDFE9C4F5859021C2D1D089 /* Probe.swift */; };
 		38ADC180AA40558DE2917987 /* Secrets in Frameworks */ = {isa = PBXBuildFile; productRef = 3706F0C755F852E30433C795 /* Secrets */; };
+		3C6731413774573DBAE62695 /* AppIcon.icon in Resources */ = {isa = PBXBuildFile; fileRef = CEC769E99A243B6F41787485 /* AppIcon.icon */; };
 		3D79AE39C3F880AF2B813D31 /* DashboardView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7DBAAD9B6B994ED31E586A28 /* DashboardView.swift */; };
 		425D08E85F38DCDAA2E73E44 /* SyncStressUITests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9ED713BC783706DF76B2BE31 /* SyncStressUITests.swift */; };
 		4374162EE066433416AD131E /* TierSettingsStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = 17481EE947A762C743BC47F9 /* TierSettingsStore.swift */; };
@@ -479,6 +480,7 @@
 		CCE5D76CBD6CBC6BC6E32392 /* coachPlaceholder-dark-AXXXL.png */ = {isa = PBXFileReference; lastKnownFileType = image.png; path = "coachPlaceholder-dark-AXXXL.png"; sourceTree = "<group>"; };
 		CE1F8F5B23F4DBB672A2811B /* HRVHealthKitMigration.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HRVHealthKitMigration.swift; sourceTree = "<group>"; };
 		CE9B573032038205A5894440 /* coachInsight-light-AXXXL.png */ = {isa = PBXFileReference; lastKnownFileType = image.png; path = "coachInsight-light-AXXXL.png"; sourceTree = "<group>"; };
+		CEC769E99A243B6F41787485 /* AppIcon.icon */ = {isa = PBXFileReference; lastKnownFileType = wrapper.icon; path = AppIcon.icon; sourceTree = "<group>"; };
 		D4DAFEA7B1FA79FF287F4DC4 /* AIModelsViewModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AIModelsViewModel.swift; sourceTree = "<group>"; };
 		D4F7BE23010419DF02DA075E /* ExportBuilder.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ExportBuilder.swift; sourceTree = "<group>"; };
 		D5CC894BB336A5B642710AF5 /* PromptEditorViewModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PromptEditorViewModel.swift; sourceTree = "<group>"; };
@@ -687,6 +689,7 @@
 		466D86E7C85CFF606069AA4D /* HealthLoomApp */ = {
 			isa = PBXGroup;
 			children = (
+				CEC769E99A243B6F41787485 /* AppIcon.icon */,
 				86CD8BFAD0971DF362990C41 /* Assets.xcassets */,
 				5F6CE6508F5454623ABA0194 /* HealthLoom.entitlements */,
 				6B58EFF23C7AB7E83F43FEF8 /* HealthLoomApp.swift */,
@@ -1269,6 +1272,7 @@
 			isa = PBXResourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				3C6731413774573DBAE62695 /* AppIcon.icon in Resources */,
 				F89DE3A9340A6893F06EFC18 /* Archivo.ttf in Resources */,
 				013BAC8CFE7D0B224F7396B5 /* Assets.xcassets in Resources */,
 				4FBDC58F7B983C556824DD2F /* IBMPlexMono-Medium.ttf in Resources */,
