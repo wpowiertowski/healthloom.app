@@ -74,4 +74,17 @@ struct PromptBlockTests {
         ]).promptBlock(message: "Hi")
         #expect(block.hasPrefix("Hi\n\n\(HealthContext.dataFramingSentence)\n---\n- 8,000 steps [HealthKit]"))
     }
+
+    // catches (WP-100): the context half a conversation compares drifting
+    // from what the full block actually sends (a turn then skips a context
+    // that differs), or a follow-up turn that loses the user's message.
+    @Test("the full block is the message plus the context block; a follow-up is the message plus the note")
+    func contextAndFollowUpBlocks() {
+        let context = Self.context(fields: [
+            ProfileField(key: "a", displayText: "8,000 steps", source: "HealthKit", asOf: .now),
+        ])
+        #expect(context.promptBlock(message: "Hi") == "Hi\n\n" + context.contextBlock())
+        #expect(HealthContext.followUpBlock(message: "And today?") == "And today?\n\n" + HealthContext.contextUnchangedNote)
+        #expect(!HealthContext.followUpBlock(message: "x").contains(HealthContext.dataFramingSentence))
+    }
 }

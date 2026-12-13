@@ -7870,3 +7870,60 @@ test.
   unauthorized, offline, cancelled) -- each also leaves the read incomplete.
 Mutation-checked (4): the page cap drawing a partial line, offline not stopping, a skipped
 stream or a stopped read counted complete -- each fails a test.
+
+## WP-100 — The coach sends the health context once per conversation
+
+Follow-up recorded in WP-86 ("Not changed"): every turn re-sent the full health context,
+so an on-device conversation with a full profile usually hit "conversation full" on its
+second turn; and the on-device per-turn budget was the 4K design-time figure although
+the SDK reports the model's window.
+
+- **Once per conversation:** `HealthContext.contextBlock()` is the context half of
+  `promptBlock` (byte-identical output). The session factory's cached conversation
+  remembers the block its transcript holds (`sentContext` / `recordSentContext`, matched
+  by session identity, so a one-shot insight session or a rebuilt conversation never
+  skips it). A later turn whose block is unchanged sends the message plus
+  `HealthContext.contextUnchangedNote`; changed data sends the full block again. The
+  block is recorded only once a turn completes (`respond` success, or the stream's
+  normalizer finishing); a failed or stopped turn records nothing, so a block that never
+  completed is sent again (round 1, F2: an earlier "clear on failure" was removed).
+  The block is still assembled and snapshotted every turn, so the trace stays true.
+- **Budget from the model:** `ModelCatalog.onDeviceContextSize` (live:
+  `SystemLanguageModel.contextSize`) sets the on-device budget to half the window after
+  `ContextFit.responseReserve` (round 1, F1), never under a quarter of the 4K working
+  figure, which stays the fallback. Cloud tiers keep their figures (their providers report no window).
+
+**Tests:** CoreModel -- the full block is the message plus the context block; the
+follow-up is the message plus the note. CoachKit -- sent once per conversation; a changed
+context is re-sent; a failed first turn re-sends and a failed follow-up keeps the record;
+a stream records only on completion; Stop during the first reply re-sends; each tier keeps
+its own record across a switch; a one-shot turn and a fresh conversation get the full
+block; the on-device budget is half the window after the reserve (as of round 1). Mutation-checked (6): always the full block, change
+not detected, a failed turn still counting, a stream recording on any end, the identity
+check dropped, a fixed budget -- each fails a test. (A one-shot guard in the orchestrator
+was an equivalent mutant -- the factory's identity check already covers it -- and was
+removed.)
+
+**Review round 1 (independent `/code-review`, reviews/wp-100-review.md):** no turn runs
+without the data; fixed F1–F6.
+- F1: the per-turn budget was the whole window, so turn 1 left ~2K of an 8K window for
+  the rest of the conversation. > Decided: an even split -- `(window − reserve) / 2`
+  (3.6K on 8K, near the old 4K), the rest for the conversation.
+- F2: a failed or stopped turn no longer clears the record. Clearing made the next turn
+  repeat the whole block (one Stop on turn 2 meant "conversation full" on turn 3);
+  recording only on success is enough -- a block that never completed was never recorded.
+- F3: Stop had no test (`Task.checkCancellation()` could be removed). The scripted session
+  can hold its stream open; a test cancels the reading task mid-reply and expects the
+  block on the next turn. Plus a tier switch-and-back test (each tier keeps its record).
+  Mutation-checked: removing the cancellation check now fails the Stop test.
+- F4: `HealthContext.noContextMessage`, one literal. F5: `sentContext` /
+  `recordSentContext` are internal. F6: the note reads "(The most recent health context
+  above is unchanged.)".
+- Follow-up (pre-existing, not this WP): `MorningInsightRunner` still passes the fixed 4K
+  budget on every tier.
+
+**Review round 2:** ship; F1–F6 ✅ (all four mutants killed; the Stop test fails 10/10
+without the cancellation check). Doc fixes: N1 -- `noContextMessage` no longer sits under
+`promptBlock`'s doc comment; N2 -- this note and an orchestrator comment ("4K window")
+corrected. N3 (the Stop test waits a fixed number of yields, not on a signal) noted, not
+changed: it can't fail the real code.

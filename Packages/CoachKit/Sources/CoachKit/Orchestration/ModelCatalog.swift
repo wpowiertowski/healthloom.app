@@ -71,6 +71,11 @@ public struct ModelCatalog: Sendable {
     /// exercise cloud-tier gating (consent/key checks, tier-aware cache,
     /// no-escalation) without real providers.
     public var liveTiers: Set<ModelTier>
+    /// The on-device model's real context window in tokens (WP-100), nil
+    /// when the SDK can't say -- then `ContextAssembler.onDeviceTokenBudget`,
+    /// the design-time working figure, stands in. `live()` reads
+    /// `SystemLanguageModel.contextSize`; tests inject a size.
+    public var onDeviceContextSize: @MainActor @Sendable () -> Int?
 
     public init(
         onDeviceAvailable: @MainActor @Sendable @escaping () -> Bool,
@@ -78,7 +83,8 @@ public struct ModelCatalog: Sendable {
         hasKey: @Sendable @escaping (ModelTier) -> Bool = { _ in false },
         pccAvailable: @MainActor @Sendable @escaping () -> Bool = { false },
         pccQuota: @MainActor @Sendable @escaping () -> PCCQuota = { .exhausted(resetDate: nil) },
-        liveTiers: Set<ModelTier> = [.onDevice]
+        liveTiers: Set<ModelTier> = [.onDevice],
+        onDeviceContextSize: @MainActor @Sendable @escaping () -> Int? = { nil }
     ) {
         self.onDeviceAvailable = onDeviceAvailable
         self.hasConsent = hasConsent
@@ -86,6 +92,7 @@ public struct ModelCatalog: Sendable {
         self.pccAvailable = pccAvailable
         self.pccQuota = pccQuota
         self.liveTiers = liveTiers
+        self.onDeviceContextSize = onDeviceContextSize
     }
 
     /// Catalog with the live on-device gate wired (`AvailabilityGate`,
@@ -104,8 +111,17 @@ public struct ModelCatalog: Sendable {
             hasKey: hasKey,
             pccAvailable: { Self.livePCCAvailability() },
             pccQuota: { Self.livePCCQuota() },
-            liveTiers: liveTiers
+            liveTiers: liveTiers,
+            onDeviceContextSize: { Self.liveOnDeviceContextSize() }
         )
+    }
+
+    /// `SystemLanguageModel.contextSize` where the SDK has it (26.4+, the
+    /// real window on 27), else nil.
+    @MainActor
+    static func liveOnDeviceContextSize() -> Int? {
+        guard #available(iOS 26.4, macOS 26.4, visionOS 26.4, *) else { return nil }
+        return SystemLanguageModel.default.contextSize
     }
 
     /// Live PCC model reads. The stable matrix toolchain can't name these
@@ -208,16 +224,34 @@ public struct ModelCatalog: Sendable {
     /// per-tier knowledge, so it owns the budget; `respond` keeps an
     /// explicit override for tests.
     /// Explicit `@MainActor` for the same reason as `isEnabled`.
+    ///
+    /// WP-100: on-device, half the model's real window after the reply's
+    /// reserve, when the SDK reports it (`onDeviceBudget`). The cloud tiers
+    /// keep their working figures: their providers report no window.
     @MainActor
     public func tokenBudget(for tier: ModelTier) -> Int {
         switch tier {
         case .onDevice:
-            ContextAssembler.onDeviceTokenBudget
+            Self.onDeviceBudget(contextSize: onDeviceContextSize())
         case .privateCloudCompute:
             ContextAssembler.privateCloudComputeTokenBudget
         case .claude, .gemini:
             ContextAssembler.largeCloudTokenBudget
         }
+    }
+
+    /// The on-device turn budget for a reported window: half of what is
+    /// left after the reply's reserve. The per-turn budget bounds the first
+    /// turn, which carries the health context, but the whole conversation
+    /// shares the same window: giving turn 1 all of it left ~2K for every
+    /// later message, reply and tool result (WP-100 review F1).
+    /// > Decided: an even split -- 3.6K for turn 1 on an 8K window, close to
+    /// > the old 4K figure, the rest for the conversation.
+    /// Never below a quarter of the working figure (a nonsense report can't
+    /// starve the turn); the working figure when the window is unknown.
+    static func onDeviceBudget(contextSize: Int?) -> Int {
+        guard let contextSize else { return ContextAssembler.onDeviceTokenBudget }
+        return max((contextSize - ContextFit.responseReserve) / 2, ContextAssembler.onDeviceTokenBudget / 4)
     }
 
 #if swift(>=6.4)

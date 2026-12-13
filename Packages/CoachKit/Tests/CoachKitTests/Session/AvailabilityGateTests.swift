@@ -239,6 +239,9 @@ final class ScriptedCoachSession: CoachSession, Sendable {
     var scriptedFit: ContextFit?
     /// What `servedModelID()` reports; nil = the provider names none.
     var scriptedModelID: String?
+    /// When true, `stream` yields its first chunk and then stays open until
+    /// the consumer stops -- a reply in flight, for Stop tests (WP-100).
+    var holdsStream = false
 
     /// Scripted answer for the structured (`@Generable`) requirement, as
     /// `Any` because the protocol method is generic. Unset (or wrong-typed)
@@ -278,9 +281,14 @@ final class ScriptedCoachSession: CoachSession, Sendable {
         receivedPrompts.append(prompt)
         let chunks = chunks
         let failure = failure
+        let holds = holdsStream
         return AsyncThrowingStream { continuation in
             if let failure {
                 continuation.finish(throwing: failure)
+                return
+            }
+            if holds {
+                if let first = chunks.first { continuation.yield(first) }
                 return
             }
             for chunk in chunks {

@@ -60,7 +60,18 @@ public final class CoachSessionFactory: Sendable {
     // memory) instead of evicting it on every toggle. Bounded by
     // construction -- at most one entry per `ModelTier` case, prompt edits
     // overwrite within the tier rather than growing a prompt-keyed dict.
-    private var cachedConversations: [ModelTier: (instructions: String, toolSetKey: String, configuration: String, session: any CoachSession)] = [:]
+    private var cachedConversations: [ModelTier: CachedConversation] = [:]
+
+    /// One tier's conversation: its session, the key it was built under,
+    /// and the health context block its transcript already holds (WP-100) --
+    /// nil until a turn carrying the block completes.
+    private struct CachedConversation {
+        var instructions: String
+        var toolSetKey: String
+        var configuration: String
+        var session: any CoachSession
+        var sentContext: String?
+    }
 
     /// - Parameter build: session constructor (tier first, then
     ///   instructions and tools). Defaults to a live on-device session with
@@ -191,9 +202,30 @@ public final class CoachSessionFactory: Sendable {
         }
         let session = build(tier, providerConfiguration, instructions, tools)
         if !Self.requiresFreshSession(for: purpose) {
-            cachedConversations[tier] = (instructions, cacheKey, providerConfiguration, session)
+            cachedConversations[tier] = CachedConversation(
+                instructions: instructions, toolSetKey: cacheKey, configuration: providerConfiguration,
+                session: session, sentContext: nil
+            )
         }
         return session
+    }
+
+    /// The health context block `session`'s transcript already holds, if
+    /// it is `tier`'s cached conversation (WP-100). Nil for a new
+    /// conversation, a one-shot session, or one this factory didn't cache
+    /// -- every case where the block has to be sent.
+    func sentContext(for tier: ModelTier, session: any CoachSession) -> String? {
+        guard let cached = cachedConversations[tier], cached.session === session else { return nil }
+        return cached.sentContext
+    }
+
+    /// Records the context block `session`'s transcript now holds, after a
+    /// turn carrying it completed. Ignored for a session that is no longer
+    /// `tier`'s conversation.
+    func recordSentContext(_ block: String, for tier: ModelTier, session: any CoachSession) {
+        guard var cached = cachedConversations[tier], cached.session === session else { return }
+        cached.sentContext = block
+        cachedConversations[tier] = cached
     }
 
     /// Drops all cached conversation sessions (prompt edited globally,

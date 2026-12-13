@@ -202,7 +202,7 @@ public final class CoachOrchestrator: Sendable {
         switch planned {
         case .offer(let reason, let snapshotID):
             return .offer(reason: reason, snapshotID: snapshotID)
-        case .ready(_, let assembled, let session, let prompt):
+        case .ready(_, let assembled, let session, let prompt, let context):
             // The session's stream with its failures normalized (WP-86):
             // a raw framework error reached the chat as its debug text
             // ("Provided 10,890 tokens, but the maximum allowed is
@@ -216,7 +216,10 @@ public final class CoachOrchestrator: Sendable {
             )
             info.fellBackFromTier = route.fellBackFrom
             return .live(
-                deltas: Self.normalizing(session.stream(to: prompt), on: route.serving),
+                deltas: Self.normalizing(
+                    session.stream(to: prompt), on: route.serving,
+                    onEnd: { completed in if completed { context.completed() } }
+                ),
                 snapshotID: assembled.snapshotID,
                 info: info,
                 servingTier: route.serving,
@@ -283,7 +286,35 @@ public final class CoachOrchestrator: Sendable {
     /// on when to offer vs answer.
     enum TurnPlan {
         case offer(reason: EscalationReason, snapshotID: UUID)
-        case ready(instructions: String, assembled: ContextAssembler.AssembledContext, session: any CoachSession, prompt: String)
+        case ready(
+            instructions: String,
+            assembled: ContextAssembler.AssembledContext,
+            session: any CoachSession,
+            prompt: String,
+            context: ContextDelivery
+        )
+    }
+
+    /// WP-100: whether a turn carries the health context block, and the
+    /// bookkeeping after it. A conversation's transcript keeps what earlier
+    /// turns sent, so the block goes once and again only when it changes;
+    /// the factory remembers it only once a turn carrying it completes. A
+    /// failed or stopped turn records nothing: an earlier completed turn's
+    /// block is still in the transcript, and a block that never completed
+    /// was never recorded, so the next turn sends it.
+    struct ContextDelivery {
+        /// The factory that built `session`. It tracks only its cached
+        /// conversation session, by identity, so a one-shot session is never
+        /// recorded and never skips the block.
+        let factory: CoachSessionFactory
+        let tier: ModelTier
+        let session: any CoachSession
+        let block: String
+
+        /// The turn completed: the transcript now holds `block`.
+        func completed() {
+            factory.recordSentContext(block, for: tier, session: session)
+        }
     }
 
     private func prepareTurn(
@@ -333,7 +364,9 @@ public final class CoachOrchestrator: Sendable {
         // Provider resolution (F2 finding 2): on-device uses the
         // shared factory; every other tier needs its wired entry.
         let session: any CoachSession
+        let factory: CoachSessionFactory
         if tier == .onDevice {
+            factory = sessions
             session = sessions.makeSession(
                 for: CoachSessionFactory.Purpose(purpose),
                 instructions: instructions,
@@ -345,6 +378,7 @@ public final class CoachOrchestrator: Sendable {
             guard let wired = providerFactories[tier] else {
                 throw CoachError.tierUnavailable(tier: tier, reason: UnwiredTierSession.unwiredReason)
             }
+            factory = wired
             session = wired.makeSession(
                 for: CoachSessionFactory.Purpose(purpose),
                 instructions: instructions,
@@ -355,7 +389,15 @@ public final class CoachOrchestrator: Sendable {
         }
         // Framing via the shared composer (R1): the user message plus
         // context-as-data block, one literal owned by `HealthContext`.
-        let prompt = assembled.context.promptBlock(message: message)
+        // WP-100: a conversation whose transcript already holds this exact
+        // block gets the message and a one-line note instead -- the block
+        // is still assembled and snapshotted every turn (the trace shows
+        // what the coach has), it just isn't repeated.
+        let block = assembled.context.contextBlock()
+        let context = ContextDelivery(factory: factory, tier: tier, session: session, block: block)
+        let prompt = factory.sentContext(for: tier, session: session) == block
+            ? HealthContext.followUpBlock(message: message)
+            : assembled.context.promptBlock(message: message)
         // WP-86: the per-turn budget above bounds this turn only; the
         // conversation session also carries every earlier turn. Measure
         // the real transcript before sending, so a full window is an offer
@@ -368,7 +410,7 @@ public final class CoachOrchestrator: Sendable {
             }
             return .offer(reason: .conversationFull, snapshotID: assembled.snapshotID)
         }
-        return .ready(instructions: instructions, assembled: assembled, session: session, prompt: prompt)
+        return .ready(instructions: instructions, assembled: assembled, session: session, prompt: prompt, context: context)
     }
 
     /// The turn pipeline past quota pre-dispatch. `suppressOffers` is true
@@ -377,7 +419,7 @@ public final class CoachOrchestrator: Sendable {
     /// signature -- and every existing call site -- is untouched. Internal
     /// (not private) so tests can drive the suppressed-overflow arm, which
     /// is unreachable through `respond` with production budgets (the 10KB
-    /// prompt cap fits the 4K window with room to spare -- over-budget only
+    /// prompt cap fits the on-device budget with room to spare -- over-budget only
     /// fires on explicit test budgets).
     func runTurn(
         to message: String,
@@ -404,16 +446,19 @@ public final class CoachOrchestrator: Sendable {
         let assembled: ContextAssembler.AssembledContext
         let session: any CoachSession
         let prompt: String
+        let context: ContextDelivery
         switch planned {
         case .offer(let reason, let snapshotID):
             return .escalationOffer(reason: reason, snapshotID: snapshotID)
-        case .ready(_, let plannedAssembled, let plannedSession, let plannedPrompt):
+        case .ready(_, let plannedAssembled, let plannedSession, let plannedPrompt, let plannedContext):
             assembled = plannedAssembled
             session = plannedSession
             prompt = plannedPrompt
+            context = plannedContext
         }
         do {
             let text = try await session.respond(to: prompt)
+            context.completed()
             return .reply(
                 text: text,
                 snapshotID: assembled.snapshotID,
@@ -494,10 +539,13 @@ public final class CoachOrchestrator: Sendable {
     /// A session stream with every failure but cancellation passed through
     /// `normalize`. Cancellation stays `CancellationError` so the consumer's
     /// stop/partial-persist path is unchanged; consumer termination cancels
-    /// the pump, which ends the inner stream's iteration in turn.
+    /// the pump, which ends the inner stream's iteration in turn. `onEnd`
+    /// hears once whether the stream completed (WP-100): a stop or a failure
+    /// is `false`.
     static func normalizing(
         _ deltas: AsyncThrowingStream<String, Error>,
-        on tier: ModelTier
+        on tier: ModelTier,
+        onEnd: @escaping @MainActor (_ completed: Bool) -> Void = { _ in }
     ) -> AsyncThrowingStream<String, Error> {
         AsyncThrowingStream { continuation in
             let task = Task {
@@ -505,10 +553,14 @@ public final class CoachOrchestrator: Sendable {
                     for try await delta in deltas {
                         continuation.yield(delta)
                     }
+                    try Task.checkCancellation()
+                    onEnd(true)
                     continuation.finish()
                 } catch is CancellationError {
+                    onEnd(false)
                     continuation.finish(throwing: CancellationError())
                 } catch {
+                    onEnd(false)
                     continuation.finish(throwing: normalize(error, on: tier))
                 }
             }

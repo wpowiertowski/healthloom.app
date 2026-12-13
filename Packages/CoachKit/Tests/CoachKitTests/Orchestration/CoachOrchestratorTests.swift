@@ -39,6 +39,8 @@ final class RecordingBuild {
     var fit: ContextFit?
     /// What every built session's `servedModelID()` reports (WP-87).
     var modelID: String?
+    /// Whether every built session holds its stream open (WP-100 Stop tests).
+    var holdsStream = false
 
     func factory() -> CoachSessionFactory {
         // The build closure is `@MainActor`-isolated, so `self` (also
@@ -49,6 +51,7 @@ final class RecordingBuild {
             session.failure = self.failure
             session.scriptedFit = self.fit
             session.scriptedModelID = self.modelID
+            session.holdsStream = self.holdsStream
             self.sessions.append(session)
             return session
         })
@@ -421,6 +424,159 @@ struct CoachOrchestratorTests {
             return
         }
         #expect(sent.hasPrefix("Hi\n\n" + HealthContext.dataFramingSentence))
+    }
+
+    // MARK: - WP-100: the health context once per conversation
+
+    /// Seeds (or replaces, newest-first) the profile the next turn assembles.
+    private func seedProfile(_ text: String, into container: ModelContainer) throws {
+        let context = ModelContext(container)
+        context.insert(KnowledgeProfile(sections: [field("test.wp100", text)]))
+        try context.save()
+    }
+
+    /// Every prompt the conversation's sessions received, in order.
+    private func sent(_ recording: RecordingBuild) -> [String] {
+        recording.sessions.flatMap(\.receivedPrompts)
+    }
+
+    // catches: every turn re-sending the whole health context (an on-device
+    // conversation with a full profile filled its window on turn two), or a
+    // later turn sent with no context at all.
+    @Test("a conversation sends its health context once")
+    func contextSentOncePerConversation() async throws {
+        let (orchestrator, container, recording) = try makeOrchestrator()
+        try seedProfile("Steps: 9,000 a day", into: container)
+        _ = try await orchestrator.respond(to: "First")
+        _ = try await orchestrator.respond(to: "Second")
+        let prompts = sent(recording)
+        #expect(prompts.count == 2)
+        #expect(prompts.first?.contains("Steps: 9,000 a day") == true)
+        #expect(prompts.last == HealthContext.followUpBlock(message: "Second"))
+        #expect(recording.builds == 1, "one conversation session")
+    }
+
+    // catches: new data (a sync between turns) never reaching the coach
+    // because the conversation already had "the context".
+    @Test("a changed context is sent again")
+    func changedContextIsResent() async throws {
+        let (orchestrator, container, recording) = try makeOrchestrator()
+        try seedProfile("Steps: 9,000 a day", into: container)
+        _ = try await orchestrator.respond(to: "First")
+        try seedProfile("Steps: 12,000 a day", into: container)
+        _ = try await orchestrator.respond(to: "Second")
+        #expect(sent(recording).last?.contains("Steps: 12,000 a day") == true)
+    }
+
+    // catches: a failed first turn (its prompt maybe never in the
+    // transcript) counting as sent, so the next turn runs without the data;
+    // and (review F2) a failed follow-up clearing the record, so the next
+    // turn repeats the whole block and fills the window again.
+    @Test("a failed turn records nothing; an earlier block stays sent")
+    func failedTurnsAndTheRecord() async throws {
+        struct Boom: Error {}
+        let recording = RecordingBuild()
+        recording.failure = Boom()
+        let (orchestrator, container, _) = try makeOrchestrator(recording: recording)
+        try seedProfile("Steps: 9,000 a day", into: container)
+        _ = try? await orchestrator.respond(to: "Fails first")
+        recording.sessions.first?.failure = nil
+        _ = try await orchestrator.respond(to: "Second")
+        #expect(sent(recording).last?.contains("Steps: 9,000 a day") == true)
+        recording.sessions.first?.failure = Boom()
+        _ = try? await orchestrator.respond(to: "Fails later")
+        recording.sessions.first?.failure = nil
+        _ = try await orchestrator.respond(to: "Fourth")
+        #expect(sent(recording).last == HealthContext.followUpBlock(message: "Fourth"))
+    }
+
+    // catches: the streaming chat path recording the context as sent before
+    // the reply completes -- a failed first stream left the next turn
+    // without the data -- or never recording it (every turn full again).
+    @Test("a stream records the context only when it completes")
+    func streamRecordsContextOnCompletion() async throws {
+        struct Boom: Error {}
+        let recording = RecordingBuild()
+        recording.failure = Boom()
+        let (orchestrator, container, _) = try makeOrchestrator(recording: recording)
+        try seedProfile("Steps: 9,000 a day", into: container)
+        _ = try await streamFailure(orchestrator)
+        recording.sessions.first?.failure = nil
+        #expect(try await streamFailure(orchestrator) == nil)
+        #expect(sent(recording).last?.contains("Steps: 9,000 a day") == true)
+        #expect(try await streamFailure(orchestrator) == nil)
+        #expect(sent(recording).last == HealthContext.followUpBlock(message: "Hi"))
+    }
+
+    // catches (review F3): Stop during the first reply counting the context
+    // as sent (the stream's inner loop just ends on cancellation), so the
+    // next turn runs without the data.
+    @Test("a stopped first reply leaves the context to be sent again")
+    func stoppedTurnResendsContext() async throws {
+        let recording = RecordingBuild()
+        recording.holdsStream = true
+        let (orchestrator, container, _) = try makeOrchestrator(recording: recording)
+        try seedProfile("Steps: 9,000 a day", into: container)
+        let turn = try await orchestrator.stream(to: "First")
+        guard case .live(let deltas, _, _, _, _) = turn else {
+            Issue.record("expected a live stream")
+            return
+        }
+        // The user taps Stop mid-reply: the chat cancels the task reading the
+        // stream (breaking out of the loop wouldn't end it -- `turn` still
+        // holds the stream).
+        let reader = Task { for try await _ in deltas {} }
+        for _ in 0..<50 { await Task.yield() }
+        reader.cancel()
+        _ = try? await reader.value
+        for _ in 0..<200 { await Task.yield() } // let the pump wind down
+        recording.sessions.first?.holdsStream = false
+        _ = try await orchestrator.respond(to: "Second")
+        #expect(sent(recording).last?.contains("Steps: 9,000 a day") == true)
+    }
+
+    // catches: switching tiers and back losing a tier's record (the block
+    // re-sent) or sharing one tier's record with another (Claude's first
+    // turn sent without the data).
+    @Test("each tier's conversation keeps its own record across a switch")
+    func tierSwitchKeepsEachRecord() async throws {
+        let (orchestrator, container, recording) = try makeOrchestrator(catalog: cloudCatalog())
+        try seedProfile("Steps: 9,000 a day", into: container)
+        _ = try await orchestrator.respond(to: "On device", tier: .onDevice)
+        _ = try await orchestrator.respond(to: "On Claude", tier: .claude)
+        #expect(sent(recording).last?.contains("Steps: 9,000 a day") == true)
+        _ = try await orchestrator.respond(to: "Back", tier: .onDevice)
+        // Per session: the flattened list is in session order, not time order.
+        #expect(recording.builds == 2)
+        #expect(recording.sessions.first?.receivedPrompts.last == HealthContext.followUpBlock(message: "Back"))
+    }
+
+    // catches: a fresh conversation ("Start fresh", a prompt edit) or a
+    // one-shot insight skipping the context because an earlier session had it.
+    @Test("a new conversation or a one-shot turn gets the full context")
+    func newSessionsGetTheFullContext() async throws {
+        let (orchestrator, container, recording) = try makeOrchestrator()
+        try seedProfile("Steps: 9,000 a day", into: container)
+        _ = try await orchestrator.respond(to: "First")
+        _ = try await orchestrator.respond(to: "Insight", purpose: .dailyInsight)
+        #expect(sent(recording).last?.contains("Steps: 9,000 a day") == true)
+        orchestrator.sessions.resetConversation(for: .onDevice)
+        _ = try await orchestrator.respond(to: "Fresh")
+        #expect(sent(recording).last?.contains("Steps: 9,000 a day") == true)
+    }
+
+    // catches: the on-device budget ignoring a window the model reports,
+    // (review F1) the first turn taking the whole window so later turns run
+    // out of room, or a nonsense report starving the turn.
+    @Test("the on-device budget comes from the model's window")
+    func onDeviceBudgetFromContextSize() {
+        #expect(ModelCatalog.onDeviceBudget(contextSize: nil) == ContextAssembler.onDeviceTokenBudget)
+        let half = (8_192 - ContextFit.responseReserve) / 2
+        #expect(ModelCatalog.onDeviceBudget(contextSize: 8_192) == half)
+        #expect(ModelCatalog.onDeviceBudget(contextSize: 10) == ContextAssembler.onDeviceTokenBudget / 4)
+        let catalog = ModelCatalog(onDeviceAvailable: { true }, onDeviceContextSize: { 8_192 })
+        #expect(catalog.tokenBudget(for: .onDevice) == half)
+        #expect(catalog.tokenBudget(for: .claude) == ContextAssembler.largeCloudTokenBudget)
     }
 
     @Test("reply surfaces fields-dropped signal")
