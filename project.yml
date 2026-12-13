@@ -38,7 +38,7 @@ settings:
     # surface them) -- project settings can't reach package targets, and
     # command-line flags can't come from the GUI.
     ENABLE_USER_SCRIPT_SANDBOXING: YES
-    MARKETING_VERSION: "0.1.0"
+    MARKETING_VERSION: "1.0.0"
     CURRENT_PROJECT_VERSION: "1"
     TARGETED_DEVICE_FAMILY: "1" # iPhone only for P0; iPad support is a later decision
 
@@ -103,7 +103,7 @@ targets:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: app.healthloom
         # WP-90: the alternate icons -- one per `AppIconChoice` other than
-        # the default (AppIconChoiceTests checks the built Info.plist
+        # the default (AppIconPickerTests checks the built Info.plist
         # declares exactly these).
         ASSETCATALOG_COMPILER_ALTERNATE_APPICON_NAMES: "AppIcon-Woven AppIcon-Classic"
         # Xcode Cloud repo-prep (LumiVault pattern): the committed .xcodeproj
@@ -136,21 +136,14 @@ targets:
         # "All interface orientations must be supported" warning for
         # several archives before the upload turned it into an error.
         #
-        # Landscape is declared, not just tolerated: a folding iPhone
-        # unfolds into a display where landscape is a normal way to hold
-        # the device, so locking to portrait would be a deliberate choice
-        # to render badly there. Upside-down is omitted, matching Apple's
-        # own iPhone template.
-        #
-        # Caveat worth keeping: no landscape layout has been verified.
-        # Snapshots render at a fixed 390pt width and the UI tests run
-        # portrait, so nothing in the suite would catch a broken wide
-        # layout -- treat landscape as declared-but-unproven until someone
-        # exercises it on a device.
+        # Portrait only (WP-96, owner decision): no landscape layout was
+        # ever verified -- snapshots render at a fixed 390pt width and the
+        # UI tests run portrait -- and App Review checks every orientation
+        # an app declares. iPhone only (TARGETED_DEVICE_FAMILY 1), so the
+        # iPad multitasking rule that wants every orientation doesn't
+        # apply. Revisit with a tested wide layout.
         UISupportedInterfaceOrientations:
           - UIInterfaceOrientationPortrait
-          - UIInterfaceOrientationLandscapeLeft
-          - UIInterfaceOrientationLandscapeRight
         # Version keys must reference the build settings, not literals. This
         # target ships the checked-in Info.plist (no GENERATE_INFOPLIST_FILE),
         # and XcodeGen fills any version key it is not given with its own
@@ -218,8 +211,12 @@ targets:
         # Background modes + the BGTaskScheduler identifiers this app
         # registers: WP-16's refresh task (WP-01 step 4), and WP-89's Sync
         # Now continued-processing tasks (a wildcard, one per run). `fetch` is
-        # paired with the BGAppRefreshTask WP-16 registers; `processing` is
-        # kept for the optional BGProcessingTask backfill path (WP-15/§4.16).
+        # paired with the BGAppRefreshTask WP-16 registers; `processing`
+        # with the continued-processing task (WP-96: no BGProcessingTask
+        # is scheduled -- the backfill path this once named never shipped).
+        # The BackgroundTasks docs don't say whether a continued task needs
+        # it; dropping it risks Sync Now failing "not permitted", which only
+        # a device shows. Remove it only after a device run without it.
         UIBackgroundModes:
           - fetch
           - processing

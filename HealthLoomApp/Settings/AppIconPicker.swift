@@ -87,7 +87,10 @@ struct AppIconSetting {
 @Observable
 @MainActor
 final class AppIconPickerModel {
-    private(set) var selection: AppIconChoice
+    /// The name iOS reports, kept as is: a name this build no longer ships
+    /// (an earlier build's alternate) shows as the default but still has
+    /// to be cleared when the default is chosen (WP-96).
+    private(set) var iconNameInUse: String?
     private(set) var isChanging = false
     private(set) var errorMessage: String?
     let isSupported: Bool
@@ -97,19 +100,24 @@ final class AppIconPickerModel {
     init(setting: AppIconSetting = .live) {
         self.setting = setting
         self.isSupported = setting.isSupported()
-        self.selection = AppIconChoice(alternateIconName: setting.current())
+        self.iconNameInUse = setting.current()
     }
 
-    /// Switches to `choice`. Does nothing if it is already in use or a
-    /// change is under way. The selection moves only once iOS has made the
-    /// change, so a refusal leaves the picker showing the icon in use.
+    /// The row to check: the icon in use, or the default for a name this
+    /// build doesn't ship.
+    var selection: AppIconChoice { AppIconChoice(alternateIconName: iconNameInUse) }
+
+    /// Switches to `choice`. Does nothing if iOS already uses exactly its
+    /// name or a change is under way. The selection moves only once iOS
+    /// has made the change, so a refusal leaves the picker showing the icon
+    /// in use.
     func choose(_ choice: AppIconChoice) async {
-        guard choice != selection, !isChanging else { return }
+        guard choice.alternateIconName != iconNameInUse, !isChanging else { return }
         isChanging = true
         defer { isChanging = false }
         do {
             try await setting.set(choice.alternateIconName)
-            selection = choice
+            iconNameInUse = choice.alternateIconName
             errorMessage = nil
         } catch {
             errorMessage = Self.failureMessage

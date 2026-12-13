@@ -7699,3 +7699,25 @@ latest ignoring the statistic, SDNN preferred in a night, SDNN read dropped, del
 without a grant, restarting before deleting, SDNN dropped from the wipe -- each fails a
 test. Not unit-tested: the Today row's availability query (HealthKit adapter; it reads
 `NightlyHRV.sampleTypes`).
+
+## WP-96 — Lows and nits
+
+From the App Store readiness review: F9, F11 (low), N1–N4 (nits).
+
+- **F9 background modes:** no `BGProcessingTask` is scheduled, so the `processing` comment
+  (an "optional backfill path" that never shipped) was wrong. The mode stays, now noted
+  as covering Sync Now's continued-processing task: the BackgroundTasks docs and headers
+  don't say whether that task needs it, and dropping it could make Sync Now fail "not
+  permitted" -- only a device run shows. Remove it after a device run without it.
+- **F11 portrait only** (owner decision): no landscape layout was ever verified. iPhone
+  only, so the iPad all-orientations rule doesn't apply. Built Info.plist checked:
+  `UISupportedInterfaceOrientations` = portrait.
+- **N1:** project.yml named `AppIconChoiceTests`; the suite is `AppIconPickerTests`.
+- **N2 stale icon name:** the picker keeps the name iOS reports (`iconNameInUse`) and
+  derives the checkmark from it. A name this build doesn't ship (Knotted Heart's old
+  alternate "AppIcon-Heart", from #101) shows as the default and choosing the default now
+  clears it; before, the default looked selected and choosing it did nothing.
+- **N3:** test for that case (the default being the heart was already pinned by
+  `eachChoiceMapsToItsOwnIconName`). Mutation-checked: comparing choices instead of names
+  fails it.
+- **N4:** `MARKETING_VERSION` 1.0.0 (built `CFBundleShortVersionString` checked).
