@@ -34,17 +34,25 @@ struct ActivityDetailView: View {
             let fromHealth = await provider.detail(for: entry, includingRoute: true)
             detail = fromHealth
             // WP-99: the Fitbit's own line, from Google, once it arrives --
-            // the Apple Health data never waits on the network. Read once per
-            // screen: returning to it reuses what came back.
-            if keptOutSamples == nil {
-                keptOutSamples = await appEnvironment.googleActivityReader.keptOutSamples(
+            // the Apple Health data never waits on the network. A complete
+            // read is kept for the screen's life; one cut short (offline,
+            // rate-limited, the screen left mid-read) is tried again on return.
+            let keptOut: [ActivitySample]
+            if let cached = keptOutSamples {
+                keptOut = cached
+            } else {
+                let read = await appEnvironment.googleActivityReader.keptOutSamples(
                     alongside: fromHealth.samples, from: entry.start, to: entry.end,
                     disabled: SyncPreferences().disabledTypes,
                     watchPriority: UserDefaultsWatchPriorityPreference().isWatchPriorityEnabled()
                 )
+                keptOut = read.samples
+                if read.isComplete, !Task.isCancelled {
+                    keptOutSamples = read.samples
+                }
             }
-            if let keptOutSamples, !keptOutSamples.isEmpty {
-                detail?.samples += keptOutSamples
+            if !keptOut.isEmpty {
+                detail?.samples += keptOut
             }
         }
     }

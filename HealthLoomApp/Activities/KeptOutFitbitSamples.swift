@@ -93,6 +93,15 @@ struct GoogleActivityReader: Sendable {
     /// rather than half a line.
     static let maxPages = 20
 
+    /// What a read brought back, and whether it read every stream it set
+    /// out to. Only a complete read is worth keeping for the screen's life:
+    /// one cut short (offline, rate-limited, the screen left mid-read)
+    /// should be tried again next time (WP-99 review R2-1).
+    struct Read: Equatable {
+        let samples: [ActivitySample]
+        let isComplete: Bool
+    }
+
     /// Fitbit samples kept out of Apple Health for `start ..< end`, for the
     /// streams `KeptOutFitbitSamples.streamsToFetch` picks. A stream whose
     /// read fails contributes nothing: half a line would read as the device
@@ -104,8 +113,9 @@ struct GoogleActivityReader: Sendable {
         to end: Date,
         disabled: Set<GoogleDataType>,
         watchPriority: Bool
-    ) async -> [ActivitySample] {
+    ) async -> Read {
         var samples: [ActivitySample] = []
+        var isComplete = true
         let streams = KeptOutFitbitSamples.streamsToFetch(
             alongside: healthSamples, disabled: disabled, watchPriority: watchPriority
         )
@@ -114,12 +124,12 @@ struct GoogleActivityReader: Sendable {
             case .points(let points):
                 samples += KeptOutFitbitSamples.samples(from: points, metric: stream.metric)
             case .skipStream:
-                continue
+                isComplete = false
             case .stopAll:
-                return samples
+                return Read(samples: samples, isComplete: false)
             }
         }
-        return samples
+        return Read(samples: samples, isComplete: isComplete)
     }
 
     private enum ReadOutcome {

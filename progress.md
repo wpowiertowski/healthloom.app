@@ -7859,3 +7859,14 @@ all ten fixed here.
 - F10: the read happens once per screen (`@State`), not on every reappearance.
 Mutation-checked (6): F1, F2, the partial line, F8, F6 and the draw order -- each fails a
 test.
+
+**Review round 2:** all ten ✅/fixed; two new lows fixed here.
+- R2-1: the once-per-screen cache (F10) kept a read cut short -- the screen left mid-read,
+  offline, rate-limited -- so the line never came back on return. `GoogleActivityReader`
+  now returns a `Read` (samples + `isComplete`); the screen shows what came back but caches
+  only a complete read finished while the task wasn't cancelled.
+- R2-2: tests for the page cap (an endless cursor draws nothing after exactly `maxPages`
+  calls) and, parameterized, every error that stops the remaining streams (rate-limited,
+  unauthorized, offline, cancelled) -- each also leaves the read incomplete.
+Mutation-checked (4): the page cap drawing a partial line, offline not stopping, a skipped
+stream or a stopped read counted complete -- each fails a test.

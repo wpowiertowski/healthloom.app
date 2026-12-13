@@ -274,12 +274,24 @@ import Testing
         var pages: [GoogleDataType: [Page]] = [:]
         var failing: [GoogleDataType: GoogleHealthClientError] = [:]
         var failingPage: (type: GoogleDataType, token: String)?
+        /// A type whose cursor never ends: every page points to another.
+        var endlessType: GoogleDataType?
         private(set) var calls: [(GoogleDataType, String?)] = []
 
         func reconcile(type: GoogleDataType, since: Date, until: Date, pageToken: String?) async throws(GoogleHealthClientError) -> Page {
             lock.withLock { calls.append((type, pageToken)) }
             if let error = failing[type] { throw error }
             if let failingPage, failingPage.type == type, failingPage.token == pageToken { throw .server(status: 500) }
+            if endlessType == type {
+                let next = (pageToken.flatMap(Int.init) ?? 0) + 1
+                let time = since.addingTimeInterval(Double(next) * 60)
+                let point = GoogleDataPoint(
+                    id: "endless-\(next)", dataType: type, start: time, end: time,
+                    source: DataSource(platform: "FITBIT", deviceDisplayName: "Charge 6", recordingMethod: "AUTOMATICALLY_RECORDED"),
+                    values: ["bpm": 100]
+                )
+                return Page(points: [point], nextPageToken: String(next))
+            }
             let typePages = pages[type] ?? []
             let index = pageToken.flatMap(Int.init) ?? 0
             return typePages.indices.contains(index) ? typePages[index] : Page(points: [], nextPageToken: nil)
@@ -289,7 +301,7 @@ import Testing
     static let watchHeartRate = ActivitySeriesTests.sample(.heartRate, at: 1, 125, .appleWatch)
     static let watchSteps = ActivitySeriesTests.sample(.steps, at: 1, 40, .appleWatch)
 
-    func read(_ client: PagedClient, _ health: [ActivitySample]) async -> [ActivitySample] {
+    func read(_ client: PagedClient, _ health: [ActivitySample]) async -> GoogleActivityReader.Read {
         await GoogleActivityReader(client: client).keptOutSamples(
             alongside: health, from: Self.start, to: Self.end, disabled: [], watchPriority: true
         )
@@ -351,8 +363,9 @@ import Testing
             Page(points: [Self.point(.heartRate, at: 2, ["bpm": 120])], nextPageToken: nil),
         ]
         client.failing[.steps] = .server(status: 500)
-        let samples = await read(client, [Self.watchHeartRate, Self.watchSteps])
-        #expect(samples.map(\.value) == [110, 120])
+        let result = await read(client, [Self.watchHeartRate, Self.watchSteps])
+        #expect(result.samples.map(\.value) == [110, 120])
+        #expect(!result.isComplete, "a skipped stream is worth reading again")
         #expect(client.calls.map(\.0) == [.heartRate, .heartRate, .steps])
         #expect(client.calls.map(\.1) == [nil, "1", nil])
     }
@@ -366,19 +379,44 @@ import Testing
             Page(points: [Self.point(.heartRate, at: 2, ["bpm": 120])], nextPageToken: nil),
         ]
         client.failingPage = (.heartRate, "1")
-        #expect(await read(client, [Self.watchHeartRate]).isEmpty)
+        #expect(await read(client, [Self.watchHeartRate]).samples.isEmpty)
     }
 
-    // catches (review F8): after Google rate-limits (or the user is signed
-    // out, or offline), every remaining stream retrying and failing the same
-    // way.
-    @Test func aRateLimitStopsTheRemainingStreams() async {
+    // catches (review R2-2): a cursor that never ends drawing what was read
+    // so far once the page cap hits, or reading past the cap.
+    @Test func aStreamThatHitsThePageCapDrawsNothing() async {
         let client = PagedClient()
-        client.failing[.heartRate] = .rateLimited
-        let samples = await read(client, [Self.watchHeartRate, Self.watchSteps])
-        #expect(samples.isEmpty)
+        client.endlessType = .heartRate
+        let result = await read(client, [Self.watchHeartRate])
+        #expect(result.samples.isEmpty)
+        #expect(!result.isComplete)
+        #expect(client.calls.count == GoogleActivityReader.maxPages)
+    }
+
+    // catches (review R2-1): a complete read reported as cut short (read
+    // again on every return), or the reverse.
+    @Test func aFullReadIsComplete() async {
+        let client = PagedClient()
+        client.pages[.heartRate] = [Page(points: [Self.point(.heartRate, at: 1, ["bpm": 110])], nextPageToken: nil)]
+        let result = await read(client, [Self.watchHeartRate])
+        #expect(result.isComplete)
+        #expect(result.samples.map(\.value) == [110])
+    }
+
+    // catches (review F8, R2-2): after Google rate-limits -- or the user is
+    // signed out, offline, or left the screen -- every remaining stream
+    // retrying and failing the same way; and (R2-1) such a read kept as if
+    // complete, so the line never comes back on return.
+    @Test(arguments: [
+        GoogleHealthClientError.rateLimited, .unauthorized, .transport("URLError"), .cancelled,
+    ])
+    func aFailureForEveryStreamStopsTheRest(_ error: GoogleHealthClientError) async {
+        let client = PagedClient()
+        client.failing[.heartRate] = error
+        let result = await read(client, [Self.watchHeartRate, Self.watchSteps])
+        #expect(result.samples.isEmpty)
+        #expect(!result.isComplete)
         #expect(client.calls.map(\.0) == [.heartRate])
-        #expect(GoogleActivityReader.stopsEveryStream(.unauthorized))
         #expect(!GoogleActivityReader.stopsEveryStream(.server(status: 500)))
     }
 
