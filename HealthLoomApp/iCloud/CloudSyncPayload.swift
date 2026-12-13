@@ -64,13 +64,13 @@ nonisolated enum CloudTurnCursorCodec {
     static func decode(_ data: Data) throws -> CKQueryOperation.Cursor {
         do {
             guard let cursor = try NSKeyedUnarchiver.unarchivedObject(ofClass: CKQueryOperation.Cursor.self, from: data) else {
-                throw CloudSyncError.failed("turn pagination cursor could not be decoded")
+                throw CloudSyncError.failed(CloudSyncCopy.cursorUndecodable)
             }
             return cursor
         } catch let syncError as CloudSyncError {
             throw syncError
         } catch {
-            throw CloudSyncError.failed("turn pagination cursor could not be decoded")
+            throw CloudSyncError.failed(CloudSyncCopy.cursorUndecodable)
         }
     }
 }

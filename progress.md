@@ -8009,6 +8009,18 @@ Follow-ups from the WP-101 review (F4, F5).
   `CloudSyncCopy.noConnection(code:)` -- "no connection, CloudKit error N" -- in the retry
   detail; throttling and busy codes keep the bare code.
 
-**Tests:** every `CloudSyncError` case in the wipe's step list reads as words, says to
+**Tests:** every `CloudSyncError` arm in the wipe's step list reads as words, says to
 run the wipe again and never "will retry"; offline codes map to the no-connection detail.
 Mutation-checked: removing the wipe's `CloudSyncError` catch fails the test.
+
+**Review round 1 (independent `/code-review`, reviews/wp-103-review.md):** ships; fixed F1–F5.
+- F1: production never threw `.noAccount`, so a signed-out wipe failed "account or
+  container unavailable (CloudKit error 9)" on every rerun. `deleteAllCloudData` now checks
+  the account after claiming the engine (no sync can slip in) and throws `.noAccount`;
+  tested (no deletes attempted, engine freed).
+- F2: the cursor failures were fragments ("…could not be decoded Run the wipe again");
+  they are sentences now (`CloudSyncCopy.cursorUndecodable` / `cursorUnencodable`).
+- F3: `CloudSyncCopy.runWipeAgain`, one constant every wipe message ends with; the test
+  checks against it.
+- F4: the test covers one error per arm plus the purge, bare-code and cursor messages.
+- F5: `CloudSyncCopy.code(_:)` -- one spelling of "CloudKit error N".

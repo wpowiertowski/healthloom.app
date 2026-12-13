@@ -736,6 +736,21 @@ struct CloudSyncTests {
         #expect(await harness.db.saved(ofType: CloudRecordType.settings).count == 1)
     }
 
+    // catches (WP-103 review F1): a signed-out wipe reaching CloudKit and
+    // failing "account or container unavailable" on every rerun, or the
+    // engine left busy after refusing.
+    @Test("a wipe while signed out of iCloud says so, and leaves the engine free")
+    func signedOutWipeSaysSo() async throws {
+        let harness = try CloudSyncHarness.make()
+        await harness.db.setAccount(.noAccount)
+        let engine = harness.engine()
+        await #expect(throws: CloudSyncError.noAccount) {
+            _ = try await engine.deleteAllCloudData()
+        }
+        #expect(engine.status != .syncing)
+        #expect(await harness.db.deletedRecordNames.isEmpty)
+    }
+
     // catches (stack review R2): the purge's cancellation check throwing a
     // non-retryable or wrong-cause error, or not stopping the walk where it
     // is. A defensive pin: no production caller cancels the wipe or a sync
@@ -1376,7 +1391,7 @@ struct CloudSyncCopyTests {
         #expect(CloudSyncCopy.error(for: .notAuthenticated) == .failed(CloudSyncCopy.unavailable(code: CKError.Code.notAuthenticated.rawValue)))
         #expect(CloudSyncCopy.error(for: .networkUnavailable) == .retryable(CloudSyncCopy.noConnection(code: CKError.Code.networkUnavailable.rawValue)))
         #expect(CloudSyncCopy.error(for: .networkFailure) == .retryable(CloudSyncCopy.noConnection(code: CKError.Code.networkFailure.rawValue)))
-        #expect(CloudSyncCopy.error(for: .zoneBusy) == .retryable("CloudKit error \(CKError.Code.zoneBusy.rawValue)"))
+        #expect(CloudSyncCopy.error(for: .zoneBusy) == .retryable(CloudSyncCopy.code(CKError.Code.zoneBusy.rawValue)))
         #expect(CloudSyncCopy.error(for: .serverRejectedRequest) == .failed(CloudSyncCopy.rejected(code: CKError.Code.serverRejectedRequest.rawValue)))
     }
 
