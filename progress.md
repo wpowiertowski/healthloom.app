@@ -7870,3 +7870,34 @@ test.
   unauthorized, offline, cancelled) -- each also leaves the read incomplete.
 Mutation-checked (4): the page cap drawing a partial line, offline not stopping, a skipped
 stream or a stopped read counted complete -- each fails a test.
+
+## WP-100 — The coach sends the health context once per conversation
+
+Follow-up recorded in WP-86 ("Not changed"): every turn re-sent the full health context,
+so an on-device conversation with a full profile usually hit "conversation full" on its
+second turn; and the on-device per-turn budget was the 4K design-time figure although
+the SDK reports the model's window.
+
+- **Once per conversation:** `HealthContext.contextBlock()` is the context half of
+  `promptBlock` (byte-identical output). The session factory's cached conversation
+  remembers the block its transcript holds (`sentContext` / `recordSentContext`, matched
+  by session identity, so a one-shot insight session or a rebuilt conversation never
+  skips it). A later turn whose block is unchanged sends the message plus
+  `HealthContext.contextUnchangedNote`; changed data sends the full block again. The
+  block is recorded only once a turn completes (`respond` success, or the stream's
+  normalizer finishing); a failed or stopped turn clears it, so the next turn re-sends.
+  The block is still assembled and snapshotted every turn, so the trace stays true.
+- **Budget from the model:** `ModelCatalog.onDeviceContextSize` (live:
+  `SystemLanguageModel.contextSize`) sets the on-device budget to the window less
+  `ContextFit.responseReserve`, never under a quarter of the 4K working figure, which
+  stays the fallback. Cloud tiers keep their figures (their providers report no window).
+
+**Tests:** CoreModel -- the full block is the message plus the context block; the
+follow-up is the message plus the note. CoachKit -- sent once per conversation; a changed
+context is re-sent; a failed turn re-sends; a stream records only on completion (and a
+failed stream re-sends); a one-shot turn and a fresh conversation get the full block; the
+on-device budget follows the window. Mutation-checked (6): always the full block, change
+not detected, a failed turn still counting, a stream recording on any end, the identity
+check dropped, a fixed budget -- each fails a test. (A one-shot guard in the orchestrator
+was an equivalent mutant -- the factory's identity check already covers it -- and was
+removed.)

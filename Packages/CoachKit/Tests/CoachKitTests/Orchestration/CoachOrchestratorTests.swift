@@ -423,6 +423,111 @@ struct CoachOrchestratorTests {
         #expect(sent.hasPrefix("Hi\n\n" + HealthContext.dataFramingSentence))
     }
 
+    // MARK: - WP-100: the health context once per conversation
+
+    /// Seeds (or replaces, newest-first) the profile the next turn assembles.
+    private func seedProfile(_ text: String, into container: ModelContainer) throws {
+        let context = ModelContext(container)
+        context.insert(KnowledgeProfile(sections: [field("test.wp100", text)]))
+        try context.save()
+    }
+
+    /// Every prompt the conversation's sessions received, in order.
+    private func sent(_ recording: RecordingBuild) -> [String] {
+        recording.sessions.flatMap(\.receivedPrompts)
+    }
+
+    // catches: every turn re-sending the whole health context (an on-device
+    // conversation with a full profile filled its window on turn two), or a
+    // later turn sent with no context at all.
+    @Test("a conversation sends its health context once")
+    func contextSentOncePerConversation() async throws {
+        let (orchestrator, container, recording) = try makeOrchestrator()
+        try seedProfile("Steps: 9,000 a day", into: container)
+        _ = try await orchestrator.respond(to: "First")
+        _ = try await orchestrator.respond(to: "Second")
+        let prompts = sent(recording)
+        #expect(prompts.count == 2)
+        #expect(prompts.first?.contains("Steps: 9,000 a day") == true)
+        #expect(prompts.last == HealthContext.followUpBlock(message: "Second"))
+        #expect(recording.builds == 1, "one conversation session")
+    }
+
+    // catches: new data (a sync between turns) never reaching the coach
+    // because the conversation already had "the context".
+    @Test("a changed context is sent again")
+    func changedContextIsResent() async throws {
+        let (orchestrator, container, recording) = try makeOrchestrator()
+        try seedProfile("Steps: 9,000 a day", into: container)
+        _ = try await orchestrator.respond(to: "First")
+        try seedProfile("Steps: 12,000 a day", into: container)
+        _ = try await orchestrator.respond(to: "Second")
+        #expect(sent(recording).last?.contains("Steps: 12,000 a day") == true)
+    }
+
+    // catches: a failed turn (its prompt maybe never in the transcript)
+    // still counting as sent, so the next turn runs without the data.
+    @Test("after a failed turn the context is sent again")
+    func failedTurnResendsContext() async throws {
+        struct Boom: Error {}
+        let recording = RecordingBuild()
+        let (orchestrator, container, _) = try makeOrchestrator(recording: recording)
+        try seedProfile("Steps: 9,000 a day", into: container)
+        _ = try await orchestrator.respond(to: "First")
+        recording.sessions.first?.failure = Boom()
+        _ = try? await orchestrator.respond(to: "Fails")
+        recording.sessions.first?.failure = nil
+        _ = try await orchestrator.respond(to: "Third")
+        #expect(sent(recording).last?.contains("Steps: 9,000 a day") == true)
+    }
+
+    // catches: the streaming chat path recording the context as sent before
+    // the reply completes -- a stopped or failed stream left the next turn
+    // without the data -- or never recording it (every turn full again).
+    @Test("a stream records the context only when it completes")
+    func streamRecordsContextOnCompletion() async throws {
+        struct Boom: Error {}
+        let recording = RecordingBuild()
+        let (orchestrator, container, _) = try makeOrchestrator(recording: recording)
+        try seedProfile("Steps: 9,000 a day", into: container)
+        #expect(try await streamFailure(orchestrator) == nil)
+        #expect(try await streamFailure(orchestrator) == nil)
+        #expect(sent(recording).last == HealthContext.followUpBlock(message: "Hi"))
+        recording.sessions.first?.failure = Boom()
+        _ = try await streamFailure(orchestrator)
+        recording.sessions.first?.failure = nil
+        _ = try await streamFailure(orchestrator)
+        #expect(sent(recording).last?.contains("Steps: 9,000 a day") == true)
+    }
+
+    // catches: a fresh conversation ("Start fresh", a prompt edit) or a
+    // one-shot insight skipping the context because an earlier session had it.
+    @Test("a new conversation or a one-shot turn gets the full context")
+    func newSessionsGetTheFullContext() async throws {
+        let (orchestrator, container, recording) = try makeOrchestrator()
+        try seedProfile("Steps: 9,000 a day", into: container)
+        _ = try await orchestrator.respond(to: "First")
+        _ = try await orchestrator.respond(to: "Insight", purpose: .dailyInsight)
+        #expect(sent(recording).last?.contains("Steps: 9,000 a day") == true)
+        orchestrator.sessions.resetConversation(for: .onDevice)
+        _ = try await orchestrator.respond(to: "Fresh")
+        #expect(sent(recording).last?.contains("Steps: 9,000 a day") == true)
+    }
+
+    // catches: the on-device budget staying at the 4K working figure on a
+    // model that reports its window (8K on iOS 27: context trimmed or an
+    // escalation offered for nothing), a window left without room for the
+    // reply, or a nonsense report starving the turn.
+    @Test("the on-device budget comes from the model's window")
+    func onDeviceBudgetFromContextSize() {
+        #expect(ModelCatalog.onDeviceBudget(contextSize: nil) == ContextAssembler.onDeviceTokenBudget)
+        #expect(ModelCatalog.onDeviceBudget(contextSize: 8_192) == 8_192 - ContextFit.responseReserve)
+        #expect(ModelCatalog.onDeviceBudget(contextSize: 10) == ContextAssembler.onDeviceTokenBudget / 4)
+        let catalog = ModelCatalog(onDeviceAvailable: { true }, onDeviceContextSize: { 8_192 })
+        #expect(catalog.tokenBudget(for: .onDevice) == 8_192 - ContextFit.responseReserve)
+        #expect(catalog.tokenBudget(for: .claude) == ContextAssembler.largeCloudTokenBudget)
+    }
+
     @Test("reply surfaces fields-dropped signal")
     func replySurfacesDidTrim() async throws {
         // Full budget: nothing trimmed, flag false...

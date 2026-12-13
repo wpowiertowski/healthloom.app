@@ -86,8 +86,25 @@ public struct HealthContext: Codable, Sendable, Hashable {
         message: String,
         emptyMessage: String = "(No health context available.)"
     ) -> String {
-        ([message, "", Self.dataFramingSentence]
-            + framedAsData(emptyMessage: emptyMessage))
-            .joined(separator: "\n")
+        [message, "", contextBlock(emptyMessage: emptyMessage)].joined(separator: "\n")
+    }
+
+    /// The context half of `promptBlock`: framing sentence and framed
+    /// fields. WP-100: a conversation sends it once and compares it to
+    /// decide whether a later turn has to send it again.
+    public func contextBlock(emptyMessage: String = "(No health context available.)") -> String {
+        ([Self.dataFramingSentence] + framedAsData(emptyMessage: emptyMessage)).joined(separator: "\n")
+    }
+
+    /// What a later turn in a conversation says instead of repeating an
+    /// unchanged context block (WP-100): every turn used to carry the whole
+    /// block, so an on-device conversation with a full profile ran out of
+    /// room on its second turn.
+    public static let contextUnchangedNote = "(The health context given earlier in this conversation is unchanged.)"
+
+    /// A later turn's prompt while the context is unchanged: the message
+    /// and `contextUnchangedNote`.
+    public static func followUpBlock(message: String) -> String {
+        [message, "", contextUnchangedNote].joined(separator: "\n")
     }
 }
