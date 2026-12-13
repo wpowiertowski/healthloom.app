@@ -88,13 +88,16 @@ final class UITestScriptedCoachSession: CoachSession, @unchecked Sendable {
         }
         let chunks = chunks
         return AsyncThrowingStream { [weak self] continuation in
-            // Half a second per chunk (~3s total): keeps the in-flight
-            // state (stop button, disabled input, streaming bubble)
-            // observable through XCUI's slow polling -- a sub-second stream
-            // routinely finished before the test's stop-button query ran.
+            // A second per chunk (~6s total): keeps the in-flight state
+            // (stop button, disabled input, streaming bubble) observable
+            // through XCUI's slow polling. A sub-second stream routinely
+            // finished before the test's stop-button query ran, and on the
+            // CI runner even ~3s did: sending and finding the user's turn
+            // took 2.5s there, and the stop-button query came after the
+            // stream had ended (PR #111).
             let task = Task {
                 for chunk in chunks {
-                    try? await Task.sleep(for: .milliseconds(500))
+                    try? await Task.sleep(for: .seconds(1))
                     if Task.isCancelled { break }
                     continuation.yield(chunk)
                 }

@@ -43,8 +43,21 @@ final class PromptEditorUITests: XCTestCase {
         XCTAssertTrue(editor.waitForExistence(timeout: 10))
         editor.tap()
         editor.typeText(" UITest edit marker.")
-        anyElement["prompt.save"].tap()
-        XCTAssertTrue(anyElement["prompt.notice"].waitForExistence(timeout: 10))
+        // Put the keyboard away (Done), then tap Save until it answers:
+        // on the CI runner a tap landed while the page was still scrolling
+        // the caret into view, and the scroll swallowed it -- Save was on
+        // screen and enabled, but nothing was saved (PR #111; the same
+        // shape as WipeUITests' tap-until-navigation). A repeat tap is
+        // harmless: Save disables itself once saved.
+        let done = app.buttons["prompt.keyboardDone"]
+        XCTAssertTrue(done.waitForExistence(timeout: 5))
+        done.tap()
+        let notice = anyElement["prompt.notice"]
+        for _ in 0..<3 where !notice.exists {
+            anyElement["prompt.save"].tap()
+            _ = notice.waitForExistence(timeout: 3)
+        }
+        XCTAssertTrue(notice.waitForExistence(timeout: 10))
 
         // Preview shows the exact effective prompt: the edit plus the
         // locked safety suffix.

@@ -17,6 +17,9 @@ import SwiftUI
 
 struct PromptEditorView: View {
     @State private var viewModel: PromptEditorViewModel
+    /// The editor's focus: the keyboard's Done ends it, so Save and Reset
+    /// (under the keyboard while typing) can be reached.
+    @FocusState private var isEditing: Bool
 
     init(viewModel: PromptEditorViewModel) {
         _viewModel = State(initialValue: viewModel)
@@ -38,6 +41,17 @@ struct PromptEditorView: View {
             diffSection
             historySection
         }
+        // Dragging the page also puts the keyboard away.
+        .scrollDismissesKeyboard(.interactively)
+        .toolbar {
+            ToolbarItemGroup(placement: .keyboard) {
+                Spacer()
+                Button("Done") { isEditing = false }
+                    .font(Theme.font(Theme.Step.body, .semibold, relativeTo: .body))
+                    .foregroundStyle(Theme.accent)
+                    .accessibilityIdentifier("prompt.keyboardDone")
+            }
+        }
         .onAppear { viewModel.load() }
         .accessibilityIdentifier("prompt.screen")
     }
@@ -49,6 +63,7 @@ struct PromptEditorView: View {
             ThemedSectionHeader(title: "Your prompt")
             ThemedPanel {
                 TextEditor(text: $viewModel.baseText)
+                    .focused($isEditing)
                     .font(Theme.font(Theme.Step.body, .regular, relativeTo: .body))
                     .foregroundStyle(Theme.ink)
                     .lineSpacing(3)

@@ -7798,3 +7798,14 @@ text, Save/Reset read as grey labels, and the editor used the system font.
   audit) and PromptEditorViewModelTests pass.
 - Not changed: the floating back button over scrolled content is the app-wide pushed
   chrome (`ThemedScreen`), the same on every pushed screen.
+
+**CI fix (PR #111, first run red):** two UI tests failed on the runner only.
+- `PromptEditorUITests`: the result bundle's hierarchy shows Save on screen, enabled and
+  above the keyboard, the Save tap synthesized -- yet nothing saved (history empty, diff
+  showing the edit). The tap landed while the page was still scrolling the caret into
+  view, and the scroll swallowed it. The screen gains a keyboard Done button (and drag to
+  dismiss); the test taps Done, then Save until the notice appears (up to 3; Save
+  disables itself once saved).
+- `CoachUITests` (untouched by this PR): the scripted ~3 s reply had finished before the
+  test looked for the stop button -- sending and finding the user's turn took 2.5 s on
+  the runner. Scripted chunks are now 1 s apart (~6 s); the full-reply waits are 20 s.
