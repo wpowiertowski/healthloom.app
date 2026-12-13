@@ -43,6 +43,26 @@ public final class KnowledgeStore {
         .steps, .dailyRestingHeartRate, .heartRateVariability, .sleep, .exercise,
     ]
 
+    /// What the coach profile summarizes, per source type -- what a cloud
+    /// tier receives with every message, beside the tools' data
+    /// (`CoachTools.healthDataSent`). THE list the cloud-AI consent sheet
+    /// names (App Store Guideline 5.1.2(i)); `optIn` marks the clinical
+    /// types, whose fields only count records and are sent only when the
+    /// user includes them (`excludedFromAI` defaults on). A test pins one
+    /// entry per type the profile reads: `readDataTypes` and
+    /// `localOnlyTypes`.
+    public static let profileDataSent: [(type: GoogleDataType, data: String, optIn: Bool)] = [
+        (.steps, "steps", false),
+        (.dailyRestingHeartRate, "resting heart rate", false),
+        (.heartRateVariability, "heart rate variability", false),
+        (.sleep, "sleep", false),
+        (.exercise, "workouts", false),
+        (.activeZoneMinutes, "Fitbit Active Zone Minutes", false),
+        (.activeMinutes, "Fitbit Active Minutes", false),
+        (.electrocardiogram, "ECG recordings", true),
+        (.irregularRhythmNotification, "irregular rhythm notifications", true),
+    ]
+
     /// `ProfileField.source` value marking a field as a user-pinned
     /// correction (WP-19 step 2 / WP-30's future "Correct" UI): `refresh()`
     /// never overwrites a field carrying this source, regardless of what
@@ -51,6 +71,12 @@ public final class KnowledgeStore {
     /// writes fields with this source; this WP only guarantees they survive
     /// once written -- see `refresh()`'s doc comment.
     public static let correctionSourceLabel = "User correction"
+
+    /// The types HealthKit can't hold, read from the app's own store: one
+    /// profile field each when they have samples.
+    static var localOnlyTypes: [GoogleDataType] {
+        GoogleDataType.allCases.filter { $0.writability == .localOnly }
+    }
 
     // Internal (not private): the steps/workouts tools clamp to these same
     // windows so each schema promises only what the store caches -- one
@@ -244,12 +270,11 @@ public final class KnowledgeStore {
         // and code review (2026-09-01) (upper-bounded at `now`, so a
         // future-dated sample ages out; a fetch failure propagates rather
         // than erasing previously derived fields).
-        let localOnlyTypes = GoogleDataType.allCases.filter { $0.writability == .localOnly }
         let local = try await LocalKnowledgeReader(modelContainer: modelContainer).read(
             exerciseSince: workoutsStart,
             localOnlySince: localOnlyStart,
             now: now,
-            localOnlyTypes: localOnlyTypes,
+            localOnlyTypes: Self.localOnlyTypes,
             windowDays: Self.localOnlyWindowDays
         )
         let fetchedExerciseSupplements = local.exerciseSupplements

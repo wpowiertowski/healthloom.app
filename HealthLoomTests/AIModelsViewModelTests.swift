@@ -342,7 +342,35 @@ struct AIModelsViewModelTests {
             for entry in CoachTools.healthDataSent {
                 #expect(leaves.contains(entry.data), "\(tier) leaves out \(entry.tool)")
             }
+            // Stack review F2: the profile's summaries go with every
+            // message too -- named, clinical ones as opt-in.
+            for entry in KnowledgeStore.profileDataSent {
+                #expect(leaves.contains(entry.data), "\(tier) leaves out the profile's \(entry.type)")
+            }
+            #expect(leaves.contains("only if you include them"))
         }
+    }
+
+    // catches (stack review F5): after the wording changed, a Claude the
+    // user had turned on still showing ON while its consent no longer
+    // counts -- the first tap turned it off, and only a second one asked
+    // for the new consent.
+    @Test("a tier whose consent lapsed shows off, and turning it on asks")
+    func lapsedConsentShowsOffAndAsks() async throws {
+        let ephemeral = try makeSuite()
+        let suite = ephemeral.defaults
+        let (viewModel, settings, _) = makeViewModel(suite: suite)
+        settings.setTurnedOn(true, for: .privateCloudCompute)
+        suite.set(Date.now.timeIntervalSince1970, forKey: TierSettingsStore.consentKey(for: .privateCloudCompute))
+        suite.set(TierConsentCopy.version - 1, forKey: TierSettingsStore.consentVersionKey(for: .privateCloudCompute))
+        settings.resyncFromDefaults()
+        await viewModel.refresh()
+
+        #expect(!(try row(.privateCloudCompute, in: viewModel).isTurnedOn))
+        viewModel.setTurnedOn(true, for: .privateCloudCompute)
+        #expect(viewModel.sheet == .consent(.privateCloudCompute))
+        viewModel.acceptConsent()
+        #expect(try row(.privateCloudCompute, in: viewModel).isTurnedOn)
     }
 
     // catches (WP-93): someone who agreed to the old, narrower wording
@@ -353,11 +381,11 @@ struct AIModelsViewModelTests {
         let ephemeral = try makeSuite()
         let suite = ephemeral.defaults
         // A pre-versioning consent: a date, no version.
-        suite.set(Date(timeIntervalSince1970: 1_790_000_000).timeIntervalSince1970, forKey: "tierConsent.claude")
+        suite.set(Date(timeIntervalSince1970: 1_790_000_000).timeIntervalSince1970, forKey: TierSettingsStore.consentKey(for: .claude))
         let settings = TierSettingsStore(defaults: suite)
         #expect(!settings.hasConsent(for: .claude))
         // An older version counts as no consent too.
-        suite.set(TierConsentCopy.version - 1, forKey: "tierConsentVersion.claude")
+        suite.set(TierConsentCopy.version - 1, forKey: TierSettingsStore.consentVersionKey(for: .claude))
         settings.resyncFromDefaults()
         #expect(!settings.hasConsent(for: .claude))
 

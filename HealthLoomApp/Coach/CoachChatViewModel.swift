@@ -277,8 +277,14 @@ final class CoachChatViewModel {
             availability = await deps.availability.current()
             // A stream already in flight means a send already passed every
             // gate: skip best-effort warm-up (notably `prewarm()` on the
-            // busy shared session) and let it finish undisturbed.
-            guard availability == .available, !isResponding else { return }
+            // busy shared session) and let it finish undisturbed. Only the
+            // on-device tier needs the on-device model: Claude without
+            // Apple Intelligence still needs the profile built here (the
+            // stack review's F3 -- its turns otherwise carried no health
+            // context).
+            guard !Self.onDeviceAvailabilityBlocks(tier: selectedTier, availability: availability),
+                  !isResponding
+            else { return }
             if KnowledgeRefreshThrottle.shouldFire(
                 lastFiredAt: lastWarmupRefreshAt,
                 now: .now,

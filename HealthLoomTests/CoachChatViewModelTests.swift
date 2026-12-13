@@ -46,7 +46,8 @@ final class CoachChatFixture {
 private func makeCoachViewModel(
     session: any CoachSession,
     availability: CoachAvailability = .available,
-    container: ModelContainer? = nil
+    container: ModelContainer? = nil,
+    claudeEnabled: Bool = false
 ) throws -> CoachChatFixture {
     let container = try container ?? CoreModel.makeContainer(inMemory: true)
     // Round-3 item 12: the holder rides in the fixture (same
@@ -54,6 +55,17 @@ private func makeCoachViewModel(
     // own defaults ref, so a fixture temporary at the call site is
     // safe (init pre-clean + janitor backstop — see TierSwitcher).
     let ephemeral = try EphemeralDefaults(prefix: "coachchat")
+    let settings = TierSettingsStore(defaults: ephemeral.defaults)
+    let gates = CloudGateCache()
+    if claudeEnabled {
+        // Enabled the way production does it (consent, key, toggle),
+        // remembered as the chat's tier.
+        settings.recordConsent(for: .claude)
+        gates.setConsent(true, for: .claude)
+        gates.setKeyPresent(true, for: .claude)
+        settings.setTurnedOn(true, for: .claude)
+        settings.setChatTier(.claude)
+    }
     let store = KnowledgeStore(
         modelContainer: container,
         healthReadStore: EmptyReadStore(),
@@ -65,9 +77,15 @@ private func makeCoachViewModel(
         prompts: PromptManager(modelContainer: container),
         assembler: ContextAssembler(modelContainer: container),
         factory: CoachSessionFactory(build: { _, _, _ in session }),
+        wiredTiers: claudeEnabled ? [.onDevice, .claude] : [.onDevice],
         availability: FixedCoachAvailabilityChecker(availability: availability),
-        tierSettings: TierSettingsStore(defaults: ephemeral.defaults),
-        tierCatalog: ModelCatalog(onDeviceAvailable: { true }),
+        tierSettings: settings,
+        tierCatalog: ModelCatalog(
+            onDeviceAvailable: { true },
+            hasConsent: { gates.hasConsent($0) },
+            hasKey: { gates.hasKey($0) },
+            liveTiers: [.onDevice, .claude]
+        ),
         workouts: .noWorkouts
     ))
     return CoachChatFixture(viewModel: viewModel, ephemeral: ephemeral)
@@ -243,6 +261,38 @@ struct CoachChatViewModelTests {
         // enablement (no key in this fixture) -- not at the on-device one.
         #expect(viewModel.send("hi") == false)
         #expect(viewModel.errorMessage?.contains(ModelTier.claude.displayName) == true)
+    }
+}
+
+@MainActor
+@Suite("Coach warm-up without Apple Intelligence")
+struct CoachWarmupTierTests {
+    // catches (stack review F3): the warm-up -- the only regular profile
+    // refresh -- skipped whenever the on-device model is unavailable, so
+    // Claude on a device without Apple Intelligence answered every turn
+    // with no health context.
+    @Test("Claude warms up on a device without Apple Intelligence")
+    func claudeWarmsUpWithoutAppleIntelligence() async throws {
+        let probe = PrewarmProbeSession()
+        let fixture = try makeCoachViewModel(session: probe, availability: .deviceNotEligible, claudeEnabled: true)
+        let viewModel = fixture.viewModel
+        #expect(viewModel.selectedTier == .claude)
+        viewModel.onAppear()
+        try await waitForCondition({ probe.prewarmCount > 0 }, timeout: 2)
+        #expect(probe.prewarmCount == 1)
+    }
+
+    // catches: the on-device tier warming up (and refreshing) on a device
+    // that can't run it.
+    @Test("on-device doesn't warm up without Apple Intelligence")
+    func onDeviceSkipsWarmupWithoutAppleIntelligence() async throws {
+        let probe = PrewarmProbeSession()
+        let fixture = try makeCoachViewModel(session: probe, availability: .deviceNotEligible)
+        let viewModel = fixture.viewModel
+        viewModel.onAppear()
+        try await waitForCondition({ viewModel.availability == .deviceNotEligible }, timeout: 2)
+        try await Task.sleep(for: .milliseconds(200))
+        #expect(probe.prewarmCount == 0)
     }
 }
 

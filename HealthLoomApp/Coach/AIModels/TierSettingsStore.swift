@@ -53,12 +53,12 @@ final class TierSettingsStore {
 
     private static let chatTierKey = "chatTier"
 
-    private static func consentKey(for tier: ModelTier) -> String {
+    static func consentKey(for tier: ModelTier) -> String {
         "tierConsent.\(tier.rawValue)"
     }
 
     /// WP-93: the consent copy's version the user agreed to.
-    private static func consentVersionKey(for tier: ModelTier) -> String {
+    static func consentVersionKey(for tier: ModelTier) -> String {
         "tierConsentVersion.\(tier.rawValue)"
     }
 

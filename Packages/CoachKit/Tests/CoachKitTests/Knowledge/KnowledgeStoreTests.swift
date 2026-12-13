@@ -453,3 +453,22 @@ struct KnowledgeStoreExclusionErrorTests {
         }
     }
 }
+
+@MainActor
+@Suite("KnowledgeStore.profileDataSent")
+struct ProfileDataSentTests {
+    // catches (stack review F2): the cloud-AI consent sheet's profile list
+    // leaving out a type the profile summarizes (it named only "the profile
+    // details you've entered" while steps, vitals, sleep, workouts and
+    // Fitbit minutes went with every message), or a clinical type listed
+    // as always sent.
+    @Test func namesEveryTypeTheProfileReads() {
+        let listed = KnowledgeStore.profileDataSent.map(\.type.rawValue)
+        let read = (KnowledgeStore.readDataTypes + KnowledgeStore.localOnlyTypes).map(\.rawValue)
+        #expect(listed.sorted() == read.sorted())
+        for entry in KnowledgeStore.profileDataSent {
+            #expect(entry.optIn == isClinicalType(entry.type), "\(entry.type)")
+            #expect(!entry.data.isEmpty)
+        }
+    }
+}

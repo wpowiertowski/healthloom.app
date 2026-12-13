@@ -45,12 +45,24 @@ struct TierConsentCopy: Sendable, Equatable {
     /// the copy changes what it says leaves the device.
     static let version = 2
 
-    /// What a cloud tier receives, for every cloud tier: messages, profile,
-    /// and the Apple Health data the coach's tools read
-    /// (`CoachTools.healthDataSent`, one entry per tool).
-    static let offDeviceData =
-        "Your messages, the profile details you've entered, and the Apple Health data the coach looks up to answer you: "
-        + CoachTools.healthDataSent.map(\.data).formatted(.list(type: .and)) + "."
+    /// What a cloud tier receives, for every cloud tier: messages; the
+    /// coach profile -- what the user entered and the summaries
+    /// `KnowledgeStore.profileDataSent` lists, clinical ones only when
+    /// included; and the Apple Health data the coach's tools read
+    /// (`CoachTools.healthDataSent`, one entry per tool). Lists join in
+    /// English whatever the device's language, like the rest of the copy.
+    static let offDeviceData: String = {
+        let profile = KnowledgeStore.profileDataSent
+        return "Your messages; your coach profile — what you've entered and summaries of your recent "
+            + englishList(profile.filter { !$0.optIn }.map(\.data))
+            + " (how many " + englishList(profile.filter(\.optIn).map(\.data)) + " you have, only if you include them)"
+            + "; and the Apple Health data the coach looks up to answer you: "
+            + englishList(CoachTools.healthDataSent.map(\.data)) + "."
+    }()
+
+    private static func englishList(_ items: [String]) -> String {
+        items.formatted(.list(type: .and).locale(Locale(identifier: "en")))
+    }
 
     static func forTier(_ tier: ModelTier) -> TierConsentCopy? {
         switch tier {
@@ -239,7 +251,10 @@ final class AIModelsViewModel {
 
     func rows() -> [TierRow] {
         ModelTier.allCases.map { tier in
+            // A tier turned on before its consent lapsed (a wording change,
+            // WP-93) shows off, so turning it on asks for consent at once.
             let turnedOn = deps.settings.isTurnedOn(tier)
+                && (!tier.requiresConsent || deps.settings.hasConsent(for: tier))
             return TierRow(
                 tier: tier,
                 isTurnedOn: turnedOn,
