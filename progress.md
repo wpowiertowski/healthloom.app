@@ -7951,3 +7951,13 @@ fixes taken.
   wipe. F6: the comment calls it a defensive pin (nothing cancels the wipe today).
 - Follow-ups (pre-existing): F4 -- the wipe ledger shows `CloudSyncError` as an enum dump;
   F5 -- offline CloudKit codes could name the cause in the retry detail.
+
+## WP-102 — Morning insights use the serving tier's window
+
+Follow-up from the WP-100 review: `MorningInsightRunner` assembled its context with the
+assembler's default budget -- the on-device 4K figure -- on every tier, so a PCC or Claude
+insight was trimmed to what a 4K model holds. It now passes
+`deps.catalog.tokenBudget(for: tier)` (on-device: half the reported window, per WP-100).
+
+**Test:** a 60-field profile is trimmed on-device and sent whole on Claude (via the
+persisted `sourceFields`). Mutation-checked: dropping the budget argument fails it.

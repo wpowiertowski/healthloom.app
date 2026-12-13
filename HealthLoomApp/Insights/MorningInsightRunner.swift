@@ -132,9 +132,13 @@ struct MorningInsightRunner {
             guard await deps.routeTier() == tier else { return .skipped(.tierChangedMidFlight) }
 
             let instructions = try deps.promptManager.effectivePrompt()
+            // The serving tier's own window (WP-102): the assembler's default
+            // is the on-device figure, which trimmed a PCC or Claude
+            // insight's context to a fraction of what that tier can take.
             let context = try deps.assembler.assemble(
                 for: .dailyInsight,
                 now: now,
+                tokenBudget: deps.catalog.tokenBudget(for: tier),
                 promptTokens: PromptManager.estimatedTokens(for: instructions)
             )
             let session = deps.factory.makeSession(

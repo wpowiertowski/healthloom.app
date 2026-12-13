@@ -382,6 +382,38 @@ struct MorningInsightRunnerTests {
         try context.save()
     }
 
+    // catches (WP-102): an insight on a cloud tier assembled under the
+    // on-device budget -- its context trimmed to what a 4K model holds,
+    // although the tier takes far more.
+    @Test("the insight's context fits the serving tier's window") func insightUsesTheTiersBudget() async throws {
+        func fieldsSent(on tier: ModelTier) async throws -> Int {
+            let container = try CoreModel.makeContainer(inMemory: true)
+            let ephemeral = try Self.makeDefaults()
+            let now = try #require(Self.at("2026-09-08 08:00"))
+            try seedSync(container: container, at: try #require(Self.at("2026-09-08 06:00")))
+            let context = ModelContext(container)
+            context.insert(KnowledgeProfile(sections: (0 ..< 60).map { i in
+                ProfileField(
+                    key: "test.bulky.\(i)", displayText: String(repeating: "datum \(i) ", count: 40),
+                    source: "HealthKit", asOf: now
+                )
+            }))
+            try context.save()
+            let (runner, _) = makeRunner(
+                container: container, defaults: ephemeral.defaults, enabled: true,
+                notifier: StubInsightNotifier(status: .authorized), tier: TierScript([tier, tier]),
+                inputs: Self.signalInputs(), now: now
+            )
+            #expect(await runner.runIfDue() == .ran(tier: tier))
+            let insight = try #require(try ModelContext(container).fetch(FetchDescriptor<DerivedInsight>()).first)
+            return insight.sourceFields.count
+        }
+        let onDevice = try await fieldsSent(on: .onDevice)
+        let claude = try await fieldsSent(on: .claude)
+        #expect(onDevice < 60, "the on-device window trims a profile this size")
+        #expect(claude == 60)
+    }
+
     @Test("full run persists, notifies redacted, and records") func fullRun() async throws {
         let container = try CoreModel.makeContainer(inMemory: true)
         let ephemeral1 = try Self.makeDefaults()
