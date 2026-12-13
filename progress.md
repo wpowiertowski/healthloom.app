@@ -7938,3 +7938,16 @@ From the App Store stack review's round 2 (R2) and the WP-89 review (N5).
   cancels the wipe mid-walk and expects `.retryable(CloudSyncCopy.chatPurgeCancelled)`.
   Mutation-checked: that mutant now fails the test.
 - **N5:** `ForegroundSync.resumeRequestedSync`'s doc comment reflowed.
+
+**Review round 1 (independent `/code-review`, reviews/wp-101-review.md):** ships; test
+fixes taken.
+- F1: the stub's turn-page hold had no escape -- a forgotten release hung the whole suite.
+  The hold now releases itself when the caller is cancelled, and `releaseTurnPage()` also
+  cancels a hold not yet reached. Checked: deleting the test's release no longer hangs
+  (the test finishes in seconds).
+- F2: the test pins where the walk stops (one page served, the seeded turn deleted);
+  checking the cancel only every other page now fails it.
+- F3: the wait is a 5 s deadline, and a missed hold fails the test instead of awaiting the
+  wipe. F6: the comment calls it a defensive pin (nothing cancels the wipe today).
+- Follow-ups (pre-existing): F4 -- the wipe ledger shows `CloudSyncError` as an enum dump;
+  F5 -- offline CloudKit codes could name the cause in the retry detail.
