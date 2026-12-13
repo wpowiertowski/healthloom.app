@@ -419,7 +419,7 @@ public final class CoachOrchestrator: Sendable {
     /// signature -- and every existing call site -- is untouched. Internal
     /// (not private) so tests can drive the suppressed-overflow arm, which
     /// is unreachable through `respond` with production budgets (the 10KB
-    /// prompt cap fits the 4K window with room to spare -- over-budget only
+    /// prompt cap fits the on-device budget with room to spare -- over-budget only
     /// fires on explicit test budgets).
     func runTurn(
         to message: String,

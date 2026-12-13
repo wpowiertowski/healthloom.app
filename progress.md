@@ -7885,18 +7885,20 @@ the SDK reports the model's window.
   skips it). A later turn whose block is unchanged sends the message plus
   `HealthContext.contextUnchangedNote`; changed data sends the full block again. The
   block is recorded only once a turn completes (`respond` success, or the stream's
-  normalizer finishing); a failed or stopped turn clears it, so the next turn re-sends.
+  normalizer finishing); a failed or stopped turn records nothing, so a block that never
+  completed is sent again (round 1, F2: an earlier "clear on failure" was removed).
   The block is still assembled and snapshotted every turn, so the trace stays true.
 - **Budget from the model:** `ModelCatalog.onDeviceContextSize` (live:
-  `SystemLanguageModel.contextSize`) sets the on-device budget to the window less
-  `ContextFit.responseReserve`, never under a quarter of the 4K working figure, which
-  stays the fallback. Cloud tiers keep their figures (their providers report no window).
+  `SystemLanguageModel.contextSize`) sets the on-device budget to half the window after
+  `ContextFit.responseReserve` (round 1, F1), never under a quarter of the 4K working
+  figure, which stays the fallback. Cloud tiers keep their figures (their providers report no window).
 
 **Tests:** CoreModel -- the full block is the message plus the context block; the
 follow-up is the message plus the note. CoachKit -- sent once per conversation; a changed
-context is re-sent; a failed turn re-sends; a stream records only on completion (and a
-failed stream re-sends); a one-shot turn and a fresh conversation get the full block; the
-on-device budget follows the window. Mutation-checked (6): always the full block, change
+context is re-sent; a failed first turn re-sends and a failed follow-up keeps the record;
+a stream records only on completion; Stop during the first reply re-sends; each tier keeps
+its own record across a switch; a one-shot turn and a fresh conversation get the full
+block; the on-device budget is half the window after the reserve (as of round 1). Mutation-checked (6): always the full block, change
 not detected, a failed turn still counting, a stream recording on any end, the identity
 check dropped, a fixed budget -- each fails a test. (A one-shot guard in the orchestrator
 was an equivalent mutant -- the factory's identity check already covers it -- and was
@@ -7919,3 +7921,9 @@ without the data; fixed F1–F6.
   above is unchanged.)".
 - Follow-up (pre-existing, not this WP): `MorningInsightRunner` still passes the fixed 4K
   budget on every tier.
+
+**Review round 2:** ship; F1–F6 ✅ (all four mutants killed; the Stop test fails 10/10
+without the cancellation check). Doc fixes: N1 -- `noContextMessage` no longer sits under
+`promptBlock`'s doc comment; N2 -- this note and an orchestrator comment ("4K window")
+corrected. N3 (the Stop test waits a fixed number of yields, not on a signal) noted, not
+changed: it can't fail the real code.
