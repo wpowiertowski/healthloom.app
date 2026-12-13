@@ -51,7 +51,7 @@ final class CoachUITests: XCTestCase {
 
         // ...and the scripted reply's chunks join into the full reply.
         XCTAssertTrue(
-            app.staticTexts["Scripted coach reply: rest well and hydrate."].waitForExistence(timeout: 10)
+            app.staticTexts["Scripted coach reply: rest well and hydrate."].waitForExistence(timeout: 20)
         )
 
         app.terminate()
@@ -81,7 +81,7 @@ final class CoachUITests: XCTestCase {
         input.typeText("UITest trace \(UUID().uuidString)")
         anyElement["chat.send"].tap()
         XCTAssertTrue(
-            app.staticTexts["Scripted coach reply: rest well and hydrate."].waitForExistence(timeout: 10)
+            app.staticTexts["Scripted coach reply: rest well and hydrate."].waitForExistence(timeout: 20)
         )
         // Wait for the stream to finish: the reply text above also matches
         // the mid-stream draft, so the stop button's *disappearance* (not

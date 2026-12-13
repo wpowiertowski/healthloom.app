@@ -7776,3 +7776,36 @@ read as the point of the app.
 - **Unchanged on purpose:** the coach's own safety suffix ("I am a wellness coach…") -- that
   is the coach describing itself inside the chat -- and the coach's tab and screens.
 - **Privacy policy page:** the same reframing was sent to the docker session for PR #46.
+
+## WP-98 — Coach Prompt screen, laid out like Settings
+
+Owner request (2026-12-13, TestFlight screenshot). `PromptEditorView` placed text straight
+inside `ThemedPanel`, which adds no padding, so titles, the token count, the whitespace
+note and Save/Reset sat on the panel edge. The diff and history panels shrank to their
+text, Save/Reset read as grey labels, and the editor used the system font.
+
+- Each part is a `ThemedSectionHeader` over a full-width panel with 16 pt rows: Your
+  prompt, What the coach receives, Changes from the default, Version history.
+- The editor uses the theme type on the panel surface. Its footer holds the token count,
+  the trimming note, and Reset and Save as 44 pt buttons (Save in the accent colour; both
+  dimmed while there is nothing to do).
+- The preview and the safety section share one panel; the safety part is tinted and
+  labelled with a lock ("Safety section · always added").
+- History rows are divided, show the time as well as the date, and Restore is an accent
+  button.
+- The blurb calls the coach optional (WP-97 framing).
+- Every accessibility identifier is unchanged. PromptEditorUITests (with its hit-region
+  audit) and PromptEditorViewModelTests pass.
+- Not changed: the floating back button over scrolled content is the app-wide pushed
+  chrome (`ThemedScreen`), the same on every pushed screen.
+
+**CI fix (PR #111, first run red):** two UI tests failed on the runner only.
+- `PromptEditorUITests`: the result bundle's hierarchy shows Save on screen, enabled and
+  above the keyboard, the Save tap synthesized -- yet nothing saved (history empty, diff
+  showing the edit). The tap landed while the page was still scrolling the caret into
+  view, and the scroll swallowed it. The screen gains a keyboard Done button (and drag to
+  dismiss); the test taps Done, then Save until the notice appears (up to 3; Save
+  disables itself once saved).
+- `CoachUITests` (untouched by this PR): the scripted ~3 s reply had finished before the
+  test looked for the stop button -- sending and finding the user's turn took 2.5 s on
+  the runner. Scripted chunks are now 1 s apart (~6 s); the full-reply waits are 20 s.
