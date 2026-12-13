@@ -435,6 +435,38 @@ struct WipeCoordinatorTests {
         #expect(coordinator.isFinished)
     }
 
+    // catches (WP-103): the iCloud step's failure shown as an enum dump
+    // (`retryable("CloudKit error 3")`) or promising a retry the wipe
+    // never makes.
+    @Test("an iCloud failure reads as words in the step list")
+    func cloudFailureReadsAsWords() async {
+        let errors: [CloudSyncError] = [
+            .noAccount, .retryable(CloudSyncCopy.noConnection(code: 3)), .failed(CloudSyncCopy.rejected(code: 15)),
+            .missingField("x"), .wipeBlockedBySync,
+        ]
+        for error in errors {
+            let coordinator = WipeCoordinator(
+                deps: WipeCoordinator.Dependencies(
+                    revokeGoogle: { .nothingStored },
+                    deleteAllKeys: {},
+                    deleteHealthKit: { [:] },
+                    deleteCloudKit: { throw error },
+                    deleteStore: { [] },
+                    resetDefaults: {}
+                ),
+                includeHealthKit: false
+            )
+            await coordinator.run()
+            guard case .failed(let detail) = coordinator.states[.cloudKit] else {
+                Issue.record("the iCloud step should fail for \(error)")
+                continue
+            }
+            #expect(detail == CloudSyncCopy.wipeStepDetail(for: error))
+            #expect(detail.contains("run the wipe again") || detail.contains("Run the wipe again"), "\(error)")
+            #expect(!detail.contains("("+"\"") && !detail.contains("retryable") && !detail.contains("will retry"), "\(error)")
+        }
+    }
+
     @Test("opting out marks HealthKit skipped, not failed")
     func healthKitOptOut() async {
         var hkCalls = 0

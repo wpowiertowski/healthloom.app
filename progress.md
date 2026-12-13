@@ -7980,3 +7980,35 @@ Mutation-checked: a PCC-blind runner and a removed prompt guard each fail a test
   size PCC from `PrivateCloudComputeLanguageModel.contextSize` with the same estimator
   margin (F4: at the measured ratio PCC's 32K figure overflows from ~20K estimated);
   drop `assemble`'s on-device default (F6).
+**Review round 1 (independent `/code-review`, reviews/wp-102-review.md):** approve; fixed
+F1–F3 and F5.
+- F1: an on-device insight got the conversation's halved budget though it shares the window
+  with nothing but its reply. `ModelCatalog.tokenBudget(for:purpose:)` now takes the
+  session purpose (no default, so no caller takes the other's figure): a one-shot request
+  gets the whole window less the reply reserve on-device; conversations keep the even split.
+- F2: the test runs on PCC (the tier insights actually use) and on-device with an injected
+  8K window, against the 4K fallback.
+- F3: the wording above says PCC, not Claude.
+- F5: a prompt that leaves no room for health context in the window skips the insight
+  (`.promptTooLong`) instead of sending one about nothing; tested.
+- Mutation-checked (3): a PCC-blind runner (the reviewer's surviving M2), the one-shot
+  budget halved, the prompt guard removed -- each fails a test.
+- Follow-ups: F4 -- size PCC from `PrivateCloudComputeLanguageModel.contextSize` less a
+  reply reserve (chat uses the same 32K figure today); F6 -- drop `assemble`'s on-device
+  default budget.
+## WP-103 — iCloud errors in words: the wipe's step list and an offline cause
+
+Follow-ups from the WP-101 review (F4, F5).
+- **F4:** the wipe's iCloud step showed a `CloudSyncError` as its enum dump
+  (`retryable("CloudKit error 3")`), against the step ledger's own "never enum-debug"
+  rule. `CloudSyncCopy.wipeStepDetail(for:)` words every case -- the cause and "run the
+  wipe again" (the wipe isn't retried for the user, so never "will retry") -- and
+  `WipeCoordinator` catches `CloudSyncError` to use it. The status strings `handle` used
+  inline (`unexpectedData`, `wipeCollided`) are constants now, the latter shared.
+- **F5:** offline CloudKit codes (network unavailable/failure) carry
+  `CloudSyncCopy.noConnection(code:)` -- "no connection, CloudKit error N" -- in the retry
+  detail; throttling and busy codes keep the bare code.
+
+**Tests:** every `CloudSyncError` case in the wipe's step list reads as words, says to
+run the wipe again and never "will retry"; offline codes map to the no-connection detail.
+Mutation-checked: removing the wipe's `CloudSyncError` catch fails the test.

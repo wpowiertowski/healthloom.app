@@ -1374,7 +1374,9 @@ struct CloudSyncCopyTests {
     // forever), and transient network failures surfaced as permanent.
     @Test func classifiesCloudKitCodes() {
         #expect(CloudSyncCopy.error(for: .notAuthenticated) == .failed(CloudSyncCopy.unavailable(code: CKError.Code.notAuthenticated.rawValue)))
-        #expect(CloudSyncCopy.error(for: .networkUnavailable) == .retryable("CloudKit error \(CKError.Code.networkUnavailable.rawValue)"))
+        #expect(CloudSyncCopy.error(for: .networkUnavailable) == .retryable(CloudSyncCopy.noConnection(code: CKError.Code.networkUnavailable.rawValue)))
+        #expect(CloudSyncCopy.error(for: .networkFailure) == .retryable(CloudSyncCopy.noConnection(code: CKError.Code.networkFailure.rawValue)))
+        #expect(CloudSyncCopy.error(for: .zoneBusy) == .retryable("CloudKit error \(CKError.Code.zoneBusy.rawValue)"))
         #expect(CloudSyncCopy.error(for: .serverRejectedRequest) == .failed(CloudSyncCopy.rejected(code: CKError.Code.serverRejectedRequest.rawValue)))
     }
 

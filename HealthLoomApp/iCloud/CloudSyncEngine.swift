@@ -248,6 +248,36 @@ nonisolated enum CloudSyncCopy {
     static let chatPurgeCancelled = "clearing old coach chats was interrupted"
     static let chatPurgeUnsettled = "iCloud kept listing more old coach chats to clear"
 
+    /// A retry detail that names the cause when it is the connection
+    /// (WP-103): "iCloud unreachable" used to say so for every failure.
+    static func noConnection(code: Int) -> String {
+        "no connection, CloudKit error \(code)"
+    }
+
+    /// The structural failures' wording (retrying can't help).
+    static let unexpectedData = "iCloud sync encountered unexpected data. Local data is unaffected."
+    static let wipeCollided = "Wipe collided with an in-flight sync — run the wipe again."
+
+    /// A sync error as the wipe's iCloud step shows it (WP-103): the cause
+    /// in plain words and what to do. The wipe isn't retried for the user,
+    /// so it never says "will retry"; it never shows the error's enum
+    /// form either (the step ledger used to read `retryable("CloudKit
+    /// error 3")`).
+    static func wipeStepDetail(for error: CloudSyncError) -> String {
+        switch error {
+        case .noAccount:
+            "Not signed in to iCloud — sign in and run the wipe again to delete iCloud data."
+        case .retryable(let detail):
+            "iCloud didn't finish (\(detail)) — run the wipe again."
+        case .failed(let message):
+            "\(message) Run the wipe again."
+        case .rejectedFields, .unknownRecordType, .newerSchema, .missingField:
+            "iCloud returned unexpected data — run the wipe again."
+        case .wipeBlockedBySync:
+            wipeCollided
+        }
+    }
+
     static func surfaced(_ message: String) -> String {
         "\(message) \(dataSafe)"
     }
@@ -261,8 +291,9 @@ nonisolated enum CloudSyncCopy {
             // Includes the portal-tick-missing case (container unknown to
             // the account).
             return .failed(unavailable(code: code.rawValue))
-        case .networkFailure, .networkUnavailable, .serviceUnavailable,
-             .requestRateLimited, .zoneBusy, .operationCancelled:
+        case .networkFailure, .networkUnavailable:
+            return .retryable(noConnection(code: code.rawValue))
+        case .serviceUnavailable, .requestRateLimited, .zoneBusy, .operationCancelled:
             return .retryable("CloudKit error \(code.rawValue)")
         default:
             return .failed(rejected(code: code.rawValue))
@@ -987,12 +1018,12 @@ final class CloudSyncEngine {
         case .rejectedFields, .unknownRecordType, .newerSchema, .missingField:
             // Structural: retrying cannot help, and the local store is
             // untouched — surface, don't queue.
-            status = .failed(message: "iCloud sync encountered unexpected data. Local data is unaffected.")
+            status = .failed(message: CloudSyncCopy.unexpectedData)
         case .wipeBlockedBySync:
             // Unreachable through `syncNow` (only the wipe throws it,
             // and the wipe surfaces it via its own ledger) — defensive
             // arm so the switch stays exhaustive without a default.
-            status = .failed(message: "Wipe collided with an in-flight sync — run the wipe again.")
+            status = .failed(message: CloudSyncCopy.wipeCollided)
         }
     }
 }
