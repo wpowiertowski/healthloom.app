@@ -308,6 +308,7 @@ struct SettingsView: View {
                 )
                 if TipStore.showsSection(slot: slot, tipCount: appEnvironment.tipStore.tipCount) {
                     ThemedSectionHeader(title: "Tip Jar")
+                        .accessibilityIdentifier("settings.tips.header")
                     ThemedPanel {
                         if appEnvironment.tipStore.tipCount > 0 {
                             Text("Thanks for supporting HealthLoom — \(appEnvironment.tipStore.tipCount) tip\(appEnvironment.tipStore.tipCount == 1 ? "" : "s") so far!")

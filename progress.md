@@ -7744,7 +7744,17 @@ reviews/app-store-stack-review.md. Each fix landed on its own layer:
 - **Not changed:** N5 -- the write string names resting energy because the permission
   sheet asks for it (`.totalCalories` maps to basal energy in the writability table).
 
-Mutation-checked this round (11): retryable->failed purge status; warm-up and dispatch
+Mutation-checked this round (9): retryable->failed purge status; warm-up and dispatch
 gated on on-device availability; lapsed consent shown on; a profile item left out of
 the copy; ECG marked always-sent; a profile type missing; never-asked types attempted;
 Food skipped -- each fails a test.
+
+## App Store readiness stack — review round 2
+
+Verdict on ceb3860: SHIP (all round-1 items ✅, F6 decided). R1 (low) fixed here: the
+tip-jar UI tests asserted the absence of `settings.tips.status`, an element F8 deleted,
+so they always passed. The section header now carries `settings.tips.header`; the empty
+test asserts it absent, and the failed-then-empty test asserts it present (positive
+control) then absent. Mutation-checked: always showing the section fails both. R3: the
+round-1 mutation count corrected (9). R2 (purge copy says "unreachable"; no mid-walk
+cancel test) and R4 (indirect refresh observation) left as nits for next touch.

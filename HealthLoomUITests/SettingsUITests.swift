@@ -48,7 +48,9 @@ final class SettingsUITests: XCTestCase {
 
         XCTAssertTrue(app.staticTexts["settings.icloud.status"].waitForExistence(timeout: 10))
         XCTAssertTrue(app.activityIndicators["settings.tips.loading"].waitForNonExistence(timeout: 10))
-        XCTAssertFalse(app.staticTexts["settings.tips.status"].exists)
+        // The whole section, header included (stack review R1: the old
+        // check named a line that no longer exists, so it always passed).
+        XCTAssertFalse(app.descendants(matching: .any)["settings.tips.header"].exists)
     }
 
     @MainActor
@@ -62,6 +64,9 @@ final class SettingsUITests: XCTestCase {
         settingsTab.tap()
 
         XCTAssertTrue(app.staticTexts["settings.tips.loadError"].waitForExistence(timeout: 10))
+        // Positive control for the header query below: a failed load
+        // shows the section.
+        XCTAssertTrue(app.descendants(matching: .any)["settings.tips.header"].exists)
         let retry = app.buttons["settings.tips.retry"]
         XCTAssertTrue(retry.waitForExistence(timeout: 10))
         // Fix-round F1: the stub is a SEQUENCE (`failed,empty`), so
@@ -70,6 +75,6 @@ final class SettingsUITests: XCTestCase {
         // WP-94: settled empty, the tip jar hides.
         retry.tap()
         XCTAssertTrue(retry.waitForNonExistence(timeout: 10))
-        XCTAssertFalse(app.staticTexts["settings.tips.status"].exists)
+        XCTAssertFalse(app.descendants(matching: .any)["settings.tips.header"].exists)
     }
 }
