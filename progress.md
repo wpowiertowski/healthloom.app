@@ -7776,3 +7776,25 @@ read as the point of the app.
 - **Unchanged on purpose:** the coach's own safety suffix ("I am a wellness coach…") -- that
   is the coach describing itself inside the chat -- and the coach's tab and screens.
 - **Privacy policy page:** the same reframing was sent to the docker session for PR #46.
+
+## WP-98 — Coach Prompt screen, laid out like Settings
+
+Owner request (2026-12-13, TestFlight screenshot). `PromptEditorView` placed text straight
+inside `ThemedPanel`, which adds no padding, so titles, the token count, the whitespace
+note and Save/Reset sat on the panel edge. The diff and history panels shrank to their
+text, Save/Reset read as grey labels, and the editor used the system font.
+
+- Each part is a `ThemedSectionHeader` over a full-width panel with 16 pt rows: Your
+  prompt, What the coach receives, Changes from the default, Version history.
+- The editor uses the theme type on the panel surface. Its footer holds the token count,
+  the trimming note, and Reset and Save as 44 pt buttons (Save in the accent colour; both
+  dimmed while there is nothing to do).
+- The preview and the safety section share one panel; the safety part is tinted and
+  labelled with a lock ("Safety section · always added").
+- History rows are divided, show the time as well as the date, and Restore is an accent
+  button.
+- The blurb calls the coach optional (WP-97 framing).
+- Every accessibility identifier is unchanged. PromptEditorUITests (with its hit-region
+  audit) and PromptEditorViewModelTests pass.
+- Not changed: the floating back button over scrolled content is the app-wide pushed
+  chrome (`ThemedScreen`), the same on every pushed screen.
