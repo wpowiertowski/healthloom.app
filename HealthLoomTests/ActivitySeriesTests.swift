@@ -370,6 +370,23 @@ import Testing
         #expect(client.calls.map(\.1) == [nil, "1", nil])
     }
 
+    // catches (WP-104): a stream Google will never give (permission
+    // denied, not offered) leaving the read incomplete, so the screen asks
+    // Google again on every return -- or a transient failure counted as
+    // final, so a line that would have come back never does.
+    @Test func aStreamGoogleNeverGivesIsAFinalEmptyAnswer() async {
+        for final in [GoogleHealthClientError.permissionDenied, .notAvailableFromGoogle] {
+            let client = PagedClient()
+            client.failing[.heartRate] = final
+            client.pages[.steps] = [Page(points: [Self.point(.steps, at: 1, ["count": 40])], nextPageToken: nil)]
+            let result = await read(client, [Self.watchHeartRate, Self.watchSteps])
+            #expect(result.isComplete, "\(final)")
+            #expect(result.samples.map(\.metric) == [.steps], "\(final)")
+        }
+        #expect(!GoogleActivityReader.isFinalForStream(.server(status: 500)))
+        #expect(!GoogleActivityReader.isFinalForStream(.decodingFailed("x")))
+    }
+
     // catches (review F7): a later page failing and the first page's points
     // drawn as if the device stopped halfway.
     @Test func aStreamWhoseLaterPageFailsDrawsNothing() async {

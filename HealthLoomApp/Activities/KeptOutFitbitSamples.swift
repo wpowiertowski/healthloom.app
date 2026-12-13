@@ -138,6 +138,19 @@ struct GoogleActivityReader: Sendable {
         case stopAll
     }
 
+    /// Whether a read error is the stream's final answer (WP-104): Google
+    /// refuses the type for this account or doesn't offer it, so reading it
+    /// again would fail the same way. It counts as complete and empty, so
+    /// the screen keeps the read instead of asking Google on every return.
+    static func isFinalForStream(_ error: GoogleHealthClientError) -> Bool {
+        switch error {
+        case .permissionDenied, .notAvailableFromGoogle:
+            true
+        case .rateLimited, .unauthorized, .transport, .cancelled, .server, .decodingFailed:
+            false
+        }
+    }
+
     /// Whether a read error would fail every other stream too.
     static func stopsEveryStream(_ error: GoogleHealthClientError) -> Bool {
         switch error {
@@ -157,6 +170,7 @@ struct GoogleActivityReader: Sendable {
             do {
                 page = try await client.reconcile(type: type, since: start, until: end, pageToken: token)
             } catch {
+                if Self.isFinalForStream(error) { return .points([]) }
                 return Self.stopsEveryStream(error) ? .stopAll : .skipStream
             }
             points += page.points

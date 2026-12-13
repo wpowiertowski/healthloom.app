@@ -8036,3 +8036,17 @@ Sign in to iCloud (or lift the restriction)" instead of claiming "Not signed in"
 **Review round 3:** ships; N1, N2 ✅. N3: `failureMessagesAreSentences` now includes
 `CloudSyncCopy.unexpected` -- the message the wipe shows for any non-CloudKit error -- so
 dropping its period fails the test (the reviewer's surviving R4).
+
+## WP-104 — A Fitbit stream Google never gives is a final, empty answer
+
+Follow-up from the WP-99 review (R3-1): a stream Google refuses for the account
+(permission denied) or doesn't offer left the comparison read incomplete, so the
+activity detail asked Google again on every return. `GoogleActivityReader
+.isFinalForStream` treats those two errors as the stream's final answer -- complete and
+empty -- so the read is kept for the screen's life; a transient failure (server error,
+decoding) still leaves it incomplete, and rate-limited/unauthorized/offline/cancelled
+still stop the rest.
+
+**Test:** both final errors give a complete read with the other stream's samples; a
+server or decoding error is not final. Mutation-checked: dropping the final-answer branch
+fails it.
