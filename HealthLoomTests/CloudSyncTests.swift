@@ -706,10 +706,9 @@ struct CloudSyncTests {
         await engine.syncNow()
 
         #expect(await harness.db.hostileTurnPageCalls == 100)
-        guard case .failed = engine.status else {
-            Issue.record("expected a failed status, got \(engine.status)")
-            return
-        }
+        // Retryable, in Settings' own words -- never an internal string
+        // (review F9).
+        #expect(engine.status == .failed(message: CloudSyncCopy.retrying(CloudSyncCopy.chatPurgeUnsettled)))
         #expect(await harness.db.saved(ofType: CloudRecordType.settings).count == 1)
     }
 
@@ -854,7 +853,7 @@ struct CloudSyncTests {
         await harness.seedServerTurn(2)
         await harness.db.setHostileFreshCursor(true)
         await #expect(
-            throws: CloudSyncError.failed("turn delete cursor never settled")
+            throws: CloudSyncError.retryable(CloudSyncCopy.chatPurgeUnsettled)
         ) {
             _ = try await harness.engine().deleteAllCloudData()
         }
@@ -1310,9 +1309,6 @@ struct CloudKitSchemaTests {
         }
     }
 
-    // catches: the coach-history pull failing in Production. It queries
-    // every CoachTurn (TRUEPREDICATE), which CloudKit refuses unless
-    // recordName is Queryable.
  }
 
 @Suite("CloudSyncCopy")

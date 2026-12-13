@@ -536,7 +536,7 @@ own — before the first deploy every TestFlight save failed — and a deployed 
 additive-only, so the file changes like a one-way door. `CloudKitSchemaTests` builds real
 records with the app's builders and requires every field's name and type to match the
 file, the file to match the allowlists, and `CoachTurn.recordName` to be Queryable (the
-history pull queries every turn).
+WP-91 purge queries every turn).
 
 **User-facing errors never carry CloudKit's own text**, which names record IDs and zones.
 `CloudSyncCopy` is the one definition of what Settings says — cause, CloudKit error code,

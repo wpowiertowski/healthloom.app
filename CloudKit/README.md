@@ -10,8 +10,8 @@ drift apart.
 - **`Users`:** CloudKit's built-in type. Every container has it and every export includes
   it, so it stays in the file.
 - **Queryable index:** `CoachTurn`'s `___recordID` is marked `QUERYABLE` because the
-  coach-history pull queries every `CoachTurn`, and CloudKit refuses that query without
-  the index.
+  WP-91 purge queries every `CoachTurn` (to delete chats earlier builds uploaded), and
+  CloudKit refuses that query without the index.
 
 ## Why this file exists
 

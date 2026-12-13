@@ -241,6 +241,11 @@ nonisolated enum CloudSyncCopy {
         "iCloud unreachable — will retry (\(detail)). \(dataSafe)"
     }
 
+    /// WP-91's purge of coach chats earlier builds uploaded, cut short. It
+    /// runs on every sync, so these reach Settings' status; both retry.
+    static let chatPurgeCancelled = "clearing old coach chats was interrupted"
+    static let chatPurgeUnsettled = "iCloud kept listing more old coach chats to clear"
+
     static func surfaced(_ message: String) -> String {
         "\(message) \(dataSafe)"
     }
@@ -264,9 +269,7 @@ nonisolated enum CloudSyncCopy {
 }
 
 /// The synced local state, minus the `updatedAt` stamps a snapshot takes
-/// at read time: two reads of unchanged state compare equal. Split so a
-/// defaults change never costs a store fetch and a chat save never
-/// re-reads preferences.
+/// at read time: two reads of unchanged state compare equal.
 nonisolated enum CloudSyncFingerprint {
     struct Preferences: Equatable, Sendable {
         var disabledTypeRawValues: [String]
@@ -748,8 +751,8 @@ final class CloudSyncEngine {
     /// Page-and-delete incrementally (round-8 item 5 + round-9 item 3:
     /// one page in memory, never accumulated). Bounded by the page cap:
     /// a fresh-but-unequal cursor per page would re-walk forever, so a
-    /// cap-hit throws LOUDLY -- never silent truncation; the caller
-    /// fails and retries. Cancellation probe per page: the typed-throws
+    /// cap-hit throws LOUDLY -- never silent truncation; the sync shows
+    /// it and retries. Cancellation probe per page: the typed-throws
     /// boundary can't surface `CancellationError`, so a cancel maps to
     /// a loud retryable failure.
     private func deleteServerTurns() async throws(CloudSyncError) -> Int {
@@ -758,10 +761,10 @@ final class CloudSyncEngine {
         var pages = 0
         while true {
             guard !Task.isCancelled else {
-                throw CloudSyncError.failed("coach-turn delete cancelled")
+                throw CloudSyncError.retryable(CloudSyncCopy.chatPurgeCancelled)
             }
             guard pages < Self.turnPageCap else {
-                throw CloudSyncError.failed("turn delete cursor never settled")
+                throw CloudSyncError.retryable(CloudSyncCopy.chatPurgeUnsettled)
             }
             let page = try await database.turnPage(cursor: cursor)
             for record in page.records {
