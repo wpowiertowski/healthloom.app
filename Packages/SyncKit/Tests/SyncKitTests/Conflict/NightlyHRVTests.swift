@@ -17,7 +17,8 @@ import Testing
         return calendar.date(from: DateComponents(year: year, month: month, day: day, hour: hour, minute: minute)) ?? .distantPast
     }
 
-    static func fitbit(_ ms: Double) -> NightlyHRV.NightAverage { .init(milliseconds: ms, origin: .fitbit) }
+    static func fitbit(_ ms: Double) -> NightlyHRV.NightAverage { .init(milliseconds: ms, origin: .fitbit, statistic: .rmssd) }
+    static func watch(_ ms: Double) -> NightlyHRV.NightAverage { .init(milliseconds: ms, origin: .appleWatch, statistic: .sdnn) }
 
     static func calendar(_ zone: TimeZone) -> Calendar {
         var calendar = Calendar(identifier: .gregorian)
@@ -25,8 +26,15 @@ import Testing
         return calendar
     }
 
-    static func reading(_ time: Date, _ ms: Double, _ origin: SleepOrigin = .fitbit, zone: TimeZone? = nil) -> NightlyHRV.Reading {
-        NightlyHRV.Reading(time: time, milliseconds: ms, origin: origin, timeZone: zone)
+    /// A reading in the statistic its device really records unless told:
+    /// RMSSD from Fitbit (HealthLoom's type), SDNN from anything else.
+    static func reading(
+        _ time: Date, _ ms: Double, _ origin: SleepOrigin = .fitbit, _ statistic: HRVStatistic? = nil, zone: TimeZone? = nil
+    ) -> NightlyHRV.Reading {
+        NightlyHRV.Reading(
+            time: time, milliseconds: ms, origin: origin,
+            statistic: statistic ?? (origin == .fitbit ? .rmssd : .sdnn), timeZone: zone
+        )
     }
 
     // catches: daytime readings (a Watch spot check at noon) averaged into
@@ -67,9 +75,43 @@ import Testing
         ]
         let fitbit = NightlyHRV.averages(readings, preference: .fitbit, fallbackTimeZone: z)
         #expect(fitbit.count == 1)
-        #expect(fitbit.values.first == NightlyHRV.NightAverage(milliseconds: 70, origin: .fitbit))
-        #expect(NightlyHRV.averages(readings, preference: .appleWatch, fallbackTimeZone: z).values.first
-                == NightlyHRV.NightAverage(milliseconds: 40, origin: .appleWatch))
+        #expect(fitbit.values.first == Self.fitbit(70))
+        #expect(NightlyHRV.averages(readings, preference: .appleWatch, fallbackTimeZone: z).values.first == Self.watch(40))
+    }
+
+    // catches (WP-95): one device's RMSSD and SDNN averaged into one night
+    // -- HealthLoom's pre-WP-95 SDNN samples beside the re-imported RMSSD,
+    // until the repair deletes them -- or a night of only SDNN dropped.
+    @Test func aNightAveragesOneStatistic() {
+        let z = Self.newYork
+        let night = [
+            Self.reading(Self.time(2026, 9, 27, 23, in: z), 40, .fitbit, .rmssd),
+            Self.reading(Self.time(2026, 9, 28, 2, in: z), 50, .fitbit, .rmssd),
+            Self.reading(Self.time(2026, 9, 28, 1, in: z), 90, .fitbit, .sdnn),
+        ]
+        #expect(NightlyHRV.averages(night, preference: .fitbit, fallbackTimeZone: z).values.first == Self.fitbit(45))
+        #expect(NightlyHRV.averages([night[2]], preference: .fitbit, fallbackTimeZone: z).values.first
+                == NightlyHRV.NightAverage(milliseconds: 90, origin: .fitbit, statistic: .sdnn))
+    }
+
+    // catches (WP-95): an RMSSD night scored against a baseline of the same
+    // device's SDNN nights, or its latest reading taken from them.
+    @Test func theBaselineAndLatestKeepTheNightsStatistic() {
+        let night = NightKey(dayNumber: 10_000)
+        let oldSDNN = NightlyHRV.NightAverage(milliseconds: 90, origin: .fitbit, statistic: .sdnn)
+        var averages: [NightKey: NightlyHRV.NightAverage] = [night: Self.fitbit(40)]
+        for back in 1...30 { averages[night.adding(days: -back)] = oldSDNN }
+        #expect(NightlyHRV.baseline(averages, before: night) == nil)
+        averages[night.adding(days: -3)] = Self.fitbit(44)
+        #expect(NightlyHRV.baseline(averages, before: night) == 44)
+
+        let z = Self.newYork
+        let now = Self.time(2026, 9, 28, 14, in: z)
+        let readings = [
+            Self.reading(Self.time(2026, 9, 28, 2, in: z), 41, .fitbit, .rmssd),
+            Self.reading(Self.time(2026, 9, 28, 5, in: z), 95, .fitbit, .sdnn),
+        ]
+        #expect(NightlyHRV.latestReading(readings, of: Self.fitbit(0), now: now)?.milliseconds == 41)
     }
 
     // catches: the tile or readiness taking a night still in progress
@@ -97,9 +139,9 @@ import Testing
     // a large drop that never happened -- or the reverse.
     @Test func theBaselineComesFromTheNightsOwnDevice() {
         let night = NightKey(dayNumber: 10_000)
-        var averages: [NightKey: NightlyHRV.NightAverage] = [night: .init(milliseconds: 40, origin: .appleWatch)]
+        var averages: [NightKey: NightlyHRV.NightAverage] = [night: Self.watch(40)]
         for back in 1...29 { averages[night.adding(days: -back)] = Self.fitbit(60) }
-        averages[night.adding(days: -30)] = .init(milliseconds: 42, origin: .appleWatch)
+        averages[night.adding(days: -30)] = Self.watch(42)
         #expect(NightlyHRV.baseline(averages, before: night) == 42)
         averages[night.adding(days: -30)] = Self.fitbit(60)
         #expect(NightlyHRV.baseline(averages, before: night) == nil)
@@ -128,9 +170,9 @@ import Testing
             Self.reading(Self.time(2026, 9, 28, 13, in: z), 61, .appleWatch),
             Self.reading(Self.time(2026, 9, 28, 15, in: z), 99, .fitbit),
         ]
-        #expect(NightlyHRV.latestReading(readings, origin: .fitbit, now: now)?.milliseconds == 38)
-        #expect(NightlyHRV.latestReading(readings, origin: .appleWatch, now: now)?.milliseconds == 61)
-        #expect(NightlyHRV.latestReading([], origin: .fitbit, now: now) == nil)
+        #expect(NightlyHRV.latestReading(readings, of: Self.fitbit(0), now: now)?.milliseconds == 38)
+        #expect(NightlyHRV.latestReading(readings, of: Self.watch(0), now: now)?.milliseconds == 61)
+        #expect(NightlyHRV.latestReading([], of: Self.fitbit(0), now: now) == nil)
     }
 
     // catches (WP-74, review): the snapshot pairing last night's watch
@@ -146,7 +188,7 @@ import Testing
         ]
         for back in 2...10 { readings.append(Self.reading(Self.time(2026, 9, 28 - back, 23, in: z), 60, .fitbit)) }
         let snapshot = try #require(NightlyHRV.snapshot(readings, preference: .fitbit, timeZone: z, now: now))
-        #expect(snapshot.average == NightlyHRV.NightAverage(milliseconds: 40, origin: .appleWatch))
+        #expect(snapshot.average == Self.watch(40))
         #expect(snapshot.latest?.milliseconds == 43)
         #expect(snapshot.baseline == nil)
     }

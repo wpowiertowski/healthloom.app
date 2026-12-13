@@ -91,13 +91,21 @@ struct HealthKitSourceDeleter {
             // - `.sharingAuthorized`: the delete speaks for itself
             //   (count or throw).
             // - `.notDetermined`: never requested → never written →
-            //   a success-0 is PROVABLY empty, not merely hopeful.
-            //   (The old Bool seam lumped this with denied and failed
-            //   the wipe step for never-granted floor types.)
+            //   PROVABLY empty: success 0 without a delete, which
+            //   HealthKit would refuse "not authorized" (stack review
+            //   F1: a fresh install's wipe failed on the retired SDNN
+            //   type, and on RMSSD before its first grant). Correlations
+            //   (Food) are never share-requested -- HealthLoom writes
+            //   them through their member types -- so they still
+            //   attempt, by predicate.
             // - `.sharingDenied` + success-0: unverifiable ("nothing
             //   there" vs "denied") → fail loud. A real count, or a
             //   throw, still speaks for itself.
             let status = authorizationStatus(type)
+            if status == .notDetermined, !(type is HKCorrelationType) {
+                outcomes[type] = .success(0)
+                continue
+            }
             do {
                 let report = try await writer.deleteAllAppData(types: [type])
                 let count = report.deletedCounts[type.identifier] ?? 0
@@ -180,6 +188,13 @@ extension HealthKitSourceDeleter {
     /// historical floor still wipes); production uses the default.
     static let historicalRequestTypes: [GoogleDataType] = [.steps, .heartRate, .weight, .sleep]
 
+    /// Types earlier builds wrote that no `GoogleDataType` maps to any more,
+    /// so neither list above reaches them: HRV went to the SDNN type until
+    /// WP-95 moved it to RMSSD. The one-time `HRVRMSSDRepair` deletes them,
+    /// but a wipe before it ran (or with the SDNN grant since revoked) must
+    /// still try them and land a ledger row.
+    static let retiredWriteTypes: [HKSampleType] = [HRVRMSSDRepair.retiredType]
+
     // Round-9 item 1: the default IS the onboarding share funnel —
     // the old p0Types default left newly-writable types
     // authorized-but-never-wiped, contradicting the
@@ -200,7 +215,7 @@ extension HealthKitSourceDeleter {
             .union(HealthKitWriter.workoutShareTypes)
         let historical = try auth.resolveAllSampleTypes(for: historicalRequestTypes)
             .union(HealthKitWriter.workoutShareTypes)
-        let allowed = current.union(historical)
+        let allowed = current.union(historical).union(retiredWriteTypes)
         var ordered: [HKSampleType] = []
         var seen = Set<HKSampleType>()
         func take(_ type: HKSampleType) {
@@ -214,6 +229,7 @@ extension HealthKitSourceDeleter {
         for dataType in historicalRequestTypes {
             take(try auth.resolveSampleType(for: dataType))
         }
+        retiredWriteTypes.forEach(take)
         take(HKObjectType.workoutType())
         if let energy = HKObjectType.quantityType(forIdentifier: .activeEnergyBurned) {
             take(energy)
@@ -246,7 +262,8 @@ extension HealthKitSourceDeleter {
             (.activeEnergyBurned, "active energy"),
             (.heartRate, "heart rate"),
             (.restingHeartRate, "resting heart rate"),
-            (.heartRateVariabilitySDNN, "heart rate variability"),
+            (.heartRateVariabilityRMSSD, "heart rate variability"),
+            (.heartRateVariabilitySDNN, "heart rate variability (SDNN, earlier versions)"),
             (.bodyMass, "weight"),
             (.oxygenSaturation, "blood oxygen"),
             (.respiratoryRate, "respiratory rate"),

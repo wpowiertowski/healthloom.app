@@ -37,7 +37,7 @@ Shipped (P0–P5, then WP-52–WP-82 from real-device use; per-package build log
 
 - **Google Health OAuth (PKCE)** — `ASWebAuthenticationSession` consent flow, Keychain-backed token storage, single-flight refresh on 401, incremental consent per scope
 - **Typed Google Health v4 client** — `reconcile`/`dailyRollup` calls against `health.googleapis.com` in the real wire format (WP-51), paged, with exponential backoff + jitter on 429/5xx
-- **Full type mapping** — steps, heart rate, sleep, weight, SpO₂, HRV (written as RMSSD or SDNN, as a nightly 8 pm–6 am average), blood glucose, hydration, body fat, nutrition, and ~13 exercise types mapped to HealthKit, with unit conversion and rejection rules pinned by golden-file tests
+- **Full type mapping** — steps, heart rate, sleep, weight, SpO₂, HRV (written as RMSSD, read beside Apple Watch's SDNN as a nightly 8 pm–6 am average), blood glucose, hydration, body fat, nutrition, and ~13 exercise types mapped to HealthKit, with unit conversion and rejection rules pinned by golden-file tests
 - **Idempotent HealthKit writes** — every sample stamped with `HKMetadataKeyExternalUUID`; re-syncs are diffed in batches, and in-app samples upsert in batches that leave unchanged rows alone
 - **Incremental sync with lookback** — each run reaches back 72 h (24 h for heart rate, 7 d for sleep) so late device uploads still land; three types sync at once
 - **Historical backfill** — chunked, checkpointed, resumable walk-back (30 d / 90 d / 1 y / all)

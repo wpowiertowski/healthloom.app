@@ -155,6 +155,7 @@ struct HealthKitSourceDeleterLiveTests {
         let outcomes = await HealthKitSourceDeleter.deleteAppWrittenLive(
             types: [stepsType, sleepType],
             writer: HealthKitWriter(store: store),
+            authorizationStatus: { _ in .sharingAuthorized },
             onProgress: { progress.append(($0, $1)) }
         )
         #expect(store.queryCalls == 0)
@@ -164,23 +165,30 @@ struct HealthKitSourceDeleterLiveTests {
         #expect(progress.map(\.1) == [10_000, 42])
     }
 
-    @Test("denied silent zero fails loud; undetermined zero is provably empty")
+    // catches: a denied grant's silent zero reported as wiped; and (stack
+    // review F1) a never-asked type attempted -- HealthKit refuses it "not
+    // authorized", so a fresh install's wipe failed on the retired SDNN
+    // type with a step the user couldn't clear -- or the Food correlation,
+    // never share-requested, skipped along with it.
+    @Test("denied silent zero fails loud; never-asked types are provably empty")
     func wipeStatusTable() async throws {
-        // Fix-round F1: the full authorization-status table. Denied +
-        // silent zero is unverifiable → failure row (ledger/partial).
-        // Never-granted (.notDetermined) + zero is PROVABLY empty →
-        // success (the old Bool seam failed the step here). A real
-        // deletion count succeeds under any status; both types attempt.
         let store = RecordingWipeStore()
         let stepsType = try StubSource.stepsType()
         let sleepType = try #require(HKObjectType.categoryType(forIdentifier: .sleepAnalysis))
         let restType = try #require(HKObjectType.quantityType(forIdentifier: .restingHeartRate))
-        store.cannedCounts = [sleepType.identifier: 7]
+        let food = try #require(HKObjectType.correlationType(forIdentifier: .food))
+        store.cannedCounts = [sleepType.identifier: 7, food.identifier: 3]
+        // The store refuses a type HealthKit was never asked about.
+        store.deleteError = [restType.identifier: .underlying("not authorized")]
         let outcomes = await HealthKitSourceDeleter.deleteAppWrittenLive(
-            types: [stepsType, sleepType, restType],
+            types: [stepsType, sleepType, restType, food],
             writer: HealthKitWriter(store: store),
             authorizationStatus: { type in
-                type == stepsType ? .sharingDenied : .notDetermined
+                switch type {
+                case stepsType: .sharingDenied
+                case sleepType: .sharingAuthorized
+                default: .notDetermined
+                }
             }
         )
         guard case .failure = try #require(outcomes[stepsType]) else {
@@ -188,8 +196,9 @@ struct HealthKitSourceDeleterLiveTests {
             return
         }
         #expect(try outcomes[sleepType]?.get() == 7)
-        #expect(try outcomes[restType]?.get() == 0) // never granted: provably empty
-        #expect(store.deleteAllAppDataCalls == [stepsType, sleepType, restType]) // all ATTEMPTED
+        #expect(try outcomes[restType]?.get() == 0) // never asked: provably empty
+        #expect(try outcomes[food]?.get() == 3)
+        #expect(store.deleteAllAppDataCalls == [stepsType, sleepType, food])
     }
 
     @Test("live wipe isolates per-type failures")
@@ -204,7 +213,8 @@ struct HealthKitSourceDeleterLiveTests {
         store.cannedCounts = [sleepType.identifier: 7]
         let outcomes = await HealthKitSourceDeleter.deleteAppWrittenLive(
             types: [stepsType, sleepType],
-            writer: HealthKitWriter(store: store)
+            writer: HealthKitWriter(store: store),
+            authorizationStatus: { _ in .sharingAuthorized }
         )
         guard case .failure = try #require(outcomes[stepsType]) else {
             Issue.record("steps should fail")
@@ -524,7 +534,7 @@ struct WipeableTypesTests {
         let funnelCorrelations = try HealthKitAuth().resolveAllSampleTypes(
             for: SyncPreferences.healthKitWritableTypes
         ).filter { $0 is HKCorrelationType }
-        #expect(Set(wipeable) == expected.union(funnelCorrelations))
+        #expect(Set(wipeable) == expected.union(funnelCorrelations).union(HealthKitSourceDeleter.retiredWriteTypes))
         #expect(expected.isSubset(of: Set(wipeable)))
         // Every cleanup distance bucket rides along (F2: cycling /
         // swimming / rowing distances must not survive).
@@ -545,6 +555,17 @@ struct WipeableTypesTests {
         let wipeable = try HealthKitSourceDeleter.wipeableTypes()
         let flights = try #require(HKObjectType.quantityType(forIdentifier: .flightsClimbed))
         #expect(wipeable.contains(flights))
+    }
+
+    // catches (WP-95): HealthLoom's pre-WP-95 HRV samples (SDNN type)
+    // surviving a wipe once HRV maps to RMSSD -- no request list reaches
+    // the SDNN type any more -- or the new RMSSD type left out.
+    @Test("HRV wipes in both the current and the retired type")
+    func retiredHRVTypeStillWiped() throws {
+        let wipeable = try HealthKitSourceDeleter.wipeableTypes(requesting: [.heartRateVariability])
+        #expect(wipeable.contains(HKQuantityType(.heartRateVariabilitySDNN)))
+        #expect(wipeable.contains(HKQuantityType(.heartRateVariabilityRMSSD)))
+        #expect(HealthKitSourceDeleter.displayName(for: HKQuantityType(.heartRateVariabilityRMSSD)) == "heart rate variability")
     }
 
     @Test("narrowed request still wipes the historical floor")

@@ -183,6 +183,19 @@ import Testing
         #expect(Set(toRead.map(\.identifier)) == Set(HealthKitWriter.workoutShareTypes.map(\.identifier)))
     }
 
+    // catches (WP-95): Apple Watch HRV going unread once HealthLoom's own
+    // HRV moved to the RMSSD type -- the SDNN read grant used to ride on
+    // the write type -- or RMSSD share-requested without its read.
+    @Test func hrvIsReadInBothStatistics() throws {
+        let (toShare, toRead) = try HealthKitAuth().shareAndReadRequest(
+            share: [.heartRateVariability], read: [.heartRateVariability], includingWorkoutShare: false
+        )
+        let rmssd = "HKQuantityTypeIdentifierHeartRateVariabilityRMSSD"
+        #expect(Set(toShare.map(\.identifier)) == [rmssd])
+        #expect(Set(toRead.map(\.identifier)) == [rmssd, HKQuantityTypeIdentifier.heartRateVariabilitySDNN.rawValue])
+        #expect(Set(NightlyHRV.sampleTypes.map(\.type.identifier)) == Set(toRead.map(\.identifier)))
+    }
+
     // catches: the launch check raising a sheet (or throwing) on a device
     // without Health data -- it must just say there's nothing to ask.
     @Test func launchCheckAsksNothingWhenHealthDataIsUnavailable() async throws {

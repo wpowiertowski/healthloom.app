@@ -253,6 +253,11 @@ public final class HealthKitAuth: Sendable {
             // refuse a query of a type the app never asked to read.
             readTypes.formUnion(HealthKitWriter.workoutShareTypes)
         }
+        if read.contains(.heartRateVariability) {
+            // HRV is read in both statistics (WP-95): the RMSSD type it
+            // resolves to is HealthLoom's own, Apple Watch saves SDNN.
+            readTypes.formUnion(NightlyHRV.sampleTypes.map(\.type))
+        }
         // Third-party r9 crash fixes: partition — correlations (Food) reach NEITHER
         // `toShare` NOR `read` (read is disallowed too on this platform; the first
         // fix's move-to-read merely relocated the termination). Same

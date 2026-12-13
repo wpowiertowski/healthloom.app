@@ -94,16 +94,6 @@ nonisolated public enum MappedUnit: Sendable, Hashable {
     case millisecond
 }
 
-/// Which HRV statistic a sample holds (WP-62). Apple Health has a single
-/// HRV type, named SDNN; Fitbit measures RMSSD, a different statistic that
-/// usually reads higher for the same night. The owner chose to file both
-/// under that one type, so each sample says which it is
-/// (`MappedMetadata.hrvStatisticKey`).
-nonisolated public enum HRVStatistic: String, Sendable, Hashable {
-    case rmssd = "RMSSD"
-    case sdnn = "SDNN"
-}
-
 /// Sleep stage, expressed as the exact `HKCategoryValueSleepAnalysis` raw
 /// `Int` HealthKit itself defines (Apple HealthKit docs: `inBed` = 0,
 /// `asleepUnspecified` = 1, `awake` = 2, `asleepCore` = 3, `asleepDeep` = 4,
@@ -163,9 +153,6 @@ nonisolated public struct MappedMetadata: Sendable, Hashable {
     /// "bridge.*" to "healthloom.*" -- see this file's header and
     /// progress.md's WP-07 entry).
     public var sourceDevice: String?
-    /// Set on heart rate variability samples only: the statistic the value
-    /// is (WP-62).
-    public var hrvStatistic: HRVStatistic?
     /// The time zone the point was recorded in, when Google says (WP-65):
     /// written as `HKMetadataKeyTimeZone`, so a night is judged on the clock
     /// it was slept by, even after travel.
@@ -185,20 +172,16 @@ nonisolated public struct MappedMetadata: Sendable, Hashable {
         metadata?[externalIDKey] as? String
     }
     static let sourceDeviceKey = "healthloom.sourceDevice"
-    /// Metadata key for `hrvStatistic`, value "RMSSD" or "SDNN" (WP-62).
-    public static let hrvStatisticKey = "healthloom.hrvStatistic"
 
     public init(
         externalUUID: String,
         externalID: String,
         sourceDevice: String?,
-        hrvStatistic: HRVStatistic? = nil,
         timeZoneIdentifier: String? = nil
     ) {
         self.externalUUID = externalUUID
         self.externalID = externalID
         self.sourceDevice = sourceDevice
-        self.hrvStatistic = hrvStatistic
         self.timeZoneIdentifier = timeZoneIdentifier
     }
 

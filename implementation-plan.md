@@ -1243,7 +1243,7 @@ working notes). Landed as one native GitHub stack, bottom first:
 - **WP-95 — HRV as RMSSD (F7).** Fitbit's RMSSD goes to iOS 27's
   `HKQuantityTypeIdentifierHeartRateVariabilityRMSSD` (owner chose RMSSD only); readers
   take RMSSD for Fitbit nights and SDNN for Apple Watch nights; a one-time repair deletes
-  HealthLoom's RMSSD-tagged SDNN samples and restarts HRV history.
+  HealthLoom's own SDNN samples (RMSSD- and SDNN-tagged alike) and restarts HRV history.
 - **WP-96 — Lows and nits (F9, F11, N1–N4).** Background modes match use; portrait only;
   icon-picker stale-name fix; version 1.0.0.
 

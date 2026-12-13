@@ -118,9 +118,15 @@ final class TodayMetricsProvider {
     }
 
     private func hasNoSamples(for kind: TodayMetricKind, now: Date) async -> Bool {
-        guard let identifier = availabilityIdentifier(for: kind),
-              let type = HKObjectType.quantityType(forIdentifier: identifier)
-        else { return false }
+        let types = availabilityTypes(for: kind)
+        guard !types.isEmpty else { return false }
+        for type in types {
+            if await !hasNoSamples(of: type, now: now) { return false }
+        }
+        return true
+    }
+
+    private func hasNoSamples(of type: HKQuantityType, now: Date) async -> Bool {
         guard let start = calendar.date(
             byAdding: .day, value: -TodayMetricKind.availabilityWindowDays, to: now
         ) else { return false }
@@ -146,11 +152,13 @@ final class TodayMetricsProvider {
     /// Only the hiding kinds need one; the switch is exhaustive so a new
     /// member of `hidesWhenUnavailable` cannot be added without deciding
     /// what it queries.
-    private func availabilityIdentifier(for kind: TodayMetricKind) -> HKQuantityTypeIdentifier? {
+    /// HRV: both statistics -- HealthLoom's RMSSD and Apple Watch's SDNN
+    /// (WP-95); the row hides only when neither has a sample.
+    private func availabilityTypes(for kind: TodayMetricKind) -> [HKQuantityType] {
         switch kind {
-        case .hrv: return .heartRateVariabilitySDNN
+        case .hrv: return NightlyHRV.sampleTypes.map(\.type)
         case .heart, .steps, .sleep, .bloodOxygen, .weight, .distance, .activeEnergy:
-            return nil
+            return []
         }
     }
 
