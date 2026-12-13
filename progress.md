@@ -7699,3 +7699,62 @@ latest ignoring the statistic, SDNN preferred in a night, SDNN read dropped, del
 without a grant, restarting before deleting, SDNN dropped from the wipe -- each fails a
 test. Not unit-tested: the Today row's availability query (HealthKit adapter; it reads
 `NightlyHRV.sampleTypes`).
+
+## WP-96 — Lows and nits
+
+From the App Store readiness review: F9, F11 (low), N1–N4 (nits).
+
+- **F9 background modes:** no `BGProcessingTask` is scheduled, so the `processing` comment
+  (an "optional backfill path" that never shipped) was wrong. The mode stays, now noted
+  as covering Sync Now's continued-processing task: the BackgroundTasks docs and headers
+  don't say whether that task needs it, and dropping it could make Sync Now fail "not
+  permitted" -- only a device run shows. Remove it after a device run without it.
+- **F11 portrait only** (owner decision): no landscape layout was ever verified. iPhone
+  only, so the iPad all-orientations rule doesn't apply. Built Info.plist checked:
+  `UISupportedInterfaceOrientations` = portrait.
+- **N1:** project.yml named `AppIconChoiceTests`; the suite is `AppIconPickerTests`.
+- **N2 stale icon name:** the picker keeps the name iOS reports (`iconNameInUse`) and
+  derives the checkmark from it. A name this build doesn't ship (Knotted Heart's old
+  alternate "AppIcon-Heart", from #101) shows as the default and choosing the default now
+  clears it; before, the default looked selected and choosing it did nothing.
+- **N3:** test for that case (the default being the heart was already pinned by
+  `eachChoiceMapsToItsOwnIconName`). Mutation-checked: comparing choices instead of names
+  fails it.
+- **N4:** `MARKETING_VERSION` 1.0.0 (built `CFBundleShortVersionString` checked).
+
+## App Store readiness stack — review round 1
+
+Reviewer verdict on 09bedc7: HOLD (1 blocker, 2 medium, 6 low, 6 nits);
+reviews/app-store-stack-review.md. Each fix landed on its own layer:
+
+- **WP-91:** F9 -- the purge's cancel and cap-hit throw `.retryable` with
+  `CloudSyncCopy.chatPurgeCancelled` / `.chatPurgeUnsettled` (they reach Settings on any
+  sync). F7 -- the CoachTurn index is kept for the purge, not a history pull (CloudKit
+  README, architecture.md, fingerprint comment).
+- **WP-93:** F2 -- the consent copy names the coach profile's summaries
+  (`KnowledgeStore.profileDataSent`, one entry per type the profile reads, clinical ones
+  opt-in; a test pins the set against `readDataTypes` + `localOnlyTypes`). N3 -- lists
+  join in English (not unit-testable on an English simulator; no pin kept). F3 -- the
+  warm-up runs for Claude without Apple Intelligence. F4 -- a dispatch test for the
+  in-stream re-check. F5 -- a lapsed consent shows the toggle off. N4 -- tests read the
+  consent keys from `TierSettingsStore`. No consent-version bump: v2 never shipped.
+- **WP-94:** F8 -- the "coming soon" line is gone (slot `.noProducts`); N1, N6.
+- **WP-95:** F1 -- a never-asked type is provably empty in the wipe (no delete); the Food
+  correlation still attempts. F6 -- decided, documented in the WP-95 note. N2.
+- **Not changed:** N5 -- the write string names resting energy because the permission
+  sheet asks for it (`.totalCalories` maps to basal energy in the writability table).
+
+Mutation-checked this round (9): retryable->failed purge status; warm-up and dispatch
+gated on on-device availability; lapsed consent shown on; a profile item left out of
+the copy; ECG marked always-sent; a profile type missing; never-asked types attempted;
+Food skipped -- each fails a test.
+
+## App Store readiness stack — review round 2
+
+Verdict on ceb3860: SHIP (all round-1 items ✅, F6 decided). R1 (low) fixed here: the
+tip-jar UI tests asserted the absence of `settings.tips.status`, an element F8 deleted,
+so they always passed. The section header now carries `settings.tips.header`; the empty
+test asserts it absent, and the failed-then-empty test asserts it present (positive
+control) then absent. Mutation-checked: always showing the section fails both. R3: the
+round-1 mutation count corrected (9). R2 (purge copy says "unreachable"; no mid-walk
+cancel test) and R4 (indirect refresh observation) left as nits for next touch.

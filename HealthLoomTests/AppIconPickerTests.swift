@@ -90,6 +90,23 @@ import UIKit
         #expect(model.errorMessage == nil)
     }
 
+    // catches (WP-96): an icon name this build no longer ships (Knotted
+    // Heart was the alternate "AppIcon-Heart" before it became the primary)
+    // showing as the default but never cleared -- choosing the default did
+    // nothing, since it already looked selected.
+    @Test func choosingTheDefaultClearsANameThisBuildDoesNotShip() async {
+        let icons = FakeIcons()
+        icons.current = "AppIcon-Heart"
+        let model = AppIconPickerModel(setting: icons.setting)
+        #expect(model.selection == .heart)
+
+        await model.choose(.heart)
+
+        #expect(icons.requested == [nil])
+        #expect(icons.current == nil)
+        #expect(model.selection == .heart)
+    }
+
     // catches: a refused change moving the checkmark to an icon that isn't
     // in use, or failing silently.
     @Test func aRefusedChangeKeepsTheIconInUse() async {
