@@ -7675,9 +7675,15 @@ Owner decision: RMSSD only, to iOS 27's `HKQuantityTypeIdentifierHeartRateVariab
   statistic; a night averages one statistic (RMSSD first), and its baseline and latest
   reading come from the same device *and* statistic.
 - **Repair (`HRVRMSSDRepair`, once):** deletes HealthLoom's own SDNN samples (all of
-  them -- an SDNN-tagged one would also split a Fitbit night) and restarts HRV history,
-  which rewrites past nights to RMSSD. Without an SDNN share grant it skips the delete
-  (never written, or revoked: retrying would hold the restart back for good).
+  them -- an SDNN-tagged one would also split a Fitbit night) and restarts HRV history.
+  The past nights come back as RMSSD the next time Data > Historical Backfill runs (the
+  only `start()` caller); until then the HRV baseline holds the incremental lookback only.
+  > Decided (stack review F6): accepted, not automated -- only TestFlight installs have
+  > SDNN samples to delete, and a launch-time backfill loop outside the Backfill screen
+  > is a new background path to review.
+
+  Without an SDNN share grant it skips the delete (never written, or revoked: retrying
+  would hold the restart back for good).
 - **Wipe:** `HealthKitSourceDeleter.retiredWriteTypes` keeps the SDNN type in Disconnect &
   wipe, so a wipe before the repair (or after a revoked grant) still tries it.
 - Existing installs are asked for RMSSD by the launch catch-up (`needsShareAndReadRequest`):

@@ -339,7 +339,7 @@ public enum TypeMapper {
         )
     }
 
-    // MARK: - Heart Rate Variability -- WP-62, written to Apple Health
+    // MARK: - Heart Rate Variability -- WP-62, RMSSD since WP-95
 
     /// Fitbit's RMSSD, in ms, to iOS 27's RMSSD type (WP-95). WP-62 filed
     /// it under the SDNN type, tagged -- but Apple Health reads SDNN as SDNN,
@@ -365,9 +365,9 @@ public enum TypeMapper {
         )
     }
 
-    /// Plausible RMSSD in ms: resting adults run roughly 10-150 ms; the bounds only reject a zero, a negative or a
-    /// unit error (seconds or microseconds). A candidate outside them is
-    /// passed over for the next one.
+    /// Plausible RMSSD in ms: resting adults run roughly 10-150 ms; the
+    /// bounds only reject a zero, a negative or a unit error (seconds or
+    /// microseconds), and a point outside them is skipped.
     static let hrvValidRange: ClosedRange<Double> = 1...500
 
     // MARK: - Oxygen Saturation / SpO2 (oxygenSaturation / fraction) -- WP-11

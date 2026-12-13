@@ -91,13 +91,21 @@ struct HealthKitSourceDeleter {
             // - `.sharingAuthorized`: the delete speaks for itself
             //   (count or throw).
             // - `.notDetermined`: never requested → never written →
-            //   a success-0 is PROVABLY empty, not merely hopeful.
-            //   (The old Bool seam lumped this with denied and failed
-            //   the wipe step for never-granted floor types.)
+            //   PROVABLY empty: success 0 without a delete, which
+            //   HealthKit would refuse "not authorized" (stack review
+            //   F1: a fresh install's wipe failed on the retired SDNN
+            //   type, and on RMSSD before its first grant). Correlations
+            //   (Food) are never share-requested -- HealthLoom writes
+            //   them through their member types -- so they still
+            //   attempt, by predicate.
             // - `.sharingDenied` + success-0: unverifiable ("nothing
             //   there" vs "denied") → fail loud. A real count, or a
             //   throw, still speaks for itself.
             let status = authorizationStatus(type)
+            if status == .notDetermined, !(type is HKCorrelationType) {
+                outcomes[type] = .success(0)
+                continue
+            }
             do {
                 let report = try await writer.deleteAllAppData(types: [type])
                 let count = report.deletedCounts[type.identifier] ?? 0
