@@ -7721,3 +7721,30 @@ From the App Store readiness review: F9, F11 (low), N1–N4 (nits).
   `eachChoiceMapsToItsOwnIconName`). Mutation-checked: comparing choices instead of names
   fails it.
 - **N4:** `MARKETING_VERSION` 1.0.0 (built `CFBundleShortVersionString` checked).
+
+## App Store readiness stack — review round 1
+
+Reviewer verdict on 09bedc7: HOLD (1 blocker, 2 medium, 6 low, 6 nits);
+reviews/app-store-stack-review.md. Each fix landed on its own layer:
+
+- **WP-91:** F9 -- the purge's cancel and cap-hit throw `.retryable` with
+  `CloudSyncCopy.chatPurgeCancelled` / `.chatPurgeUnsettled` (they reach Settings on any
+  sync). F7 -- the CoachTurn index is kept for the purge, not a history pull (CloudKit
+  README, architecture.md, fingerprint comment).
+- **WP-93:** F2 -- the consent copy names the coach profile's summaries
+  (`KnowledgeStore.profileDataSent`, one entry per type the profile reads, clinical ones
+  opt-in; a test pins the set against `readDataTypes` + `localOnlyTypes`). N3 -- lists
+  join in English (not unit-testable on an English simulator; no pin kept). F3 -- the
+  warm-up runs for Claude without Apple Intelligence. F4 -- a dispatch test for the
+  in-stream re-check. F5 -- a lapsed consent shows the toggle off. N4 -- tests read the
+  consent keys from `TierSettingsStore`. No consent-version bump: v2 never shipped.
+- **WP-94:** F8 -- the "coming soon" line is gone (slot `.noProducts`); N1, N6.
+- **WP-95:** F1 -- a never-asked type is provably empty in the wipe (no delete); the Food
+  correlation still attempts. F6 -- decided, documented in the WP-95 note. N2.
+- **Not changed:** N5 -- the write string names resting energy because the permission
+  sheet asks for it (`.totalCalories` maps to basal energy in the writability table).
+
+Mutation-checked this round (11): retryable->failed purge status; warm-up and dispatch
+gated on on-device availability; lapsed consent shown on; a profile item left out of
+the copy; ECG marked always-sent; a profile type missing; never-asked types attempted;
+Food skipped -- each fails a test.
