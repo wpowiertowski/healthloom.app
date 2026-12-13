@@ -17,6 +17,9 @@ struct ActivityDetailView: View {
 
     @Environment(AppEnvironment.self) private var appEnvironment
     @State private var detail: ActivityDetail?
+    /// WP-99: the comparison samples read from Google, kept for the life of
+    /// the screen so coming back to it doesn't read Google again.
+    @State private var keptOutSamples: [ActivitySample]?
 
     var body: some View {
         ThemedScreen(title: entry.title, chrome: .pushed) {
@@ -28,7 +31,29 @@ struct ActivityDetailView: View {
                 modelContainer: appEnvironment.modelContainer,
                 requestsAuthorization: !appEnvironment.launchConfiguration.isUITest
             )
-            detail = await provider.detail(for: entry, includingRoute: true)
+            let fromHealth = await provider.detail(for: entry, includingRoute: true)
+            detail = fromHealth
+            // WP-99: the Fitbit's own line, from Google, once it arrives --
+            // the Apple Health data never waits on the network. A complete
+            // read is kept for the screen's life; one cut short (offline,
+            // rate-limited, the screen left mid-read) is tried again on return.
+            let keptOut: [ActivitySample]
+            if let cached = keptOutSamples {
+                keptOut = cached
+            } else {
+                let read = await appEnvironment.googleActivityReader.keptOutSamples(
+                    alongside: fromHealth.samples, from: entry.start, to: entry.end,
+                    disabled: SyncPreferences().disabledTypes,
+                    watchPriority: UserDefaultsWatchPriorityPreference().isWatchPriorityEnabled()
+                )
+                keptOut = read.samples
+                if read.isComplete, !Task.isCancelled {
+                    keptOutSamples = read.samples
+                }
+            }
+            if !keptOut.isEmpty {
+                detail?.samples += keptOut
+            }
         }
     }
 }
@@ -201,14 +226,15 @@ struct ActivitySeriesChart: View {
                 // Read here: the alignment closure is Sendable and can't
                 // touch the view's main-actor state.
                 let lift = swatchLift
-                ForEach(series.lines, id: \.origin) { line in
+                ForEach(Array(series.lines.enumerated()), id: \.offset) { _, line in
                     HStack(alignment: .firstTextBaseline, spacing: 6) {
                         // Sits beside the first line of the label, however
                         // it wraps.
-                        Rectangle().fill(Self.color(line.origin)).frame(width: 10, height: 3)
+                        Rectangle().fill(Self.color(line.origin)).frame(width: 10, height: Self.lineWidth(line, in: series) + 1.5)
+                            .opacity(Self.opacity(line, in: series))
                             .alignmentGuide(.firstTextBaseline) { $0[.bottom] + lift }
                             .accessibilityHidden(true)
-                        SilkscreenText("\(ActivitySource(line.origin).label) \u{00B7} \(series.summaryText(line, locale: locale))")
+                        SilkscreenText("\(Self.legendName(line)) \u{00B7} \(series.summaryText(line, locale: locale))")
                             .font(Theme.mono(Theme.Step.micro, .regular, relativeTo: .caption2))
                             .tracking(0.5)
                             .foregroundStyle(Theme.secondary)
@@ -229,17 +255,46 @@ struct ActivitySeriesChart: View {
         .accessibilityIdentifier("activity.detail.chart.\(series.metric.rawValue)")
     }
 
+    /// WP-99: where a chart has a comparison line read from Google, the
+    /// lines the app uses (in Apple Health) are drawn wider and the
+    /// comparison line thinner and lighter. Charts of Apple Health lines
+    /// only -- one device or several -- keep the plain width.
+    static func lineWidth(_ line: ActivitySeriesLine, in series: ActivityMetricSeries) -> CGFloat {
+        guard series.lines.contains(where: \.keptOutOfAppleHealth) else { return 1.5 }
+        return line.keptOutOfAppleHealth ? 1 : 2.5
+    }
+
+    static func opacity(_ line: ActivitySeriesLine, in series: ActivityMetricSeries) -> Double {
+        line.keptOutOfAppleHealth ? 0.55 : 1
+    }
+
+    /// The legend's note on a comparison line read from Google.
+    static let notInAppleHealth = "not in Apple Health"
+
+    /// "Google Health", or "Google Health · not in Apple Health" for a
+    /// comparison line read from Google.
+    static func legendName(_ line: ActivitySeriesLine) -> String {
+        let source = ActivitySource(line.origin)
+        return line.keptOutOfAppleHealth ? source.label(detail: notInAppleHealth) : source.label
+    }
+
+    /// Comparison lines first, so the lines the app uses draw on top.
+    static func drawOrder(_ lines: [ActivitySeriesLine]) -> [ActivitySeriesLine] {
+        lines.filter(\.keptOutOfAppleHealth) + lines.filter { !$0.keptOutOfAppleHealth }
+    }
+
     private var chart: some View {
         Chart {
-            ForEach(series.lines, id: \.origin) { line in
+            ForEach(Array(Self.drawOrder(series.lines).enumerated()), id: \.offset) { _, line in
                 ForEach(Array(line.points.enumerated()), id: \.offset) { _, point in
                     LineMark(
                         x: .value("Time", point.date),
                         y: .value(series.metric.title, point.value),
-                        series: .value("Device", ActivitySource(line.origin).label)
+                        series: .value("Device", Self.legendName(line))
                     )
                     .foregroundStyle(Self.color(line.origin))
-                    .lineStyle(StrokeStyle(lineWidth: 1.5))
+                    .opacity(Self.opacity(line, in: series))
+                    .lineStyle(StrokeStyle(lineWidth: Self.lineWidth(line, in: series)))
                 }
             }
         }

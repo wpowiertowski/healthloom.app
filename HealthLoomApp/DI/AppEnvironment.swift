@@ -154,6 +154,9 @@ final class AppEnvironment {
     /// outlives the Data tab's view rebuilds (see ForegroundSync.swift).
     let foregroundSync: ForegroundSync
     let consentCoordinator: any GoogleConsentCoordinating
+    /// WP-99: reads the Fitbit lines kept out of Apple Health for the
+    /// activity detail's comparison plot, through the same client sync uses.
+    let googleActivityReader: GoogleActivityReader
     let launchConfiguration: LaunchConfiguration
     /// WP-15: chunked, resumable historical backfill (architecture.md D5).
     /// Shares this same `reconcileClient`/`HealthKitWriter()`/`modelContainer`
@@ -337,6 +340,7 @@ final class AppEnvironment {
             reconcileClient = GoogleHealthClient(httpSession: URLSessionHTTPSession(), auth: authManager)
             self.consentCoordinator = LiveGoogleConsentCoordinator(authManager: authManager)
         }
+        self.googleActivityReader = GoogleActivityReader(client: reconcileClient)
 
         // WP-18: UI-test/preview runs already force an in-memory
         // `ModelContainer` above (never touching the real on-disk store) --

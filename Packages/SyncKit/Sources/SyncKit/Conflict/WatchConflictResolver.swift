@@ -42,7 +42,9 @@ public actor WatchConflictResolver: ConflictFiltering {
     /// Fitbit: heart rate, active energy, steps, distance. Every other type
     /// (weight, sleep, SpO₂, ...) passes through untouched regardless of
     /// coverage.
-    static let coveredStreamTypes: Set<GoogleDataType> = [.heartRate, .steps, .distance, .activeEnergyBurned]
+    /// Public for the app's activity detail (WP-99), which reads these
+    /// streams from Google to plot the Fitbit beside the watch.
+    public static let coveredStreamTypes: Set<GoogleDataType> = [.heartRate, .steps, .distance, .activeEnergyBurned]
     /// The covered types whose value distributes over the sample's interval
     /// -- splittable at coverage edges with pro-rating (D13.3). Heart rate
     /// is the instantaneous remainder: dropped whole at edges.

@@ -91,7 +91,9 @@ private enum ActivitiesSnapshotSubject {
 
 /// WP-73: the detail screen below its title -- summary figures and a
 /// chart per metric, one with two devices' lines. No route: MapKit draws
-/// nothing off-screen, so the map is left to the device check.
+/// nothing off-screen, so the map is left to the device check. WP-99: the
+/// Fitbit's heart rate is the comparison line read from Google (kept out
+/// of Apple Health during a watch workout), drawn thinner and lighter.
 @MainActor
 private enum ActivityDetailSnapshotSubject {
     static var detail: some View {
@@ -106,7 +108,9 @@ private enum ActivityDetailSnapshotSubject {
             let time = start.addingTimeInterval(second)
             let effort = 120 + 45 * sin(second / 400)
             samples.append(ActivitySample(metric: .heartRate, start: time, end: time, value: effort, origin: .appleWatch))
-            samples.append(ActivitySample(metric: .heartRate, start: time, end: time, value: effort - 4, origin: .fitbit))
+            samples.append(ActivitySample(
+                metric: .heartRate, start: time, end: time, value: effort - 4, origin: .fitbit, keptOutOfAppleHealth: true
+            ))
             samples.append(ActivitySample(metric: .activeEnergy, start: time, end: time.addingTimeInterval(20), value: 3.6, origin: .appleWatch))
         }
         let detail = ActivityDetail(samples: samples, route: nil)
