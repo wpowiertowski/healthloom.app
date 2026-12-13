@@ -40,7 +40,7 @@ final class OnboardingUITests: XCTestCase {
 
         let footnote = app.staticTexts["onboarding.footnote"]
         XCTAssertTrue(footnote.waitForExistence(timeout: 10))
-        XCTAssertTrue(footnote.label.contains("not a medical professional"))
+        XCTAssertTrue(footnote.label.contains("is medical advice, diagnosis, or treatment"))
         // Third-party F5: existence is not visibility. The footnote must
         // be hittable inside the window, and so must Get Started — the
         // F1 overflow pushed the button off-screen at large sizes.

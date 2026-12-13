@@ -196,11 +196,12 @@ targets:
         NSHealthShareUsageDescription: >-
           HealthLoom reads your workouts and their routes, activity, heart
           rate and heart rate variability, sleep, and body measurements from
-          Apple Health to show your daily summaries, readiness and trends, to
-          avoid importing the same Fitbit activity twice, and so the AI coach
-          can answer questions about your health. The coach runs on your
-          iPhone unless you choose a cloud AI provider, which is sent this
-          data only after you agree.
+          Apple Health to combine them with your Fitbit or Pixel Watch data
+          without importing the same activity twice, and to show your daily
+          summaries, readiness and trends. If you use the optional AI coach,
+          it can also look up this data to answer your questions; it runs on
+          your iPhone unless you choose a cloud AI provider, which is sent
+          this data only after you agree.
         NSHealthUpdateUsageDescription: >-
           HealthLoom writes your Fitbit or Pixel Watch data, synced from
           Google Health, into Apple Health: workouts with their distance and

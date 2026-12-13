@@ -7758,3 +7758,21 @@ test asserts it absent, and the failed-then-empty test asserts it present (posit
 control) then absent. Mutation-checked: always showing the section fails both. R3: the
 round-1 mutation count corrected (9). R2 (purge copy says "unreachable"; no mid-walk
 cancel test) and R4 (indirect refresh observation) left as nits for next touch.
+
+## WP-97 — Sync first, the coach as an extra
+
+Owner direction (2026-12-12): HealthLoom's purpose is bringing Fitbit / Pixel Watch data
+into Apple Health -- the data in one place. The AI coach is an optional extra and must not
+read as the point of the app.
+
+- **Welcome footnote** (`OnboardingDisclaimer.welcomeFootnote`): no longer "HealthLoom is a
+  wellness coach". The message above it already says what HealthLoom is for; the footnote
+  only disclaims, naming the AI coach as optional. `DisclaimerTests` pins the new text; the
+  UI test checks the disclaimer phrase. The message's `--` became em dashes. Welcome
+  snapshots re-recorded.
+- **Apple Health read string:** leads with combining Apple Health with the Fitbit data
+  (no double imports) and the summaries; the coach comes last, as optional.
+- **README:** tagline and overview put the sync first; the coach is "an optional extra".
+- **Unchanged on purpose:** the coach's own safety suffix ("I am a wellness coach…") -- that
+  is the coach describing itself inside the chat -- and the coach's tab and screens.
+- **Privacy policy page:** the same reframing was sent to the docker session for PR #46.
