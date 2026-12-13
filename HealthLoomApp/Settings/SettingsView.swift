@@ -463,6 +463,13 @@ struct SettingsView: View {
                 ) {
                     WipeFlowView()
                 }
+                ThemedRowDivider()
+                // WP-92: what HealthLoom does with your data, in full.
+                ThemedLinkRow(
+                    title: AppLinks.privacyPolicyTitle,
+                    destination: AppLinks.privacyPolicy,
+                    accessibilityIdentifier: "settings.privacyPolicy"
+                )
             }
             .padding(.top, 20)
 

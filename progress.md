@@ -7578,3 +7578,28 @@ is kept for the purge. 17 turn push/pull tests went with the feature. Mutation-c
 no purge in sync, a purge that stops after page 1, and a purge before the settings push
 each fail a test.
 
+
+## WP-92 — Privacy manifest, privacy policy link, Health permission strings
+
+From the App Store readiness review: F2 (blocker), F4 (high), F8 (low).
+
+- **Privacy manifest** (`HealthLoomApp/PrivacyInfo.xcprivacy`, shipped as a resource): no
+  tracking; UserDefaults declared with reason `CA92.1` -- the only required-reason API the
+  app or the Claude package uses (`CKRecord.modificationDate` is not a file-timestamp API).
+  Collected data: Health, Fitness and Other User Content (coach messages), linked, App
+  Functionality, not tracking -- what reaches the user's chosen cloud AI provider after
+  consent. Google data is fetched to the device and iCloud holds settings only, so neither
+  is "collected". App Store Connect's privacy labels must match.
+- **CI guard** (`scripts/check-privacy-manifest.sh`, a launch-gate step): fails when
+  first-party code uses a required-reason API category the manifest doesn't declare.
+- **Privacy policy link:** `AppLinks.privacyPolicy` (https://healthloom.app/privacy/), one
+  URL linked from Settings' data panel (`ThemedLinkRow`, an outbound row), the Welcome step
+  (secondary button) and the cloud-AI consent sheet. The page itself is added to the
+  website repo by the docker session; the contact line waits on the owner.
+- **Health strings:** NSHealthUpdateUsageDescription names every type the app writes
+  (GoogleDataType.writability's list); NSHealthShareUsageDescription names what it reads
+  and says a cloud AI provider gets it only after the user agrees.
+
+**Tests:** the built app ships the manifest with the UserDefaults reason; the policy link
+is the HTTPS policy page. The guard script passes on the manifest and fails with the
+UserDefaults declaration removed. Welcome snapshots re-recorded for the new button.

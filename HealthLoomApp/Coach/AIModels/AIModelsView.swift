@@ -236,6 +236,11 @@ struct AIModelsView: View {
                     consentField(title: "What leaves your device", value: copy.dataLeaves)
                     consentField(title: "Privacy", value: copy.privacy)
                     consentField(title: "If you change your mind", value: copy.forgetNote)
+                    // WP-92: the full policy, before anything is sent.
+                    Link(AppLinks.privacyPolicyTitle, destination: AppLinks.privacyPolicy)
+                        .font(Theme.font(Theme.Step.caption, .medium, relativeTo: .footnote))
+                        .foregroundStyle(Theme.accent)
+                        .accessibilityIdentifier("aimodels.consent.privacyPolicy")
                 }
                 Spacer()
                 Button("Accept and continue") { viewModel.acceptConsent() }

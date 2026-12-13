@@ -20,6 +20,7 @@ enum OnboardingDisclaimer {
 
 struct WelcomeView: View {
     var onContinue: () -> Void
+    @Environment(\.openURL) private var openURL
 
     var body: some View {
         OnboardingScaffold(
@@ -33,6 +34,12 @@ struct WelcomeView: View {
                     title: "Get Started",
                     accessibilityIdentifier: "onboarding.welcome.continue",
                     action: onContinue
+                )
+                // WP-92: the policy before anything is connected.
+                OnboardingSecondaryButton(
+                    title: AppLinks.privacyPolicyTitle,
+                    accessibilityIdentifier: "onboarding.welcome.privacyPolicy",
+                    action: { openURL(AppLinks.privacyPolicy) }
                 )
             }
         )
