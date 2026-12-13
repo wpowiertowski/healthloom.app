@@ -103,6 +103,11 @@ struct MorningInsightRunner {
         if case .failed(let message) = outcome {
             Self.logger.error("morning insight failed: \(message, privacy: .public)")
         }
+        // WP-102 (review R2-3): a prompt too long for the window skips every
+        // day until it's shortened -- log it as loudly as a failure.
+        if case .skipped(.promptTooLong) = outcome {
+            Self.logger.error("morning insight skipped: the coach prompt leaves no room for health context")
+        }
         return outcome
     }
 
@@ -137,13 +142,14 @@ struct MorningInsightRunner {
 
             let instructions = try deps.promptManager.effectivePrompt()
             // The serving tier's own window, for a one-shot request (WP-102):
-            // the assembler's default is the on-device conversation figure,
-            // which trimmed an Apple cloud insight's context to a fraction of
-            // what that tier can take.
+            // the assembler's default is the on-device figure, which trimmed
+            // an Apple cloud insight's context to a fraction of what that
+            // tier can take. On-device this is half the window: the margin
+            // the bytes/4 estimate needs (see `ModelCatalog.onDeviceBudget`).
             let context = try deps.assembler.assemble(
                 for: .dailyInsight,
                 now: now,
-                tokenBudget: deps.catalog.tokenBudget(for: tier, purpose: .oneShot),
+                tokenBudget: deps.catalog.tokenBudget(for: tier),
                 promptTokens: PromptManager.estimatedTokens(for: instructions)
             )
             guard !context.promptOverBudget else { return .skipped(.promptTooLong) }

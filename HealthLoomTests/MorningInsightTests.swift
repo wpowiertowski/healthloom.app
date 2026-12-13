@@ -386,16 +386,17 @@ struct MorningInsightRunnerTests {
 
     // catches (WP-102): an insight on the Apple cloud tier assembled under
     // the on-device budget -- its context trimmed to what a 4K model holds --
-    // or an on-device insight given the conversation's halved budget though
-    // it shares the window with nothing but its reply.
-    @Test("the insight's context fits the serving tier's one-shot window") func insightUsesTheTiersBudget() async throws {
+    // and (review R2-1) an on-device insight given more than half the
+    // window, which the real model can't hold once the bytes/4 estimate's
+    // undercount shows.
+    @Test("the insight's context fits the serving tier's window") func insightUsesTheTiersBudget() async throws {
         func fieldsSent(on tier: ModelTier, window: Int?) async throws -> Int {
             let container = try CoreModel.makeContainer(inMemory: true)
             let ephemeral = try Self.makeDefaults()
             let now = try #require(Self.at("2026-09-08 08:00"))
             try seedSync(container: container, at: try #require(Self.at("2026-09-08 06:00")))
             let context = ModelContext(container)
-            context.insert(KnowledgeProfile(sections: (0 ..< 60).map { i in
+            context.insert(KnowledgeProfile(sections: (0 ..< 100).map { i in
                 ProfileField(
                     key: "test.bulky.\(i)", displayText: String(repeating: "datum \(i) ", count: 40),
                     source: "HealthKit", asOf: now
@@ -411,12 +412,14 @@ struct MorningInsightRunnerTests {
             let insight = try #require(try ModelContext(container).fetch(FetchDescriptor<DerivedInsight>()).first)
             return insight.sourceFields.count
         }
-        let onDeviceFallback = try await fieldsSent(on: .onDevice, window: nil)
         let onDevice8K = try await fieldsSent(on: .onDevice, window: 8_192)
+        let onDeviceFallback = try await fieldsSent(on: .onDevice, window: nil)
         let pcc = try await fieldsSent(on: .privateCloudCompute, window: nil)
-        #expect(onDeviceFallback < onDevice8K, "a reported 8K window takes more than the 4K fallback")
-        #expect(onDevice8K < 60, "an 8K window still trims a profile this size")
-        #expect(pcc == 60)
+        // Half of an 8K window after the reserve (3.6K) holds fewer fields
+        // than the 4K fallback; both trim a profile this size; PCC takes it.
+        #expect(onDevice8K < onDeviceFallback)
+        #expect(onDeviceFallback < 100)
+        #expect(pcc == 100)
     }
 
     // catches (review F5): a custom prompt that leaves no room for health

@@ -7956,25 +7956,27 @@ fixes taken.
 
 Follow-up from the WP-100 review: `MorningInsightRunner` assembled its context with the
 assembler's default budget -- the on-device 4K figure -- on every tier, so an Apple cloud
-(PCC) insight was trimmed to what a 4K model holds (insights route only to on-device or PCC). It now passes
-`deps.catalog.tokenBudget(for: tier)` (on-device: half the reported window, per WP-100).
+(PCC) insight was trimmed to what a 4K model holds (insights route only to on-device or
+PCC). It now passes `deps.catalog.tokenBudget(for: tier)`: PCC's 32K figure, and on-device
+half the reported window after the reply reserve (WP-100) -- the same as chat.
 
-**Test:** a 60-field profile is trimmed on-device and sent whole on Claude (via the
-persisted `sourceFields`). Mutation-checked: dropping the budget argument fails it.
+A prompt that leaves no room for health context in that window skips the insight
+(`.promptTooLong`, logged as an error) instead of sending one about nothing.
 
-**Review round 1 (independent `/code-review`, reviews/wp-102-review.md):** approve; fixed
-F1–F3 and F5.
-- F1: an on-device insight got the conversation's halved budget though it shares the window
-  with nothing but its reply. `ModelCatalog.tokenBudget(for:purpose:)` now takes the
-  session purpose (no default, so no caller takes the other's figure): a one-shot request
-  gets the whole window less the reply reserve on-device; conversations keep the even split.
-- F2: the test runs on PCC (the tier insights actually use) and on-device with an injected
-  8K window, against the 4K fallback.
-- F3: the wording above says PCC, not Claude.
-- F5: a prompt that leaves no room for health context in the window skips the insight
-  (`.promptTooLong`) instead of sending one about nothing; tested.
-- Mutation-checked (3): a PCC-blind runner (the reviewer's surviving M2), the one-shot
-  budget halved, the prompt guard removed -- each fails a test.
-- Follow-ups: F4 -- size PCC from `PrivateCloudComputeLanguageModel.contextSize` less a
-  reply reserve (chat uses the same 32K figure today); F6 -- drop `assemble`'s on-device
-  default budget.
+**Tests:** a 100-field profile is sent whole on PCC and trimmed on-device (more on the 4K
+fallback than on half an 8K window); a ~9.7 KB prompt against a 3K window skips.
+Mutation-checked: a PCC-blind runner and a removed prompt guard each fail a test.
+
+**Review (independent `/code-review`, reviews/wp-102-review.md), two rounds:**
+- Round 1 asked for a one-shot budget of the whole window (F1). Round 2 measured that
+  against the real on-device model: budgets count bytes / 4, the tokenizer counts health
+  JSON at ~1.4-1.6x, and a whole-window insight overflowed from ~5K estimated tokens --
+  every morning run would fail for a large profile. > Decided: one-shot requests keep the
+  even split; the halving is the estimator's safety margin (documented on
+  `ModelCatalog.onDeviceBudget`). The round-1 `purpose:` parameter went with it.
+- Also: the test runs on PCC (round 1 tested Claude, which insights never use); the
+  prompt-too-long skip is logged; wording.
+- Follow-ups: measure before sending (`contextFit`) on the insight path, as chat does;
+  size PCC from `PrivateCloudComputeLanguageModel.contextSize` with the same estimator
+  margin (F4: at the measured ratio PCC's 32K figure overflows from ~20K estimated);
+  drop `assemble`'s on-device default (F6).

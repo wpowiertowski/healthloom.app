@@ -225,21 +225,14 @@ public struct ModelCatalog: Sendable {
     /// explicit override for tests.
     /// Explicit `@MainActor` for the same reason as `isEnabled`.
     ///
-    /// WP-100: on-device, when the SDK reports the model's window, a
-    /// conversation gets half of it after the reply's reserve
-    /// (`onDeviceBudget`); WP-102: a one-shot request (the morning insight)
-    /// shares the window with nothing but its reply, so it gets all of it
-    /// (`onDeviceOneShotBudget`). The purpose is part of the signature so no
-    /// caller can take the other's figure by default. The cloud tiers keep
-    /// their working figures for both.
+    /// WP-100: on-device, half the model's real window after the reply's
+    /// reserve, when the SDK reports it (`onDeviceBudget`). The cloud tiers
+    /// keep their working figures: their providers report no window.
     @MainActor
-    public func tokenBudget(for tier: ModelTier, purpose: CoachSessionFactory.Purpose) -> Int {
+    public func tokenBudget(for tier: ModelTier) -> Int {
         switch tier {
         case .onDevice:
-            switch purpose {
-            case .conversation: Self.onDeviceBudget(contextSize: onDeviceContextSize())
-            case .oneShot: Self.onDeviceOneShotBudget(contextSize: onDeviceContextSize())
-            }
+            Self.onDeviceBudget(contextSize: onDeviceContextSize())
         case .privateCloudCompute:
             ContextAssembler.privateCloudComputeTokenBudget
         case .claude, .gemini:
@@ -254,18 +247,17 @@ public struct ModelCatalog: Sendable {
     /// later message, reply and tool result (WP-100 review F1).
     /// > Decided: an even split -- 3.6K for turn 1 on an 8K window, close to
     /// > the old 4K figure, the rest for the conversation.
+    /// The split is also the estimator's safety margin, for every purpose:
+    /// budgets count `PromptManager.estimatedTokens` (bytes / 4), and the
+    /// model's tokenizer counts health-context JSON at ~1.4-1.6x that. A
+    /// one-shot insight given the whole window overflowed the real 8K
+    /// model from ~5K estimated tokens (WP-102 review round 2, measured);
+    /// so one-shot requests take this budget too.
     /// Never below a quarter of the working figure (a nonsense report can't
     /// starve the turn); the working figure when the window is unknown.
     static func onDeviceBudget(contextSize: Int?) -> Int {
         guard let contextSize else { return ContextAssembler.onDeviceTokenBudget }
         return max((contextSize - ContextFit.responseReserve) / 2, ContextAssembler.onDeviceTokenBudget / 4)
-    }
-
-    /// The on-device budget for a one-shot request: the whole window less
-    /// the reply's reserve, with the same floor and fallback.
-    static func onDeviceOneShotBudget(contextSize: Int?) -> Int {
-        guard let contextSize else { return ContextAssembler.onDeviceTokenBudget }
-        return max(contextSize - ContextFit.responseReserve, ContextAssembler.onDeviceTokenBudget / 4)
     }
 
 #if swift(>=6.4)

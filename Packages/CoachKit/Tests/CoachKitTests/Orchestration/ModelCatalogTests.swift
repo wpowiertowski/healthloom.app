@@ -95,10 +95,10 @@ struct ModelCatalogTests {
     @Test("each tier owns its window")
     func tierBudgets() {
         let catalog = ModelCatalog(onDeviceAvailable: { true })
-        #expect(catalog.tokenBudget(for: .onDevice, purpose: .conversation) == ContextAssembler.onDeviceTokenBudget)
-        #expect(catalog.tokenBudget(for: .privateCloudCompute, purpose: .conversation) == ContextAssembler.privateCloudComputeTokenBudget)
-        #expect(catalog.tokenBudget(for: .claude, purpose: .conversation) == ContextAssembler.largeCloudTokenBudget)
-        #expect(catalog.tokenBudget(for: .gemini, purpose: .conversation) == ContextAssembler.largeCloudTokenBudget)
+        #expect(catalog.tokenBudget(for: .onDevice) == ContextAssembler.onDeviceTokenBudget)
+        #expect(catalog.tokenBudget(for: .privateCloudCompute) == ContextAssembler.privateCloudComputeTokenBudget)
+        #expect(catalog.tokenBudget(for: .claude) == ContextAssembler.largeCloudTokenBudget)
+        #expect(catalog.tokenBudget(for: .gemini) == ContextAssembler.largeCloudTokenBudget)
     }
 
 }
