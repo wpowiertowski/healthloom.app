@@ -43,6 +43,7 @@
 		26BCAEA64CE04C06D9EF857B /* ThemedChrome.swift in Sources */ = {isa = PBXBuildFile; fileRef = EAEBB2ED3F0DBC079C134BF3 /* ThemedChrome.swift */; };
 		2ACA1E5E98ADDE76C39785F2 /* ReadinessInputsProvider.swift in Sources */ = {isa = PBXBuildFile; fileRef = 82307F3DCDEC63D97FCCD8A8 /* ReadinessInputsProvider.swift */; };
 		2AEEA167DF2E6157B7C9D8A1 /* CoachWorkoutReader.swift in Sources */ = {isa = PBXBuildFile; fileRef = 74ED9A848AEA31EABCD21494 /* CoachWorkoutReader.swift */; };
+		2B62FC3BF7A7BD218B859310 /* KeptOutFitbitSamples.swift in Sources */ = {isa = PBXBuildFile; fileRef = 898A2501F02B2254F060D87C /* KeptOutFitbitSamples.swift */; };
 		2B79E6664EFF0B3A2CD0451A /* partialHero-light-XL.png in Resources */ = {isa = PBXBuildFile; fileRef = 527F7F561453C920E502613D /* partialHero-light-XL.png */; };
 		2B9954BC60B0DAC7C4C0AC1B /* UnitPreferencesTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = AAD601F5B0FC1B31D8B9E26F /* UnitPreferencesTests.swift */; };
 		2BAB2BB4FE1C2E714C9C93C9 /* SleepSourcePreferences.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1AEDE64BD24E3404034E10C4 /* SleepSourcePreferences.swift */; };
@@ -431,6 +432,7 @@
 		87BA9419984D396EEF0A4D89 /* PrivacyManifestTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PrivacyManifestTests.swift; sourceTree = "<group>"; };
 		89253009FF69315BB768A3F9 /* CloudSyncTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CloudSyncTests.swift; sourceTree = "<group>"; };
 		8934F4965BD4471D4D772E84 /* unitsPanel-dark-AXXXL.png */ = {isa = PBXFileReference; lastKnownFileType = image.png; path = "unitsPanel-dark-AXXXL.png"; sourceTree = "<group>"; };
+		898A2501F02B2254F060D87C /* KeptOutFitbitSamples.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = KeptOutFitbitSamples.swift; sourceTree = "<group>"; };
 		8A67841DA684104965089F20 /* AppIconPicker.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppIconPicker.swift; sourceTree = "<group>"; };
 		8B7E32F7B8E5228E277224A4 /* ForegroundSyncTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ForegroundSyncTests.swift; sourceTree = "<group>"; };
 		8B9221EBE339839E2668C8B7 /* ActivityRow.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ActivityRow.swift; sourceTree = "<group>"; };
@@ -604,6 +606,7 @@
 				B12F939718B3AD1A271F641C /* ActivityDetailView.swift */,
 				8B9221EBE339839E2668C8B7 /* ActivityRow.swift */,
 				079D86513B6CFD5C8DADBCBF /* ActivitySeries.swift */,
+				898A2501F02B2254F060D87C /* KeptOutFitbitSamples.swift */,
 			);
 			path = Activities;
 			sourceTree = "<group>";
@@ -1410,6 +1413,7 @@
 				CBF6374132C018A0FA7CB827 /* InsightScheduler.swift in Sources */,
 				8005140904A8D8B7771D21BF /* InsightTierRouter.swift in Sources */,
 				92D642F6C5AF1FC69F14638F /* JunghansDial.swift in Sources */,
+				2B62FC3BF7A7BD218B859310 /* KeptOutFitbitSamples.swift in Sources */,
 				52C847E3BB0F6A77C8AB14FC /* LastNightSleep.swift in Sources */,
 				2E5E7F25678332B63801E247 /* LaunchConfiguration.swift in Sources */,
 				5A7D2966AC0F0E2A1CF6AF97 /* LocalOnlyTypeRow.swift in Sources */,

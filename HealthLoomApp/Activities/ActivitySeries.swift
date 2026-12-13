@@ -151,6 +151,11 @@ nonisolated struct ActivitySample: Equatable, Sendable {
     let end: Date
     let value: Double
     let origin: SleepOrigin
+    /// WP-99: a Fitbit sample read straight from Google for the detail
+    /// screen. Where the watch recorded, HealthLoom keeps these out of
+    /// Apple Health (`WatchConflictResolver`), so nothing in the app uses
+    /// them -- they're plotted for comparison only.
+    var keptOutOfAppleHealth = false
 }
 
 /// One plotted point, in display units.
@@ -183,6 +188,9 @@ nonisolated extension ActivitySeriesSummary {
 /// One device's line on a metric's chart.
 nonisolated struct ActivitySeriesLine: Equatable, Sendable {
     let origin: SleepOrigin
+    /// WP-99: read from Google for comparison, not in Apple Health -- drawn
+    /// thinner and lighter than the line the app uses.
+    let keptOutOfAppleHealth: Bool
     let points: [ActivitySeriesPoint]
     let summary: ActivitySeriesSummary
 }
@@ -238,6 +246,8 @@ nonisolated enum ActivitySeriesBuilder {
 
     /// Every metric with at least one sample starting inside
     /// `start ..< end`, in catalog order, one line per device, in `units`.
+    /// The lines in Apple Health come first; a device's samples kept out of
+    /// it (WP-99) make a line of their own after them.
     static func series(
         _ samples: [ActivitySample], from start: Date, to end: Date, units: UnitPreferences
     ) -> [ActivityMetricSeries] {
@@ -245,16 +255,21 @@ nonisolated enum ActivitySeriesBuilder {
         let byMetric = Dictionary(grouping: inWindow, by: \.metric)
         return ActivityMetric.allCases.compactMap { metric in
             guard let metricSamples = byMetric[metric] else { return nil }
-            let byOrigin = Dictionary(grouping: metricSamples, by: \.origin)
-            let lines = originOrder.compactMap { origin in
-                byOrigin[origin].map { line(metric: metric, origin: origin, samples: $0, start: start, end: end, units: units) }
+            let lines = [false, true].flatMap { keptOut in
+                let group = metricSamples.filter { $0.keptOutOfAppleHealth == keptOut }
+                let byOrigin = Dictionary(grouping: group, by: \.origin)
+                return originOrder.compactMap { origin in
+                    byOrigin[origin].map {
+                        line(metric: metric, origin: origin, keptOut: keptOut, samples: $0, start: start, end: end, units: units)
+                    }
+                }
             }
             return ActivityMetricSeries(metric: metric, units: units, lines: lines)
         }
     }
 
     private static func line(
-        metric: ActivityMetric, origin: SleepOrigin, samples: [ActivitySample], start: Date, end: Date,
+        metric: ActivityMetric, origin: SleepOrigin, keptOut: Bool, samples: [ActivitySample], start: Date, end: Date,
         units: UnitPreferences
     ) -> ActivitySeriesLine {
         let sorted = samples.sorted { $0.start < $1.start }
@@ -269,6 +284,7 @@ nonisolated enum ActivitySeriesBuilder {
             )
             return ActivitySeriesLine(
                 origin: origin,
+                keptOutOfAppleHealth: keptOut,
                 points: thinned(points, from: start, to: end, keepLast: false),
                 summary: summary
             )
@@ -282,6 +298,7 @@ nonisolated enum ActivitySeriesBuilder {
             }
             return ActivitySeriesLine(
                 origin: origin,
+                keptOutOfAppleHealth: keptOut,
                 points: thinned(points, from: start, to: end, keepLast: true),
                 summary: .cumulative(total: total)
             )

@@ -8,6 +8,7 @@
 import CoreLocation
 import CoreModel
 import Foundation
+import GoogleHealthClient
 import SwiftData
 import SyncKit
 import Testing
@@ -247,5 +248,125 @@ import Testing
         try context.save()
         let rows = try ModelContext(container).fetch(ActivitiesView.exerciseSessions)
         #expect(rows.map(\.externalID) == ["run"])
+    }
+}
+
+/// WP-99: the Fitbit's own line on a watch-recorded activity, read from
+/// Google because the watch-conflict rule keeps it out of Apple Health.
+@MainActor
+@Suite struct KeptOutFitbitLineTests {
+    static let start = ActivitySeriesTests.start
+    static let end = ActivitySeriesTests.end
+
+    static func point(_ type: GoogleDataType, at minute: Double, _ values: [String: Double], id: String? = nil) -> GoogleDataPoint {
+        let time = start.addingTimeInterval(minute * 60)
+        return GoogleDataPoint(
+            id: id ?? "\(type.rawValue)-\(minute)", dataType: type, start: time, end: time.addingTimeInterval(60),
+            source: DataSource(platform: "FITBIT", deviceDisplayName: "Charge 6", recordingMethod: "AUTOMATICALLY_RECORDED"),
+            values: values
+        )
+    }
+
+    /// Answers `reconcile` from canned pages per type, recording each call.
+    nonisolated final class PagedClient: GoogleReconcileClient, @unchecked Sendable {
+        private let lock = NSLock()
+        var pages: [GoogleDataType: [Page]] = [:]
+        var failing: Set<GoogleDataType> = []
+        private(set) var calls: [(GoogleDataType, String?)] = []
+
+        func reconcile(type: GoogleDataType, since: Date, until: Date, pageToken: String?) async throws(GoogleHealthClientError) -> Page {
+            lock.withLock { calls.append((type, pageToken)) }
+            if failing.contains(type) { throw .unauthorized }
+            let typePages = pages[type] ?? []
+            let index = pageToken.flatMap(Int.init) ?? 0
+            return typePages.indices.contains(index) ? typePages[index] : Page(points: [], nextPageToken: nil)
+        }
+    }
+
+    // catches: the comparison streams drifting from what the conflict rule
+    // actually keeps out -- a stream it drops left unread, or one in Apple
+    // Health fetched again and plotted twice.
+    @Test func theStreamsAreExactlyTheOnesTheConflictRuleKeepsOut() {
+        #expect(Set(KeptOutFitbitSamples.streams.map(\.type)) == WatchConflictResolver.coveredStreamTypes)
+    }
+
+    // catches: a Google request for every activity opened -- a Fitbit-only
+    // one (its line is already in Health), one the watch didn't record, or
+    // a stream with Fitbit samples already in Health (a second line of the
+    // same data).
+    @Test func onlyWatchRecordedStreamsWithoutAFitbitLineAreFetched() {
+        let health = [
+            ActivitySeriesTests.sample(.heartRate, at: 1, 120, .appleWatch),
+            ActivitySeriesTests.sample(.steps, at: 1, 40, .appleWatch),
+            ActivitySeriesTests.sample(.steps, at: 2, 38, .fitbit),
+            ActivitySeriesTests.sample(.activeEnergy, at: 1, 5, .otherApp),
+        ]
+        #expect(KeptOutFitbitSamples.streamsToFetch(alongside: health).map(\.metric) == [.heartRate])
+        #expect(KeptOutFitbitSamples.streamsToFetch(alongside: []).isEmpty)
+    }
+
+    // catches: Google values plotted in a unit Apple Health's line isn't in,
+    // an implausible point sync would drop plotted anyway, or the samples
+    // not marked as kept out (they'd draw as the line the app uses).
+    @Test func googlePointsBecomeKeptOutFitbitSamplesInHealthUnits() {
+        let samples = KeptOutFitbitSamples.samples(
+            from: [Self.point(.heartRate, at: 1, ["bpm": 118]), Self.point(.heartRate, at: 2, ["bpm": 0])],
+            metric: .heartRate
+        )
+        #expect(samples.map(\.value) == [118])
+        #expect(samples.allSatisfy { $0.origin == .fitbit && $0.keptOutOfAppleHealth })
+        let distance = KeptOutFitbitSamples.samples(from: [Self.point(.distance, at: 3, ["distance": 250])], metric: .distance)
+        #expect(distance.map(\.value) == [250])
+    }
+
+    // catches: a long activity's later pages never read (the line stops
+    // halfway), a stream not needed being requested, or a failed read
+    // plotting a partial line.
+    @Test func theReaderPagesThroughAndDropsAFailedStream() async {
+        let client = PagedClient()
+        client.pages[.heartRate] = [
+            Page(points: [Self.point(.heartRate, at: 1, ["bpm": 110])], nextPageToken: "1"),
+            Page(points: [Self.point(.heartRate, at: 2, ["bpm": 120])], nextPageToken: nil),
+        ]
+        client.failing = [.steps]
+        let health = [
+            ActivitySeriesTests.sample(.heartRate, at: 1, 125, .appleWatch),
+            ActivitySeriesTests.sample(.steps, at: 1, 40, .appleWatch),
+        ]
+        let samples = await GoogleActivityReader(client: client)
+            .keptOutSamples(alongside: health, from: Self.start, to: Self.end)
+        #expect(samples.map(\.value) == [110, 120])
+        #expect(samples.allSatisfy { $0.metric == .heartRate })
+        #expect(client.calls.map(\.0) == [.heartRate, .heartRate, .steps])
+        #expect(client.calls.map(\.1) == [nil, "1", nil])
+    }
+
+    // catches: the kept-out Fitbit line merged into the Fitbit's Apple
+    // Health line, or listed before the line the app uses.
+    @Test func keptOutSamplesMakeTheirOwnLineAfterTheHealthLines() throws {
+        var keptOut = ActivitySeriesTests.sample(.heartRate, at: 2, 118, .fitbit)
+        keptOut.keptOutOfAppleHealth = true
+        let samples = [keptOut, ActivitySeriesTests.sample(.heartRate, at: 1, 125, .appleWatch)]
+        let series = try #require(ActivitySeriesBuilder.series(samples, from: Self.start, to: Self.end, units: .metric).first)
+        #expect(series.lines.map(\.origin) == [.appleWatch, .fitbit])
+        #expect(series.lines.map(\.keptOutOfAppleHealth) == [false, true])
+    }
+
+    // catches: the line the app uses not standing out from the comparison
+    // line (the owner's ask), or a lone line drawn as if compared.
+    @Test func theLineTheAppUsesIsDrawnWider() throws {
+        var keptOut = ActivitySeriesTests.sample(.heartRate, at: 2, 118, .fitbit)
+        keptOut.keptOutOfAppleHealth = true
+        let watch = ActivitySeriesTests.sample(.heartRate, at: 1, 125, .appleWatch)
+        let both = try #require(ActivitySeriesBuilder.series([keptOut, watch], from: Self.start, to: Self.end, units: .metric).first)
+        let used = try #require(both.lines.first { !$0.keptOutOfAppleHealth })
+        let comparison = try #require(both.lines.first { $0.keptOutOfAppleHealth })
+        #expect(ActivitySeriesChart.lineWidth(used, in: both) > ActivitySeriesChart.lineWidth(comparison, in: both))
+        #expect(ActivitySeriesChart.opacity(comparison, in: both) < 1)
+        #expect(ActivitySeriesChart.legendName(comparison).hasSuffix("not in Apple Health"))
+        let alone = try #require(ActivitySeriesBuilder.series([watch], from: Self.start, to: Self.end, units: .metric).first)
+        let line = try #require(alone.lines.first)
+        #expect(ActivitySeriesChart.lineWidth(line, in: alone) == 1.5)
+        #expect(ActivitySeriesChart.opacity(line, in: alone) == 1)
     }
 }

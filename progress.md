@@ -7809,3 +7809,33 @@ text, Save/Reset read as grey labels, and the editor used the system font.
 - `CoachUITests` (untouched by this PR): the scripted ~3 s reply had finished before the
   test looked for the stop button -- sending and finding the user's turn took 2.5 s on
   the runner. Scripted chunks are now 1 s apart (~6 s); the full-reply waits are 20 s.
+## WP-99 — The Fitbit's line beside the watch's on an activity
+
+Owner request (2026-12-13): a workout's charts plot every device that measured, with the
+one the app uses drawn wider. Owner decisions: read the Fitbit data from Google on demand
+(nothing stored), and highlight the line in Apple Health.
+
+Why a watch workout showed one line: during it the watch-conflict rule
+(`WatchConflictResolver.coveredStreamTypes`) keeps the Fitbit's heart rate, steps,
+distance and energy out of Apple Health, so Health holds only the watch's.
+
+- `KeptOutFitbitSamples` (pure): the four kept-out streams (pinned to
+  `coveredStreamTypes`, now public); which to fetch -- the watch recorded the metric in
+  Health and the Fitbit has nothing there, so Fitbit-only and unrecorded activities cost
+  no request; and Google points to samples through sync's own `TypeMapper` (same units;
+  implausible points skipped), marked `keptOutOfAppleHealth`.
+- `GoogleActivityReader` (adapter over `GoogleReconcileClient`): pages through each stream
+  for the activity window (20-page cap); a failed stream adds nothing rather than half a
+  line. The detail screen shows the Apple Health data first and adds the Fitbit line when
+  it arrives. The coach's workout tool doesn't use it.
+- Series: kept-out samples make their own line after the Health lines. Chart: with more
+  than one line, the line in Apple Health is 2.5 pt and the comparison line 1 pt at 55%
+  opacity, drawn underneath; its legend reads "Google Health · not in Apple Health".
+- Detail snapshots re-recorded with the comparison line.
+
+**Tests:** stream set pinned to the conflict rule; fetch only watch-recorded streams
+without a Fitbit line; Google points to kept-out samples in Health units (implausible
+dropped); the reader pages through and drops a failed stream; kept-out samples make their
+own line after the Health lines; the used line is wider, the comparison lighter, a lone
+line plain. Mutation-checked (5): fetching despite a Fitbit line, first page only, not
+marking kept out, merging into one line, no emphasis -- each fails a test.
