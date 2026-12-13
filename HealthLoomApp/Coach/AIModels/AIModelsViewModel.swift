@@ -38,6 +38,32 @@ struct TierConsentCopy: Sendable, Equatable {
     var privacy: String
     var forgetNote: String
 
+    /// WP-93: the wording's version. Consent records the version it was
+    /// given under, and `TierSettingsStore` treats a consent from an older
+    /// version as no consent -- so changing what this copy says the user
+    /// shares asks everyone again before the next send. Bump it whenever
+    /// the copy changes what it says leaves the device.
+    static let version = 2
+
+    /// What a cloud tier receives, for every cloud tier: messages; the
+    /// coach profile -- what the user entered and the summaries
+    /// `KnowledgeStore.profileDataSent` lists, clinical ones only when
+    /// included; and the Apple Health data the coach's tools read
+    /// (`CoachTools.healthDataSent`, one entry per tool). Lists join in
+    /// English whatever the device's language, like the rest of the copy.
+    static let offDeviceData: String = {
+        let profile = KnowledgeStore.profileDataSent
+        return "Your messages; your coach profile — what you've entered and summaries of your recent "
+            + englishList(profile.filter { !$0.optIn }.map(\.data))
+            + " (how many " + englishList(profile.filter(\.optIn).map(\.data)) + " you have, only if you include them)"
+            + "; and the Apple Health data the coach looks up to answer you: "
+            + englishList(CoachTools.healthDataSent.map(\.data)) + "."
+    }()
+
+    private static func englishList(_ items: [String]) -> String {
+        items.formatted(.list(type: .and).locale(Locale(identifier: "en")))
+    }
+
     static func forTier(_ tier: ModelTier) -> TierConsentCopy? {
         switch tier {
         case .onDevice:
@@ -45,21 +71,21 @@ struct TierConsentCopy: Sendable, Equatable {
         case .privateCloudCompute:
             TierConsentCopy(
                 destination: "Apple Private Cloud Compute",
-                dataLeaves: "Your profile fields and messages needed for the reply.",
+                dataLeaves: offDeviceData,
                 privacy: "Apple does not store your requests and does not use them for training.",
                 forgetNote: "Withdrawing consent stops future use. Turns already sent can't be recalled."
             )
         case .claude:
             TierConsentCopy(
                 destination: "Anthropic's API (your key)",
-                dataLeaves: "Your profile fields and messages needed for the reply.",
+                dataLeaves: offDeviceData,
                 privacy: "Anthropic's commercial terms apply to what you send.",
                 forgetNote: "Deleting your key or withdrawing consent stops future use. Turns already sent can't be recalled."
             )
         case .gemini:
             TierConsentCopy(
                 destination: "Google's Gemini API (your key)",
-                dataLeaves: "Your profile fields and messages needed for the reply.",
+                dataLeaves: offDeviceData,
                 privacy: "Google's API terms apply to what you send.",
                 forgetNote: "Deleting your key or withdrawing consent stops future use. Turns already sent can't be recalled."
             )
@@ -225,7 +251,10 @@ final class AIModelsViewModel {
 
     func rows() -> [TierRow] {
         ModelTier.allCases.map { tier in
+            // A tier turned on before its consent lapsed (a wording change,
+            // WP-93) shows off, so turning it on asks for consent at once.
             let turnedOn = deps.settings.isTurnedOn(tier)
+                && (!tier.requiresConsent || deps.settings.hasConsent(for: tier))
             return TierRow(
                 tier: tier,
                 isTurnedOn: turnedOn,

@@ -330,6 +330,72 @@ struct AIModelsViewModelTests {
         #expect(destinations.count == 3, "each off-device tier names its own destination")
     }
 
+    // catches (WP-93, review F3): the consent sheet understating what a
+    // cloud tier receives -- the old "profile fields and messages" while
+    // every health tool ran -- or a tool's data left out of it.
+    @Test("consent copy names every kind of Apple Health data the coach sends")
+    func consentCopyNamesHealthData() {
+        for tier in ModelTier.allCases where tier.requiresConsent {
+            let leaves = TierConsentCopy.forTier(tier)?.dataLeaves ?? ""
+            #expect(leaves == TierConsentCopy.offDeviceData, "\(tier)")
+            #expect(leaves.contains("Apple Health"))
+            for entry in CoachTools.healthDataSent {
+                #expect(leaves.contains(entry.data), "\(tier) leaves out \(entry.tool)")
+            }
+            // Stack review F2: the profile's summaries go with every
+            // message too -- named, clinical ones as opt-in.
+            for entry in KnowledgeStore.profileDataSent {
+                #expect(leaves.contains(entry.data), "\(tier) leaves out the profile's \(entry.type)")
+            }
+            #expect(leaves.contains("only if you include them"))
+        }
+    }
+
+    // catches (stack review F5): after the wording changed, a Claude the
+    // user had turned on still showing ON while its consent no longer
+    // counts -- the first tap turned it off, and only a second one asked
+    // for the new consent.
+    @Test("a tier whose consent lapsed shows off, and turning it on asks")
+    func lapsedConsentShowsOffAndAsks() async throws {
+        let ephemeral = try makeSuite()
+        let suite = ephemeral.defaults
+        let (viewModel, settings, _) = makeViewModel(suite: suite)
+        settings.setTurnedOn(true, for: .privateCloudCompute)
+        suite.set(Date.now.timeIntervalSince1970, forKey: TierSettingsStore.consentKey(for: .privateCloudCompute))
+        suite.set(TierConsentCopy.version - 1, forKey: TierSettingsStore.consentVersionKey(for: .privateCloudCompute))
+        settings.resyncFromDefaults()
+        await viewModel.refresh()
+
+        #expect(!(try row(.privateCloudCompute, in: viewModel).isTurnedOn))
+        viewModel.setTurnedOn(true, for: .privateCloudCompute)
+        #expect(viewModel.sheet == .consent(.privateCloudCompute))
+        viewModel.acceptConsent()
+        #expect(try row(.privateCloudCompute, in: viewModel).isTurnedOn)
+    }
+
+    // catches (WP-93): someone who agreed to the old, narrower wording
+    // still counted as consented -- Claude keeps receiving health data
+    // they were never told about -- or a fresh consent not sticking.
+    @Test("consent given to older wording doesn't count until given again")
+    func consentFromOlderWordingAsksAgain() throws {
+        let ephemeral = try makeSuite()
+        let suite = ephemeral.defaults
+        // A pre-versioning consent: a date, no version.
+        suite.set(Date(timeIntervalSince1970: 1_790_000_000).timeIntervalSince1970, forKey: TierSettingsStore.consentKey(for: .claude))
+        let settings = TierSettingsStore(defaults: suite)
+        #expect(!settings.hasConsent(for: .claude))
+        // An older version counts as no consent too.
+        suite.set(TierConsentCopy.version - 1, forKey: TierSettingsStore.consentVersionKey(for: .claude))
+        settings.resyncFromDefaults()
+        #expect(!settings.hasConsent(for: .claude))
+
+        settings.recordConsent(for: .claude)
+        #expect(settings.hasConsent(for: .claude))
+        #expect(TierSettingsStore(defaults: suite).hasConsent(for: .claude), "survives a relaunch")
+        settings.withdrawConsent(for: .claude)
+        #expect(!TierSettingsStore(defaults: suite).hasConsent(for: .claude))
+    }
+
     @Test("store defaults, record/withdraw, and resetAll")
     func settingsStore() throws {
         let ephemeral12 = try makeSuite()

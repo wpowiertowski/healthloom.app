@@ -109,7 +109,9 @@ struct TierSwitcherTests {
         streamFailure: Error? = nil,
         storedChatTier: ModelTier? = nil,
         // WP-87: the model every built session reports serving.
-        servedModelID: String? = nil
+        servedModelID: String? = nil,
+        // WP-93: the on-device model's availability (Apple Intelligence).
+        availability: CoachAvailability = .available
     ) throws -> TierSwitcherFixture {
         let container = try CoreModel.makeContainer(inMemory: true)
         // Round-3 item 12: the holder rides in the fixture (same commit
@@ -156,7 +158,7 @@ struct TierSwitcherTests {
             // every tier BY DESIGN (per-tier chunks) — stated explicitly
             // instead of riding the production onDevice-only default.
             wiredTiers: Set(ModelTier.allCases),
-            availability: FixedCoachAvailabilityChecker(availability: .available),
+            availability: FixedCoachAvailabilityChecker(availability: availability),
             tierSettings: settings,
             tierCatalog: catalog,
             workouts: .noWorkouts
@@ -224,6 +226,23 @@ struct TierSwitcherTests {
         #expect(viewModel.send("hi") == false)
         #expect(viewModel.errorMessage?.contains("Apple cloud (PCC)") == true)
         #expect(viewModel.turns.isEmpty)
+    }
+
+    // catches (stack review F4): the dispatch re-check gating every tier
+    // on the on-device model -- on a device without Apple Intelligence,
+    // each Claude reply then ended "The coach isn't available right now."
+    @Test("Claude replies on a device without Apple Intelligence")
+    func claudeRepliesWithoutAppleIntelligence() async throws {
+        let fixture = try makeViewModel(availability: .deviceNotEligible)
+        let (viewModel, settings, gates) = fixture.values
+        enable(.claude, settings: settings, gates: gates)
+        #expect(viewModel.selectTier(.claude) == true)
+        #expect(viewModel.send("hi") == true)
+        try await waitForIdle(viewModel)
+        #expect(viewModel.errorMessage == nil)
+        #expect(viewModel.availability == .deviceNotEligible)
+        #expect(viewModel.turns.count == 2)
+        #expect(viewModel.turns.last?.provider == ModelTier.claude.rawValue)
     }
 
     @Test("replies are stamped with the serving tier")
