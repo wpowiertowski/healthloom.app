@@ -300,6 +300,18 @@ struct AIModelsViewModelTests {
         #expect(try row(.privateCloudCompute, in: viewModel).modelOptions.isEmpty)
     }
 
+    // catches (WP-94, review F6): AI Models listing tiers that "ship in a
+    // later update" (read as unfinished by App Review), or hiding a live
+    // tier.
+    @Test("the screen lists live tiers only")
+    func onlyLiveTiersAreListed() async throws {
+        let ephemeral = try makeSuite()
+        let (viewModel, _, _) = makeViewModel(suite: ephemeral.defaults, liveTiers: [.onDevice, .claude])
+        await viewModel.refresh()
+        #expect(viewModel.visibleRows().map(\.tier) == [.onDevice, .claude])
+        #expect(viewModel.rows().count == ModelTier.allCases.count, "the gates still see every tier")
+    }
+
     @Test("a non-live tier cannot start the enable flow (F3 decision a)")
     func nonLiveTierStaysOff() async throws {
         let ephemeral11 = try makeSuite()

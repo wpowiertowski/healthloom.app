@@ -7629,3 +7629,32 @@ tier's consent copy contains every tool's data; a consent from older (or no) ver
 doesn't count until given again, then survives a relaunch, and withdrawing clears it;
 on-device availability blocks only the on-device tier, and a Claude send gets past it.
 Mutation-checked: no version check, and availability gating every tier, each fail a test.
+
+## WP-94 — Nothing unshipped on screen
+
+From the App Store readiness review: F6 (medium, Guidelines 2.1/2.2), F10 (low).
+
+- **AI Models:** the screen lists `visibleRows()` -- live tiers only -- so Apple PCC and
+  Gemini ("Ships in a later update") are gone until their catalog entries go live.
+  `rows()` stays complete for the gates and the model tests.
+- **Morning insights:** "Generate via Apple cloud" shows only when PCC is live (it did
+  nothing before); the footnote (`SettingsView.insightsFootnote(pccLive:)`) says insights
+  are generated on the iPhone until then.
+- **Sync Settings:** the footnote no longer promises deletion "in a future release" --
+  Disconnect & wipe already deletes the data (`SettingsView.syncTypesFootnote`).
+- **Tip jar:** a settled, empty catalogue hides the section (`TipStore.showsSection`)
+  instead of "Tips are coming soon", which is what App Review sees if the tip products
+  aren't attached to the submission. A past tipper still sees their thanks. The product
+  load moved to an always-present stack so it still runs while the section is hidden.
+
+**Tests:** the tip jar's show/hide table; AI Models lists live tiers only while `rows()`
+keeps every tier; both footnotes. UI: an empty tip jar is hidden, a failed load's retry
+settles to hidden, and the Apple cloud toggle is absent in normal launches (AI Models UI
+tests still see PCC under their scenario, where it is live). Mutation-checked: showing
+the empty tip jar, and listing every tier, each fail a test.
+
+**UI-test helper:** with the tip jar hidden, Settings is shorter and the wipe row first
+renders behind the floating tab bar, which XCUITest still calls hittable -- the wipe
+test tapped the Data tab. `scrollToHittable` now also requires the element's centre to
+sit above the tab bar (`isTappable`). Checked: the old helper fails the wipe test, the
+new one passes.

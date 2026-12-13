@@ -67,7 +67,7 @@ struct AIModelsView: View {
 
     @ViewBuilder
     private func rows(viewModel: AIModelsViewModel) -> some View {
-        ForEach(viewModel.rows()) { row in
+        ForEach(viewModel.visibleRows()) { row in
             ThemedSectionHeader(title: row.tier.displayName)
             ThemedPanel {
                 ThemedToggleRow(

@@ -91,9 +91,25 @@ struct SettingsView: View {
     // footer becomes a rust-tint callout, and toggles carry the accent tint
     // instead of the system green. Behavior, copy and every accessibility
     // identifier are unchanged.
+    /// WP-94 (review F6): what Sync Settings says about turning a type off
+    /// (it said deleting came "in a future release"; Disconnect & wipe does it).
+    static let syncTypesFootnote =
+        "Turn off a type to stop syncing it. Data already in Apple Health or saved on this iPhone stays; Disconnect & wipe below deletes it."
+
+    /// Morning insights' footnote. Apple cloud (PCC) is mentioned only once
+    /// it is live -- until then insights are always generated on the iPhone.
+    static func insightsFootnote(pccLive: Bool) -> String {
+        let source = pccLive
+            ? "on-device unless Apple cloud (PCC) is enabled in AI Models and generation via Apple cloud is on above"
+            : "on your iPhone"
+        return "After the first sync past 5am, HealthLoom generates one insight \(source). The lock-screen notification shows the headline only (numbers removed) unless details are on."
+    }
+
+    private var pccLive: Bool { appEnvironment.modelCatalog.isLive(.privateCloudCompute) }
+
     var body: some View {
         ThemedScreen(title: "Sync Settings", chrome: chrome) {
-            Text("Turn off a type to stop syncing it. Data already written to Apple Health or saved on-device is not deleted -- that's a separate step in a future release.")
+            Text(Self.syncTypesFootnote)
                 .font(Theme.font(Theme.Step.caption, .regular, relativeTo: .footnote))
                 .foregroundStyle(Theme.secondary)
                 .lineSpacing(3)
@@ -185,12 +201,16 @@ struct SettingsView: View {
                     accessibilityIdentifier: "settings.insights.fullText",
                     isOn: $insightPrefs.lockScreenDetails
                 )
-                ThemedRowDivider()
-                ThemedToggleRow(
-                    title: "Generate via Apple cloud",
-                    accessibilityIdentifier: "settings.insights.viaCloud",
-                    isOn: $insightPrefs.insightsViaCloud
-                )
+                // WP-94 (review F6): only once Apple cloud (PCC) is live --
+                // before that the toggle would do nothing.
+                if pccLive {
+                    ThemedRowDivider()
+                    ThemedToggleRow(
+                        title: "Generate via Apple cloud",
+                        accessibilityIdentifier: "settings.insights.viaCloud",
+                        isOn: $insightPrefs.insightsViaCloud
+                    )
+                }
                 if insightAuthStatus == .denied {
                     Text("Notifications are off for HealthLoom — enable them in Settings to receive morning insights.")
                         .font(Theme.font(Theme.Step.caption, .regular, relativeTo: .caption))
@@ -204,7 +224,7 @@ struct SettingsView: View {
             }
             .padding(.top, 20)
 
-            Text("After the first sync past 5am, HealthLoom generates one insight — on-device unless Apple cloud (PCC) is enabled in AI Models and generation via Apple cloud is on above. The lock-screen notification shows the headline only (numbers removed) unless details are on.")
+            Text(Self.insightsFootnote(pccLive: pccLive))
                 .font(Theme.font(Theme.Step.caption, .regular, relativeTo: .caption))
                 .foregroundStyle(Theme.secondary)
                 .lineSpacing(3)
@@ -270,129 +290,128 @@ struct SettingsView: View {
                 watchPriority.reload()
             }
 
-            // Tip jar (StoreKit 2 consumables). Graceful empty state:
-            // before the human creates the products in App Store Connect,
-            // `products` is empty and the section says so instead of
-            // rendering dead buttons.
-            ThemedSectionHeader(title: "Tip Jar")
-            ThemedPanel {
-                if appEnvironment.tipStore.tipCount > 0 {
-                    Text("Thanks for supporting HealthLoom — \(appEnvironment.tipStore.tipCount) tip\(appEnvironment.tipStore.tipCount == 1 ? "" : "s") so far!")
-                        .font(Theme.font(Theme.Step.caption, .regular, relativeTo: .footnote))
-                        .foregroundStyle(Theme.secondary)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .padding(.horizontal, 16).padding(.vertical, 11)
-                        .accessibilityIdentifier("settings.tips.thanks")
-                    ThemedRowDivider()
-                }
+            // Tip jar (StoreKit 2 consumables). Before the products exist
+            // in App Store Connect, `products` is empty.
+            // WP-94 (review F10): no tip jar until it has something to
+            // offer -- "coming soon" reads as unfinished to App Review.
+            // The stack is always there so the product load below runs
+            // whether or not the section shows.
+            VStack(spacing: 0) {
                 // Load states (round-4 item 3): the slot is pure
-                // (`TipStore.slot`, table-pinned) — tiers persist
-                // through a refresh-from-settled instead of blanking
-                // into a spinner; the `.failed` error + retry rides
-                // under preserved tiers, alone when the catalogue is
-                // empty.
+                // (`TipStore.slot`, table-pinned) — tiers persist through a
+                // refresh-from-settled instead of blanking into a spinner;
+                // the `.failed` error + retry rides under preserved tiers,
+                // alone when the catalogue is empty.
                 let slot = TipStore.slot(
                     productCount: appEnvironment.tipStore.products.count,
                     loadState: appEnvironment.tipStore.loadState
                 )
-                if slot == .tiers {
-                    ForEach(appEnvironment.tipStore.products.sorted(by: { $0.price < $1.price })) { product in
-                        Button {
-                            Task {
-                                await appEnvironment.tipStore.purchase(product)
-                            }
-                        } label: {
-                            HStack {
-                                VStack(alignment: .leading, spacing: 2) {
-                                    Text(product.displayName)
-                                        .font(Theme.font(Theme.Step.body, .medium, relativeTo: .subheadline))
-                                        .foregroundStyle(Theme.ink)
-                                    Text(product.description)
-                                        .font(Theme.font(Theme.Step.caption, .regular, relativeTo: .caption))
-                                        .foregroundStyle(Theme.secondary)
+                if TipStore.showsSection(slot: slot, tipCount: appEnvironment.tipStore.tipCount) {
+                    ThemedSectionHeader(title: "Tip Jar")
+                    ThemedPanel {
+                        if appEnvironment.tipStore.tipCount > 0 {
+                            Text("Thanks for supporting HealthLoom — \(appEnvironment.tipStore.tipCount) tip\(appEnvironment.tipStore.tipCount == 1 ? "" : "s") so far!")
+                                .font(Theme.font(Theme.Step.caption, .regular, relativeTo: .footnote))
+                                .foregroundStyle(Theme.secondary)
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                                .padding(.horizontal, 16).padding(.vertical, 11)
+                                .accessibilityIdentifier("settings.tips.thanks")
+                            // Nothing follows the thanks when no tip loads.
+                            if slot != .noProducts { ThemedRowDivider() }
+                        }
+                        if slot == .tiers {
+                            ForEach(appEnvironment.tipStore.products.sorted(by: { $0.price < $1.price })) { product in
+                                Button {
+                                    Task {
+                                        await appEnvironment.tipStore.purchase(product)
+                                    }
+                                } label: {
+                                    HStack {
+                                        VStack(alignment: .leading, spacing: 2) {
+                                            Text(product.displayName)
+                                                .font(Theme.font(Theme.Step.body, .medium, relativeTo: .subheadline))
+                                                .foregroundStyle(Theme.ink)
+                                            Text(product.description)
+                                                .font(Theme.font(Theme.Step.caption, .regular, relativeTo: .caption))
+                                                .foregroundStyle(Theme.secondary)
+                                        }
+                                        Spacer()
+                                        Text(product.displayPrice)
+                                            .font(Theme.font(Theme.Step.body, .regular, relativeTo: .subheadline))
+                                            .foregroundStyle(Theme.secondary)
+                                            .monospacedDigit()
+                                    }
+                                    .padding(.horizontal, 16).padding(.vertical, 13)
                                 }
-                                Spacer()
-                                Text(product.displayPrice)
-                                    .font(Theme.font(Theme.Step.body, .regular, relativeTo: .subheadline))
-                                    .foregroundStyle(Theme.secondary)
-                                    .monospacedDigit()
+                                .buttonStyle(.plain)
+                                .accessibilityIdentifier("settings.tips.\(TipProductID(rawValue: product.id)?.shortName ?? product.id)")
+                                .disabled(appEnvironment.tipStore.isPurchasing)
                             }
-                            .padding(.horizontal, 16).padding(.vertical, 13)
                         }
-                        .buttonStyle(.plain)
-                        .accessibilityIdentifier("settings.tips.\(TipProductID(rawValue: product.id)?.shortName ?? product.id)")
-                        .disabled(appEnvironment.tipStore.isPurchasing)
-                    }
-                }
-                if appEnvironment.tipStore.loadState == .failed {
-                    // Round-3 item 6: under preserved tiers, alone when
-                    // the catalogue is empty.
-                    if slot == .tiers {
-                        ThemedRowDivider()
-                    }
-                    Text("Couldn't load tips — check your connection and try again.")
-                        .font(Theme.font(Theme.Step.caption, .regular, relativeTo: .footnote))
-                        .foregroundStyle(Theme.secondary)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .padding(.horizontal, 16).padding(.vertical, 13)
-                        .accessibilityIdentifier("settings.tips.loadError")
-                    ThemedRowDivider()
-                    Button {
-                        Task {
-                            await appEnvironment.tipStore.loadProducts()
+                        if appEnvironment.tipStore.loadState == .failed {
+                            // Round-3 item 6: under preserved tiers, alone when
+                            // the catalogue is empty.
+                            if slot == .tiers {
+                                ThemedRowDivider()
+                            }
+                            Text("Couldn't load tips — check your connection and try again.")
+                                .font(Theme.font(Theme.Step.caption, .regular, relativeTo: .footnote))
+                                .foregroundStyle(Theme.secondary)
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                                .padding(.horizontal, 16).padding(.vertical, 13)
+                                .accessibilityIdentifier("settings.tips.loadError")
+                            ThemedRowDivider()
+                            Button {
+                                Task {
+                                    await appEnvironment.tipStore.loadProducts()
+                                }
+                            } label: {
+                                Text("Retry")
+                                    .font(Theme.font(Theme.Step.body, .medium, relativeTo: .subheadline))
+                                    .foregroundStyle(Theme.ink)
+                                    .frame(maxWidth: .infinity, alignment: .leading)
+                                    .padding(.horizontal, 16).padding(.vertical, 13)
+                            }
+                            .buttonStyle(.plain)
+                            .accessibilityIdentifier("settings.tips.retry")
+                        } else if slot == .spinner {
+                            ProgressView()
+                                .frame(maxWidth: .infinity)
+                                .padding(.vertical, 13)
+                                .accessibilityIdentifier("settings.tips.loading")
                         }
-                    } label: {
-                        Text("Retry")
-                            .font(Theme.font(Theme.Step.body, .medium, relativeTo: .subheadline))
-                            .foregroundStyle(Theme.ink)
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                            .padding(.horizontal, 16).padding(.vertical, 13)
+                        // `.errorAlone` contributes no slot content — the
+                        // `.failed` block above renders message + retry.
+                        if case .failed(let message) = appEnvironment.tipStore.lastResult {
+                            ThemedRowDivider()
+                            Text(message)
+                                .font(Theme.font(Theme.Step.caption, .regular, relativeTo: .caption))
+                                .foregroundStyle(Theme.secondary)
+                                .lineSpacing(3)
+                                .fixedSize(horizontal: false, vertical: true)
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                                .padding(.horizontal, 16).padding(.vertical, 11)
+                                .accessibilityIdentifier("settings.tips.error")
+                        }
+                        // Third-party N1: Ask-to-Buy (or parental approval)
+                        // defers the purchase — the section must say so instead
+                        // of idling as if nothing happened. Cancellations stay
+                        // silent (tapping away is not an error).
+                        if appEnvironment.tipStore.lastResult == .pendingApproval {
+                            ThemedRowDivider()
+                            Text("Waiting for approval — the tip completes if approved in the App Store.")
+                                .font(Theme.font(Theme.Step.caption, .regular, relativeTo: .caption))
+                                .foregroundStyle(Theme.secondary)
+                                .lineSpacing(3)
+                                .fixedSize(horizontal: false, vertical: true)
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                                .padding(.horizontal, 16).padding(.vertical, 11)
+                                .accessibilityIdentifier("settings.tips.pending")
+                        }
                     }
-                    .buttonStyle(.plain)
-                    .accessibilityIdentifier("settings.tips.retry")
-                } else if slot == .comingSoon {
-                    Text("Tips are coming soon — in-app purchase products are being set up.")
-                        .font(Theme.font(Theme.Step.caption, .regular, relativeTo: .footnote))
-                        .foregroundStyle(Theme.secondary)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .padding(.horizontal, 16).padding(.vertical, 13)
-                        .accessibilityIdentifier("settings.tips.status")
-                } else if slot == .spinner {
-                    ProgressView()
-                        .frame(maxWidth: .infinity)
-                        .padding(.vertical, 13)
-                        .accessibilityIdentifier("settings.tips.loading")
-                }
-                // `.errorAlone` contributes no slot content — the
-                // `.failed` block above renders message + retry.
-                if case .failed(let message) = appEnvironment.tipStore.lastResult {
-                    ThemedRowDivider()
-                    Text(message)
-                        .font(Theme.font(Theme.Step.caption, .regular, relativeTo: .caption))
-                        .foregroundStyle(Theme.secondary)
-                        .lineSpacing(3)
-                        .fixedSize(horizontal: false, vertical: true)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .padding(.horizontal, 16).padding(.vertical, 11)
-                        .accessibilityIdentifier("settings.tips.error")
-                }
-                // Third-party N1: Ask-to-Buy (or parental approval)
-                // defers the purchase — the section must say so instead
-                // of idling as if nothing happened. Cancellations stay
-                // silent (tapping away is not an error).
-                if appEnvironment.tipStore.lastResult == .pendingApproval {
-                    ThemedRowDivider()
-                    Text("Waiting for approval — the tip completes if approved in the App Store.")
-                        .font(Theme.font(Theme.Step.caption, .regular, relativeTo: .caption))
-                        .foregroundStyle(Theme.secondary)
-                        .lineSpacing(3)
-                        .fixedSize(horizontal: false, vertical: true)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .padding(.horizontal, 16).padding(.vertical, 11)
-                        .accessibilityIdentifier("settings.tips.pending")
+                    .padding(.top, 20)
                 }
             }
-            .padding(.top, 20)
             // Hermetic UI tests never hit StoreKit (round-1 item 7
             // stands) — UNLESS an explicit tips stub is requested, which
             // short-circuits inside the store without touching the

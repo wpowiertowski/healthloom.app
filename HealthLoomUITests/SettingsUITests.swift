@@ -34,8 +34,10 @@ final class SettingsUITests: XCTestCase {
     // StoreKit session, no network). Tier buttons need real `Product`
     // instances, which only a StoreKit session can mint: they stay
     // manual-QA until the SKTestSession lane lands (F1).
+    // WP-94 (review F10): a settled, empty catalogue hides the tip jar
+    // instead of saying "coming soon".
     @MainActor
-    func testTipsComingSoonRenders() throws {
+    func testEmptyTipJarIsHidden() throws {
         let app = XCUIApplication()
         app.launchArguments = ["-UITestSeedData", "-UITestTipsStub=empty"]
         app.launch()
@@ -44,7 +46,9 @@ final class SettingsUITests: XCTestCase {
         XCTAssertTrue(settingsTab.waitForExistence(timeout: 10))
         settingsTab.tap()
 
-        XCTAssertTrue(app.staticTexts["settings.tips.status"].waitForExistence(timeout: 10))
+        XCTAssertTrue(app.staticTexts["settings.icloud.status"].waitForExistence(timeout: 10))
+        XCTAssertTrue(app.activityIndicators["settings.tips.loading"].waitForNonExistence(timeout: 10))
+        XCTAssertFalse(app.staticTexts["settings.tips.status"].exists)
     }
 
     @MainActor
@@ -61,10 +65,11 @@ final class SettingsUITests: XCTestCase {
         let retry = app.buttons["settings.tips.retry"]
         XCTAssertTrue(retry.waitForExistence(timeout: 10))
         // Fix-round F1: the stub is a SEQUENCE (`failed,empty`), so
-        // Retry consumes the next stubbed value and settles to
-        // coming-soon with zero network involved — no network-flaky UI
-        // test ships.
+        // Retry consumes the next stubbed value and settles empty with
+        // zero network involved — no network-flaky UI test ships.
+        // WP-94: settled empty, the tip jar hides.
         retry.tap()
-        XCTAssertTrue(app.staticTexts["settings.tips.status"].waitForExistence(timeout: 10))
+        XCTAssertTrue(retry.waitForNonExistence(timeout: 10))
+        XCTAssertFalse(app.staticTexts["settings.tips.status"].exists)
     }
 }

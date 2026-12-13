@@ -106,7 +106,9 @@ enum TipUITestStub: Sendable, Equatable {
 enum TipSectionSlot: Equatable, Sendable {
     case tiers
     case spinner
-    case comingSoon
+    /// Settled with no products: nothing to offer, so no tip rows -- the
+    /// section shows only a past tipper's thanks (WP-94).
+    case noProducts
     case errorAlone
 }
 
@@ -477,13 +479,24 @@ final class TipStore {
         }
     }
 
+    /// WP-94 (review F10): whether Settings shows the tip jar at all. A
+    /// settled, empty catalogue (products not set up, or not attached to
+    /// the App Store submission) hides it instead of saying "coming soon";
+    /// a past tipper still sees their thanks.
+    nonisolated static func showsSection(slot: TipSectionSlot, tipCount: Int) -> Bool {
+        // A pattern match, not `!=`: this is nonisolated, and the enum's
+        // Equatable conformance is main-actor isolated in this target.
+        if case .noProducts = slot { return tipCount > 0 }
+        return true
+    }
+
     /// Slot decision for the tip section (round-4 item 3 — the pure
     /// half of the rule; the View renders the slot, then the
     /// `.failed` error + retry block underneath when tiers persist).
     nonisolated static func slot(productCount: Int, loadState: TipLoadState) -> TipSectionSlot {
         if productCount > 0 { return .tiers }
         switch loadState {
-        case .loaded: return .comingSoon
+        case .loaded: return .noProducts
         case .failed: return .errorAlone
         case .idle, .loading: return .spinner
         }

@@ -249,6 +249,14 @@ final class AIModelsViewModel {
 
     // MARK: - Rows
 
+    /// WP-94 (review F6): the rows the screen shows -- live tiers only. A
+    /// tier that "ships in a later update" isn't listed (App Review reads
+    /// unshipped features as incomplete); it appears once its catalog
+    /// entry goes live. `rows()` stays complete for the gates and tests.
+    func visibleRows() -> [TierRow] {
+        rows().filter(\.isLive)
+    }
+
     func rows() -> [TierRow] {
         ModelTier.allCases.map { tier in
             // A tier turned on before its consent lapsed (a wording change,

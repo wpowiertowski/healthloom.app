@@ -103,9 +103,9 @@ final class InsightUITests: XCTestCase {
         let fullText = anyElement["settings.insights.fullText"]
         XCTAssertTrue(fullText.exists)
         setToggle(fullText, to: "1", in: app)
-        let viaCloud = anyElement["settings.insights.viaCloud"]
-        XCTAssertTrue(viaCloud.exists)
-        setToggle(viaCloud, to: "1", in: app)
+        // WP-94: no "Generate via Apple cloud" until Apple cloud (PCC)
+        // is live -- it would do nothing.
+        XCTAssertFalse(anyElement["settings.insights.viaCloud"].exists)
         // WP-37: NO hit-region audit on this screen — its native Toggle
         // rows expose immutable 326×28 AX frames (min/padding/fixed-
         // height/combine/controlSize all proven no-ops across 6 probe
