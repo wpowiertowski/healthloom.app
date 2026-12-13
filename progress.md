@@ -7901,3 +7901,21 @@ not detected, a failed turn still counting, a stream recording on any end, the i
 check dropped, a fixed budget -- each fails a test. (A one-shot guard in the orchestrator
 was an equivalent mutant -- the factory's identity check already covers it -- and was
 removed.)
+
+**Review round 1 (independent `/code-review`, reviews/wp-100-review.md):** no turn runs
+without the data; fixed F1–F6.
+- F1: the per-turn budget was the whole window, so turn 1 left ~2K of an 8K window for
+  the rest of the conversation. > Decided: an even split -- `(window − reserve) / 2`
+  (3.6K on 8K, near the old 4K), the rest for the conversation.
+- F2: a failed or stopped turn no longer clears the record. Clearing made the next turn
+  repeat the whole block (one Stop on turn 2 meant "conversation full" on turn 3);
+  recording only on success is enough -- a block that never completed was never recorded.
+- F3: Stop had no test (`Task.checkCancellation()` could be removed). The scripted session
+  can hold its stream open; a test cancels the reading task mid-reply and expects the
+  block on the next turn. Plus a tier switch-and-back test (each tier keeps its record).
+  Mutation-checked: removing the cancellation check now fails the Stop test.
+- F4: `HealthContext.noContextMessage`, one literal. F5: `sentContext` /
+  `recordSentContext` are internal. F6: the note reads "(The most recent health context
+  above is unchanged.)".
+- Follow-up (pre-existing, not this WP): `MorningInsightRunner` still passes the fixed 4K
+  budget on every tier.

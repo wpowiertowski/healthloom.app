@@ -218,7 +218,7 @@ public final class CoachOrchestrator: Sendable {
             return .live(
                 deltas: Self.normalizing(
                     session.stream(to: prompt), on: route.serving,
-                    onEnd: { completed in completed ? context.completed() : context.failed() }
+                    onEnd: { completed in if completed { context.completed() } }
                 ),
                 snapshotID: assembled.snapshotID,
                 info: info,
@@ -298,7 +298,10 @@ public final class CoachOrchestrator: Sendable {
     /// WP-100: whether a turn carries the health context block, and the
     /// bookkeeping after it. A conversation's transcript keeps what earlier
     /// turns sent, so the block goes once and again only when it changes;
-    /// the factory remembers it only once a turn carrying it completes.
+    /// the factory remembers it only once a turn carrying it completes. A
+    /// failed or stopped turn records nothing: an earlier completed turn's
+    /// block is still in the transcript, and a block that never completed
+    /// was never recorded, so the next turn sends it.
     struct ContextDelivery {
         /// The factory that built `session`. It tracks only its cached
         /// conversation session, by identity, so a one-shot session is never
@@ -311,12 +314,6 @@ public final class CoachOrchestrator: Sendable {
         /// The turn completed: the transcript now holds `block`.
         func completed() {
             factory.recordSentContext(block, for: tier, session: session)
-        }
-
-        /// The turn failed or was stopped: what the transcript holds is
-        /// uncertain, so the next turn sends the block again.
-        func failed() {
-            factory.recordSentContext(nil, for: tier, session: session)
         }
     }
 
@@ -472,7 +469,6 @@ public final class CoachOrchestrator: Sendable {
                 )
             )
         } catch {
-            context.failed()
             throw Self.normalize(error, on: tier)
         }
     }

@@ -225,9 +225,9 @@ public struct ModelCatalog: Sendable {
     /// explicit override for tests.
     /// Explicit `@MainActor` for the same reason as `isEnabled`.
     ///
-    /// WP-100: on-device, the model's real window less the reply's reserve
-    /// (`ContextFit.responseReserve`), when the SDK reports it. The cloud
-    /// tiers keep their working figures: their providers report no window.
+    /// WP-100: on-device, half the model's real window after the reply's
+    /// reserve, when the SDK reports it (`onDeviceBudget`). The cloud tiers
+    /// keep their working figures: their providers report no window.
     @MainActor
     public func tokenBudget(for tier: ModelTier) -> Int {
         switch tier {
@@ -240,13 +240,18 @@ public struct ModelCatalog: Sendable {
         }
     }
 
-    /// The on-device turn budget for a reported window: the window less the
-    /// reply's reserve, never below a quarter of the working figure (a
-    /// nonsense report can't starve the turn), and the working figure when
-    /// the window is unknown.
+    /// The on-device turn budget for a reported window: half of what is
+    /// left after the reply's reserve. The per-turn budget bounds the first
+    /// turn, which carries the health context, but the whole conversation
+    /// shares the same window: giving turn 1 all of it left ~2K for every
+    /// later message, reply and tool result (WP-100 review F1).
+    /// > Decided: an even split -- 3.6K for turn 1 on an 8K window, close to
+    /// > the old 4K figure, the rest for the conversation.
+    /// Never below a quarter of the working figure (a nonsense report can't
+    /// starve the turn); the working figure when the window is unknown.
     static func onDeviceBudget(contextSize: Int?) -> Int {
         guard let contextSize else { return ContextAssembler.onDeviceTokenBudget }
-        return max(contextSize - ContextFit.responseReserve, ContextAssembler.onDeviceTokenBudget / 4)
+        return max((contextSize - ContextFit.responseReserve) / 2, ContextAssembler.onDeviceTokenBudget / 4)
     }
 
 #if swift(>=6.4)

@@ -82,9 +82,12 @@ public struct HealthContext: Codable, Sendable, Hashable {
     /// sentence, framed fields. The sentence stays even when there are no
     /// fields (legacy quirk both message-style call sites share -- the
     /// empty message reads as the announced-but-missing block).
+    /// What the block says when no field is available.
+    public static let noContextMessage = "(No health context available.)"
+
     public func promptBlock(
         message: String,
-        emptyMessage: String = "(No health context available.)"
+        emptyMessage: String = HealthContext.noContextMessage
     ) -> String {
         [message, "", contextBlock(emptyMessage: emptyMessage)].joined(separator: "\n")
     }
@@ -92,7 +95,7 @@ public struct HealthContext: Codable, Sendable, Hashable {
     /// The context half of `promptBlock`: framing sentence and framed
     /// fields. WP-100: a conversation sends it once and compares it to
     /// decide whether a later turn has to send it again.
-    public func contextBlock(emptyMessage: String = "(No health context available.)") -> String {
+    public func contextBlock(emptyMessage: String = HealthContext.noContextMessage) -> String {
         ([Self.dataFramingSentence] + framedAsData(emptyMessage: emptyMessage)).joined(separator: "\n")
     }
 
@@ -100,7 +103,7 @@ public struct HealthContext: Codable, Sendable, Hashable {
     /// unchanged context block (WP-100): every turn used to carry the whole
     /// block, so an on-device conversation with a full profile ran out of
     /// room on its second turn.
-    public static let contextUnchangedNote = "(The health context given earlier in this conversation is unchanged.)"
+    public static let contextUnchangedNote = "(The most recent health context above is unchanged.)"
 
     /// A later turn's prompt while the context is unchanged: the message
     /// and `contextUnchangedNote`.

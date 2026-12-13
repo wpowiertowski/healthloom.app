@@ -214,16 +214,15 @@ public final class CoachSessionFactory: Sendable {
     /// it is `tier`'s cached conversation (WP-100). Nil for a new
     /// conversation, a one-shot session, or one this factory didn't cache
     /// -- every case where the block has to be sent.
-    public func sentContext(for tier: ModelTier, session: any CoachSession) -> String? {
+    func sentContext(for tier: ModelTier, session: any CoachSession) -> String? {
         guard let cached = cachedConversations[tier], cached.session === session else { return nil }
         return cached.sentContext
     }
 
-    /// Records the context block `session`'s transcript now holds: after a
-    /// turn carrying it completed, or nil after a turn that failed or was
-    /// stopped, so the next turn sends it again. Ignored for a session that
-    /// is no longer `tier`'s conversation.
-    public func recordSentContext(_ block: String?, for tier: ModelTier, session: any CoachSession) {
+    /// Records the context block `session`'s transcript now holds, after a
+    /// turn carrying it completed. Ignored for a session that is no longer
+    /// `tier`'s conversation.
+    func recordSentContext(_ block: String, for tier: ModelTier, session: any CoachSession) {
         guard var cached = cachedConversations[tier], cached.session === session else { return }
         cached.sentContext = block
         cachedConversations[tier] = cached
