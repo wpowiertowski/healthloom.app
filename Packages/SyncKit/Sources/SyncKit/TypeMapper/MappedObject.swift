@@ -128,9 +128,6 @@ extension MappedMetadata {
         if let sourceDevice {
             result[Self.sourceDeviceKey] = sourceDevice
         }
-        if let hrvStatistic {
-            result[Self.hrvStatisticKey] = hrvStatistic.rawValue
-        }
         if let timeZoneIdentifier {
             result[HKMetadataKeyTimeZone] = timeZoneIdentifier
         }

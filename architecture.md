@@ -108,10 +108,10 @@ daily-summary types because it stitches days correctly across DST/time-zone trav
 Writable types flow Google → HealthKit directly; the app persists only bookkeeping
 (`SyncState`) — not sample values. `LocalSample` exists **only** for types HealthKit can't
 accept (ECG, Active Zone Minutes, Irregular Rhythm Notifications). HRV was an exception until
-WP-62: Fitbit measures RMSSD and Apple Health's one HRV type is SDNN, so it stayed in-app.
-The owner chose to write it to that type, each sample tagged `healthloom.hrvStatistic`
-(RMSSD, or SDNN when Google sends one); Apple Health's HRV then mixes the two statistics
-when a Watch is also worn. This keeps the app's
+WP-62: Fitbit measures RMSSD and Apple Health's one HRV type was SDNN, so it stayed in-app.
+WP-62 then wrote it to the SDNN type, tagged; WP-95 moved it to iOS 27's RMSSD type (RMSSD
+only), so Apple Health never files one statistic under the other's name. Readers take both
+types and keep each night to one device and one statistic (`NightlyHRV`). This keeps the app's
 attack/privacy surface minimal and avoids a three-way consistency problem. The
 `KnowledgeStore` reads back from HealthKit (+ `LocalSample`) as the single local source.
 

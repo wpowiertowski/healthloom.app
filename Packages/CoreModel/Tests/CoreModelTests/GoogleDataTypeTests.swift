@@ -49,7 +49,7 @@ struct GoogleDataTypeWritabilityTests {
         .totalCalories: .healthKit("HKQuantityTypeIdentifierBasalEnergyBurned"),
         .heartRate: .healthKit("HKQuantityTypeIdentifierHeartRate"),
         .dailyRestingHeartRate: .healthKit("HKQuantityTypeIdentifierRestingHeartRate"),
-        .heartRateVariability: .healthKit("HKQuantityTypeIdentifierHeartRateVariabilitySDNN"),
+        .heartRateVariability: .healthKit("HKQuantityTypeIdentifierHeartRateVariabilityRMSSD"),
         .oxygenSaturation: .healthKit("HKQuantityTypeIdentifierOxygenSaturation"),
         .respiratoryRateSleepSummary: .healthKit("HKQuantityTypeIdentifierRespiratoryRate"),
         .vo2Max: .healthKit("HKQuantityTypeIdentifierVO2Max"),

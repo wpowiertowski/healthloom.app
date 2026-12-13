@@ -43,7 +43,7 @@ public protocol HealthReadStore: Sendable {
     /// Daily resting-heart-rate averages (bpm), source-merged, for `[start, end]`.
     func dailyRestingHeartRate(from start: Date, to end: Date) async -> [QuantityReading]
 
-    /// Daily heart-rate-variability (SDNN, ms) averages, source-merged, for
+    /// Nightly heart-rate-variability (ms) averages, one device and statistic per night, for
     /// `[start, end]`.
     func dailyHeartRateVariability(from start: Date, to end: Date) async -> [QuantityReading]
 

@@ -7658,3 +7658,38 @@ renders behind the floating tab bar, which XCUITest still calls hittable -- the 
 test tapped the Data tab. `scrollToHittable` now also requires the element's centre to
 sit above the tab bar (`isTappable`). Checked: the old helper fails the wipe test, the
 new one passes.
+
+## WP-95 — HRV as RMSSD
+
+From the App Store readiness review: F7 (medium, Guideline 5.1.3(ii) -- no inaccurate data
+in HealthKit). WP-62 filed Fitbit's RMSSD under Apple Health's SDNN type, tagged
+`healthloom.hrvStatistic`; Apple Health reads that type as SDNN regardless of the tag.
+Owner decision: RMSSD only, to iOS 27's `HKQuantityTypeIdentifierHeartRateVariabilityRMSSD`.
+
+- **Write:** `.heartRateVariability` maps to the RMSSD type; the mapper writes `rmssd_ms`
+  only. An `sdnn_ms` beside it is not written (one night, one type). The statistic tag
+  and `HRVStatistic`'s metadata role are gone.
+- **Read:** `NightlyHRV.sampleTypes` (RMSSD + SDNN) is THE list the reads, the read
+  permission and the Today row's availability check share -- Apple Watch still saves
+  SDNN, and its read grant used to ride on HRV's write type. Readings carry their
+  statistic; a night averages one statistic (RMSSD first), and its baseline and latest
+  reading come from the same device *and* statistic.
+- **Repair (`HRVRMSSDRepair`, once):** deletes HealthLoom's own SDNN samples (all of
+  them -- an SDNN-tagged one would also split a Fitbit night) and restarts HRV history,
+  which rewrites past nights to RMSSD. Without an SDNN share grant it skips the delete
+  (never written, or revoked: retrying would hold the restart back for good).
+- **Wipe:** `HealthKitSourceDeleter.retiredWriteTypes` keeps the SDNN type in Disconnect &
+  wipe, so a wipe before the repair (or after a revoked grant) still tries it.
+- Existing installs are asked for RMSSD by the launch catch-up (`needsShareAndReadRequest`):
+  the share set gained a type.
+- `NightlyHRV.sampleTypes` checks `#available(macOS 27, *)` for RMSSD: the packages'
+  macOS floor is 26 (the CI host is now 27.0.1; the floor comments predate that).
+
+**Tests:** mapper (RMSSD type, SDNN not written, SDNN-only skipped), the HealthKit sample's
+type, auth read set (both statistics; RMSSD share only), one-statistic nights, baseline
+and latest per statistic, wipe set keeps SDNN and names RMSSD, repair order/once/no-grant.
+Mutation-checked (10): SDNN identifier, SDNN preferred, statistics blended, baseline or
+latest ignoring the statistic, SDNN preferred in a night, SDNN read dropped, deleting
+without a grant, restarting before deleting, SDNN dropped from the wipe -- each fails a
+test. Not unit-tested: the Today row's availability query (HealthKit adapter; it reads
+`NightlyHRV.sampleTypes`).

@@ -11,6 +11,7 @@
 		02044B3BD6F82BB5D6DE9586 /* detail-light-XL.png in Resources */ = {isa = PBXBuildFile; fileRef = 1906C8B82BDC1BE2EC252828 /* detail-light-XL.png */; };
 		026FA68CC32045A6930347F7 /* ActivitiesProvider.swift in Sources */ = {isa = PBXBuildFile; fileRef = F832D79C0293DFF02EB3AAF6 /* ActivitiesProvider.swift */; };
 		02ABBBD1C21C78714BA6CC35 /* panel-light-AXXXL.png in Resources */ = {isa = PBXBuildFile; fileRef = 5FA41B36FFB4A4D18BE188AC /* panel-light-AXXXL.png */; };
+		0313E6620CCE894F151DE94B /* HRVRMSSDRepair.swift in Sources */ = {isa = PBXBuildFile; fileRef = FC7A9684EFAA9F365B189FA0 /* HRVRMSSDRepair.swift */; };
 		0528FF7C8E978BBAD1BB1631 /* SettingsCopyTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 59F77197EAA2EB2D5A5A91D6 /* SettingsCopyTests.swift */; };
 		0662DA34D3EC8DCB3641BED6 /* InsightUITests.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA89693D81AB7314BCB9E27F /* InsightUITests.swift */; };
 		079958850E9C4341E915B5FF /* HealthKitPermissionView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0E4B4ADD9559FAE4AF8FC030 /* HealthKitPermissionView.swift */; };
@@ -180,6 +181,7 @@
 		B33E57DF4C1FD2387B7DADFC /* RootView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A57D6673B7A365B3460D0CC4 /* RootView.swift */; };
 		B4BD9B8F96DDD4969791A8B9 /* BackgroundTime.swift in Sources */ = {isa = PBXBuildFile; fileRef = 12E296127832022DF713DA10 /* BackgroundTime.swift */; };
 		B4E86A25EDF34E82727F5C37 /* AIModelsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1A4E209B61B8777CC35D75C0 /* AIModelsView.swift */; };
+		B5B93D9FAE4AE47F3C133B95 /* HRVRMSSDRepairTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 75C8CD68416660AFEA0254A5 /* HRVRMSSDRepairTests.swift */; };
 		B6789B0869C28B5850089C97 /* TodayMetricsProvider.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2ABC6579DD2BF9C1E6DD278E /* TodayMetricsProvider.swift */; };
 		B6AB397E8649AA2281D00F67 /* TipStoreTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3AA5DF674AC3FE2C1689652B /* TipStoreTests.swift */; };
 		B7FC0576916C453B17C8D688 /* OnboardingSnapshotTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4DC22CFE060BA63386BB8546 /* OnboardingSnapshotTests.swift */; };
@@ -398,6 +400,7 @@
 		743FE285F8BC5AF3F996B40B /* partialHero-dark-XS.png */ = {isa = PBXFileReference; lastKnownFileType = image.png; path = "partialHero-dark-XS.png"; sourceTree = "<group>"; };
 		74ED9A848AEA31EABCD21494 /* CoachWorkoutReader.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CoachWorkoutReader.swift; sourceTree = "<group>"; };
 		755F461766380A79B2F297E1 /* scoredHero-dark-XL.png */ = {isa = PBXFileReference; lastKnownFileType = image.png; path = "scoredHero-dark-XL.png"; sourceTree = "<group>"; };
+		75C8CD68416660AFEA0254A5 /* HRVRMSSDRepairTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HRVRMSSDRepairTests.swift; sourceTree = "<group>"; };
 		76EEBFF4547AE5EB12EC9B2A /* IBMPlexMono-Medium.ttf */ = {isa = PBXFileReference; lastKnownFileType = file; path = "IBMPlexMono-Medium.ttf"; sourceTree = "<group>"; };
 		772335E3E0B2C5B9BDB106A3 /* GoogleOAuthClientTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GoogleOAuthClientTests.swift; sourceTree = "<group>"; };
 		7769B15C05B6C0BEF0E59FBB /* partialHero-dark-AXXXL.png */ = {isa = PBXFileReference; lastKnownFileType = image.png; path = "partialHero-dark-AXXXL.png"; sourceTree = "<group>"; };
@@ -536,6 +539,7 @@
 		F93298F884A5107AAF775178 /* OFL-IBMPlexMono.txt */ = {isa = PBXFileReference; lastKnownFileType = text; path = "OFL-IBMPlexMono.txt"; sourceTree = "<group>"; };
 		F96F321D8A03337BD0E89E06 /* WipeFlowView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WipeFlowView.swift; sourceTree = "<group>"; };
 		FC67D59F816F8463B444FEF9 /* list-dark-AXXXL.png */ = {isa = PBXFileReference; lastKnownFileType = image.png; path = "list-dark-AXXXL.png"; sourceTree = "<group>"; };
+		FC7A9684EFAA9F365B189FA0 /* HRVRMSSDRepair.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HRVRMSSDRepair.swift; sourceTree = "<group>"; };
 		FC98BB448F25AA4FB5C8E9D0 /* YouView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = YouView.swift; sourceTree = "<group>"; };
 		FD4E6CD4042C9095C98E337C /* LocalOnlyTypeRow.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LocalOnlyTypeRow.swift; sourceTree = "<group>"; };
 		FEC9086118C3847CC40732CD /* YouTabUITests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = YouTabUITests.swift; sourceTree = "<group>"; };
@@ -923,6 +927,7 @@
 				DF45F57176795A360526D438 /* ForegroundSync.swift */,
 				BC71B1121CA46671792B0C54 /* GoogleConsentCoordinator.swift */,
 				CE1F8F5B23F4DBB672A2811B /* HRVHealthKitMigration.swift */,
+				FC7A9684EFAA9F365B189FA0 /* HRVRMSSDRepair.swift */,
 				684D125F122263B9C8B36DF7 /* LaunchConfiguration.swift */,
 				36D14666B43E559EBB544D47 /* OneTimeTask.swift */,
 				509E3E08BFA749BE0BDEADD6 /* StubGoogleReconcileClient.swift */,
@@ -1046,6 +1051,7 @@
 				772335E3E0B2C5B9BDB106A3 /* GoogleOAuthClientTests.swift */,
 				9C757C1A9219A4BB6DA975B7 /* HealthLoomTests.swift */,
 				1B04AFDF0E24742BF85E7A73 /* HRVHealthKitMigrationTests.swift */,
+				75C8CD68416660AFEA0254A5 /* HRVRMSSDRepairTests.swift */,
 				51ED544BBB6FE7133E24FCC9 /* MorningInsightTests.swift */,
 				0FCCEAEE418620195FDB6C80 /* OnboardingCompletionTests.swift */,
 				DB3A2A1C2BAA2EE0665FF566 /* OnboardingSkipGoogleTests.swift */,
@@ -1391,6 +1397,7 @@
 				DDB979A0F2F469D4E7A7FF4B /* GoogleConsentCoordinator.swift in Sources */,
 				7E466D111EF897B1C83D736E /* GoogleConsentView.swift in Sources */,
 				79E3ECD0EE2C95CA9CD0EB79 /* HRVHealthKitMigration.swift in Sources */,
+				0313E6620CCE894F151DE94B /* HRVRMSSDRepair.swift in Sources */,
 				079958850E9C4341E915B5FF /* HealthKitPermissionView.swift in Sources */,
 				78902CAB4D17D1226DC7A038 /* HealthKitSourceDeleter.swift in Sources */,
 				B872591DE8EF49EDB52221FD /* HealthKitUnavailableView.swift in Sources */,
@@ -1473,6 +1480,7 @@
 				C521C44AF4FCFB96EBCA50A5 /* ForegroundSyncTests.swift in Sources */,
 				2E4D72E46BAD7149794F107A /* GoogleOAuthClientTests.swift in Sources */,
 				0E63FF3E395F8AE3FB60E229 /* HRVHealthKitMigrationTests.swift in Sources */,
+				B5B93D9FAE4AE47F3C133B95 /* HRVRMSSDRepairTests.swift in Sources */,
 				300EA9C544535888D0E728C9 /* HealthLoomTests.swift in Sources */,
 				F369D69D07987D4408FC0530 /* MorningInsightTests.swift in Sources */,
 				A91C2651DA6557CC924B9383 /* OnboardingCompletionTests.swift in Sources */,

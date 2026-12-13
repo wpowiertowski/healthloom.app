@@ -169,7 +169,8 @@ public enum GoogleDataType: String, CaseIterable, Sendable, Hashable, Codable {
         case .dailyRestingHeartRate:
             return .healthKit("HKQuantityTypeIdentifierRestingHeartRate")
         case .heartRateVariability:
-            return .healthKit("HKQuantityTypeIdentifierHeartRateVariabilitySDNN")
+            // Fitbit's RMSSD, to iOS 27's RMSSD type (WP-95).
+            return .healthKit("HKQuantityTypeIdentifierHeartRateVariabilityRMSSD")
         case .oxygenSaturation:
             return .healthKit("HKQuantityTypeIdentifierOxygenSaturation")
         case .respiratoryRateSleepSummary:

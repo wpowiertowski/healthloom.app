@@ -167,48 +167,38 @@ import Testing
         #expect(sample.end == TypeMapperFixtures.date("2026-07-02T00:00:00Z"))
     }
 
-    // catches: HRV kept out of Apple Health (the WP-11 routing), a unit
-    // error (seconds for ms), or an RMSSD sample written without saying
-    // it's RMSSD under a type named SDNN.
-    @Test func heartRateVariabilityWritesRMSSDTaggedUnderTheSDNNType() {
+    // catches (WP-95): Fitbit's RMSSD filed under Apple Health's SDNN type
+    // (WP-62's mapping, App Review 5.1.3(ii)), HRV kept out of Apple Health
+    // (the WP-11 routing), or a unit error (seconds for ms).
+    @Test func heartRateVariabilityWritesRMSSDToTheRMSSDType() {
         let decision = TypeMapper.decide(TypeMapperFixtures.heartRateVariabilityPoint(rmssd: 38.2))
         guard case .quantity(let sample) = decision else {
             Issue.record("expected .quantity, got \(decision)"); return
         }
-        #expect(sample.healthKitIdentifier == "HKQuantityTypeIdentifierHeartRateVariabilitySDNN")
+        #expect(sample.healthKitIdentifier == "HKQuantityTypeIdentifierHeartRateVariabilityRMSSD")
         #expect(sample.unit == .millisecond)
         #expect(sample.value == 38.2)
-        #expect(sample.metadata.hrvStatistic == .rmssd)
     }
 
-    // catches: preferring RMSSD when Google also sends a real SDNN, which
-    // is what the Apple Health type actually means.
-    @Test func aTrueSDNNWinsWhenGoogleSendsOne() {
+    // catches (WP-95): an SDNN Google sends beside the RMSSD replacing it
+    // (the WP-62 "true SDNN wins" rule) -- SDNN filed under the RMSSD type,
+    // and Fitbit nights then alternating between two statistics.
+    @Test func anSDNNBesideTheRMSSDIsNotWritten() {
         let decision = TypeMapper.decide(TypeMapperFixtures.heartRateVariabilityPoint(rmssd: 38.2, sdnn: 52))
         guard case .quantity(let sample) = decision else {
             Issue.record("expected .quantity, got \(decision)"); return
         }
-        #expect(sample.value == 52)
-        #expect(sample.metadata.hrvStatistic == .sdnn)
-    }
-
-    // catches: a present-but-zero SDNN (an optional field Google may fill
-    // with 0) "winning" and skipping the point -- Fitbit HRV then never
-    // reached Apple Health although a valid RMSSD sat beside it.
-    @Test func aZeroSDNNFallsThroughToRMSSD() {
-        let decision = TypeMapper.decide(TypeMapperFixtures.heartRateVariabilityPoint(rmssd: 38.2, sdnn: 0))
-        guard case .quantity(let sample) = decision else {
-            Issue.record("expected .quantity, got \(decision)"); return
-        }
         #expect(sample.value == 38.2)
-        #expect(sample.metadata.hrvStatistic == .rmssd)
+        #expect(TypeMapper.decide(TypeMapperFixtures.heartRateVariabilityPoint(rmssd: 38.2, sdnn: 0)) == decision)
     }
 
-    // catches: writing a missing, zero or unit-error value as HRV.
+    // catches: writing a missing, zero or unit-error value as HRV, or an
+    // SDNN-only point (no RMSSD) written as RMSSD.
     @Test func implausibleHRVIsSkipped() {
         #expect(TypeMapper.decide(TypeMapperFixtures.heartRateVariabilityPoint(rmssd: nil)) == .skip)
         #expect(TypeMapper.decide(TypeMapperFixtures.heartRateVariabilityPoint(rmssd: 0)) == .skip)
         #expect(TypeMapper.decide(TypeMapperFixtures.heartRateVariabilityPoint(rmssd: 38_200)) == .skip)
+        #expect(TypeMapper.decide(TypeMapperFixtures.heartRateVariabilityPoint(rmssd: nil, sdnn: 52)) == .skip)
     }
 
     /// oxygen-saturation.json's `spo2-0001` -> `HKQuantityTypeIdentifierOxygenSaturation`,

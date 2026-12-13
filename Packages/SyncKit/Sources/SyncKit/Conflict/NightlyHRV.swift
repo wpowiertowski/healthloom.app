@@ -13,16 +13,25 @@
 // flight to London. A reading without a zone falls back to the caller's.
 // Within a night only the preferred sleep source's readings count
 // (`SleepSourcePreference`), so a Fitbit RMSSD night and a Watch SDNN night
-// never blend into one average. Each night keeps the device it came from
-// (WP-74), and everything compared with a night -- its baseline, the
-// "latest" reading beside it -- comes from that same device: the two
-// statistics are different scales. `nonisolated`: it runs in HealthKit
-// handlers.
+// never blend into one average. Each night keeps the device and the
+// statistic it came from (WP-74, WP-95), and everything compared with a
+// night -- its baseline, the "latest" reading beside it -- comes from that
+// same series: RMSSD and SDNN are different scales. `nonisolated`: it runs
+// in HealthKit handlers.
 
 import Foundation
 #if canImport(HealthKit)
 import HealthKit
 #endif
+
+/// Which HRV statistic a reading is: the HealthKit type it was read from
+/// (WP-95). HealthLoom writes Fitbit's RMSSD to the RMSSD type; Apple Watch
+/// saves SDNN. Declaration order is the preference when one device has
+/// both for a night.
+nonisolated public enum HRVStatistic: Sendable, Hashable, CaseIterable {
+    case rmssd
+    case sdnn
+}
 
 /// A night, named by the local calendar date its evening falls on.
 nonisolated public struct NightKey: Hashable, Comparable, Sendable {
@@ -72,21 +81,30 @@ nonisolated public enum NightlyHRV {
         public let time: Date
         public let milliseconds: Double
         let origin: SleepOrigin
+        let statistic: HRVStatistic
         /// The zone it was recorded in, when known.
         let timeZone: TimeZone?
 
-        init(time: Date, milliseconds: Double, origin: SleepOrigin, timeZone: TimeZone?) {
+        init(time: Date, milliseconds: Double, origin: SleepOrigin, statistic: HRVStatistic, timeZone: TimeZone?) {
             self.time = time
             self.milliseconds = milliseconds
             self.origin = origin
+            self.statistic = statistic
             self.timeZone = timeZone
         }
     }
 
-    /// One night's average and the device whose readings made it.
+    /// One night's average, and the device and statistic of the readings
+    /// that made it.
     public struct NightAverage: Sendable, Equatable {
         public let milliseconds: Double
         let origin: SleepOrigin
+        let statistic: HRVStatistic
+
+        /// Whether `reading` belongs to this night's series.
+        func isSameSeries(as reading: Reading) -> Bool {
+            reading.origin == origin && reading.statistic == statistic
+        }
     }
 
     /// Last night as the Today tile and readiness read it, computed once
@@ -95,10 +113,10 @@ nonisolated public enum NightlyHRV {
         /// The latest completed, fresh night with readings.
         public let night: NightKey
         public let average: NightAverage
-        /// The mean of the 30 nights before it recorded by the same device;
-        /// nil with none.
+        /// The mean of the 30 nights before it in the same series (device
+        /// and statistic); nil with none.
         public let baseline: Double?
-        /// The newest single reading at or before now from that device.
+        /// The newest single reading at or before now in that series.
         public let latest: Reading?
     }
 
@@ -118,7 +136,10 @@ nonisolated public enum NightlyHRV {
         return nil
     }
 
-    /// Each night's average, from the preferred source's readings only.
+    /// Each night's average, from the preferred source's readings only, and
+    /// of one statistic: a device with both for a night (HealthLoom's own
+    /// SDNN samples from before WP-95, until the repair deletes them) counts
+    /// its RMSSD.
     static func averages(
         _ readings: [Reading],
         preference: SleepSourcePreference,
@@ -133,8 +154,15 @@ nonisolated public enum NightlyHRV {
             let winners = SleepSourceSelection.winningSource(
                 of: night, preference: preference, origin: \.origin, isAsleep: { _ in true }
             )
-            guard let origin = winners.first?.origin else { return nil }
-            return NightAverage(milliseconds: winners.reduce(0) { $0 + $1.milliseconds } / Double(winners.count), origin: origin)
+            guard let origin = winners.first?.origin,
+                  let statistic = HRVStatistic.allCases.first(where: { statistic in winners.contains { $0.statistic == statistic } })
+            else { return nil }
+            let series = winners.filter { $0.statistic == statistic }
+            return NightAverage(
+                milliseconds: series.reduce(0) { $0 + $1.milliseconds } / Double(series.count),
+                origin: origin,
+                statistic: statistic
+            )
         }
     }
 
@@ -155,7 +183,7 @@ nonisolated public enum NightlyHRV {
             night: night,
             average: average,
             baseline: baseline(averages, before: night),
-            latest: latestReading(readings, origin: average.origin, now: now)
+            latest: latestReading(readings, of: average, now: now)
         )
     }
 
@@ -180,11 +208,11 @@ nonisolated public enum NightlyHRV {
             .map { (night: $0.key, average: $0.value) }
     }
 
-    /// The most recent single reading at or before `now` from `origin` --
-    /// the device the displayed night came from (WP-72, WP-74). Nil with
-    /// none.
-    static func latestReading(_ readings: [Reading], origin: SleepOrigin, now: Date) -> Reading? {
-        readings.filter { $0.origin == origin && $0.time <= now }.max { $0.time < $1.time }
+    /// The most recent single reading at or before `now` in `average`'s
+    /// series -- the device and statistic the displayed night came from
+    /// (WP-72, WP-74, WP-95). Nil with none.
+    static func latestReading(_ readings: [Reading], of average: NightAverage, now: Date) -> Reading? {
+        readings.filter { average.isSameSeries(as: $0) && $0.time <= now }.max { $0.time < $1.time }
     }
 
     /// The latest night that has ended by `now` (a night ends at 06:00).
@@ -199,44 +227,68 @@ nonisolated public enum NightlyHRV {
     }
 
     /// The mean of the nightly averages of the `baselineNights` nights
-    /// before `night` (not including it) recorded by the same device, or
-    /// nil with none. A watch SDNN night against a Fitbit RMSSD baseline
-    /// read as a large drop that never happened (WP-74).
+    /// before `night` (not including it) in the same series -- device and
+    /// statistic -- or nil with none. A watch SDNN night against a Fitbit
+    /// RMSSD baseline read as a large drop that never happened (WP-74).
     static func baseline(_ averages: [NightKey: NightAverage], before night: NightKey) -> Double? {
-        guard let origin = averages[night]?.origin else { return nil }
+        guard let current = averages[night] else { return nil }
         let earlier = averages
-            .filter { $0.key < night && $0.key >= night.adding(days: -baselineNights) && $0.value.origin == origin }
+            .filter {
+                $0.key < night && $0.key >= night.adding(days: -baselineNights)
+                    && $0.value.origin == current.origin && $0.value.statistic == current.statistic
+            }
             .map(\.value.milliseconds)
         guard !earlier.isEmpty else { return nil }
         return earlier.reduce(0, +) / Double(earlier.count)
     }
 
     #if canImport(HealthKit)
+    /// The HealthKit types HRV is read from, one per statistic: HealthLoom's
+    /// RMSSD and Apple Watch's SDNN. THE list the reads, the read
+    /// permission (`HealthKitAuth`) and the Today tile's "any HRV at all?"
+    /// check share, so none of them can miss a type. RMSSD is absent only
+    /// before iOS/macOS 27 (this package's macOS test host on 26).
+    public static var sampleTypes: [(statistic: HRVStatistic, type: HKQuantityType)] {
+        var types: [(statistic: HRVStatistic, type: HKQuantityType)] = []
+        if #available(macOS 27, *) {
+            types.append((.rmssd, HKQuantityType(.heartRateVariabilityRMSSD)))
+        }
+        types.append((.sdnn, HKQuantityType(.heartRateVariabilitySDNN)))
+        return types
+    }
+
     /// A heart-rate-variability sample as a reading: milliseconds, source,
-    /// and the zone from `HKMetadataKeyTimeZone` when present.
-    static func reading(from sample: HKQuantitySample) -> Reading {
+    /// the statistic its type holds, and the zone from
+    /// `HKMetadataKeyTimeZone` when present.
+    static func reading(from sample: HKQuantitySample, statistic: HRVStatistic) -> Reading {
         Reading(
             time: sample.startDate,
             milliseconds: sample.quantity.doubleValue(for: .secondUnit(with: .milli)),
             origin: SleepSourceSelection.origin(of: sample),
+            statistic: statistic,
             timeZone: (sample.metadata?[HKMetadataKeyTimeZone] as? String).flatMap(TimeZone.init(identifier:))
         )
     }
 
-    /// Every heart-rate-variability reading in `start ... end`, from all
-    /// sources; empty on failure or without read access. The one query the
-    /// Today tile, readiness and the coach share.
+    /// Every heart-rate-variability reading in `start ... end`, of both
+    /// statistics, from all sources; empty on failure or without read
+    /// access. The one query the Today tile, readiness and the coach share.
     public static func fetchReadings(from healthStore: HKHealthStore, start: Date, end: Date) async -> [Reading] {
-        let type = HKQuantityType(.heartRateVariabilitySDNN)
         let predicate = HKQuery.predicateForSamples(withStart: start, end: end, options: [])
-        return await withCheckedContinuation { continuation in
-            let query = HKSampleQuery(
-                sampleType: type, predicate: predicate, limit: HKObjectQueryNoLimit, sortDescriptors: nil
-            ) { _, samples, _ in
-                continuation.resume(returning: (samples ?? []).compactMap { $0 as? HKQuantitySample }.map(reading(from:)))
+        var readings: [Reading] = []
+        for (statistic, type) in sampleTypes {
+            readings += await withCheckedContinuation { continuation in
+                let query = HKSampleQuery(
+                    sampleType: type, predicate: predicate, limit: HKObjectQueryNoLimit, sortDescriptors: nil
+                ) { _, samples, _ in
+                    continuation.resume(returning: (samples ?? []).compactMap { $0 as? HKQuantitySample }.map {
+                        reading(from: $0, statistic: statistic)
+                    })
+                }
+                healthStore.execute(query)
             }
-            healthStore.execute(query)
         }
+        return readings
     }
 
     /// Fetches `snapshotSpan` of readings and computes the snapshot off the

@@ -341,45 +341,31 @@ public enum TypeMapper {
 
     // MARK: - Heart Rate Variability -- WP-62, written to Apple Health
 
-    /// Apple Health's one HRV type (`heartRateVariabilitySDNN`), in ms,
-    /// tagged with the statistic it holds. WP-11 kept HRV in-app because
-    /// Google's statistic was undocumented and Fitbit's is RMSSD, not the
-    /// SDNN that type is named for. The real v4 format (WP-51) carries
-    /// `rmssd_ms` and, optionally, `sdnn_ms`; the owner chose (WP-62) to
-    /// write RMSSD under the SDNN type rather than keep it out of Apple
-    /// Health, as other wearables do. A true SDNN wins when Google sends
-    /// one. Either way `hrvStatistic` records which it is, so the sample
-    /// never claims to be something it isn't.
+    /// Fitbit's RMSSD, in ms, to iOS 27's RMSSD type (WP-95). WP-62 filed
+    /// it under the SDNN type, tagged -- but Apple Health reads SDNN as SDNN,
+    /// so it charted and averaged a different statistic under that name
+    /// (App Review 5.1.3(ii): no inaccurate data in HealthKit). The owner
+    /// chose RMSSD only: it is what the app's nightly HRV, readiness and the
+    /// coach compare, and the statistic Fitbit itself shows. An optional
+    /// `sdnn_ms` is not written -- a second type for the same night would
+    /// split the series in two.
     private static func decideHeartRateVariability(_ point: GoogleDataPoint) -> MappedDecision {
-        // The first *plausible* value wins, SDNN first (WP-64): a present
-        // but zero SDNN -- an optional field Google may fill with 0 for
-        // Fitbit -- must fall through to the RMSSD beside it, not skip the
-        // point.
-        let candidates: [(milliseconds: Double?, statistic: HRVStatistic)] = [
-            (point.values["sdnn_ms"], .sdnn),
-            (point.values["rmssd_ms"], .rmssd),
-        ]
-        guard let chosen = candidates.first(where: { $0.milliseconds.map(hrvValidRange.contains) ?? false }),
-              let milliseconds = chosen.milliseconds
+        guard let milliseconds = point.values["rmssd_ms"], hrvValidRange.contains(milliseconds),
+              point.end >= point.start
         else { return .skip }
-        let reading = (milliseconds: milliseconds, statistic: chosen.statistic)
-        guard point.end >= point.start else { return .skip }
-        var metadata = metadata(for: point)
-        metadata.hrvStatistic = reading.statistic
         return .quantity(
             MappedQuantitySample(
-                healthKitIdentifier: "HKQuantityTypeIdentifierHeartRateVariabilitySDNN",
+                healthKitIdentifier: "HKQuantityTypeIdentifierHeartRateVariabilityRMSSD",
                 unit: .millisecond,
-                value: reading.milliseconds,
+                value: milliseconds,
                 start: point.start,
                 end: point.end,
-                metadata: metadata
+                metadata: metadata(for: point)
             )
         )
     }
 
-    /// Plausible HRV in ms, either statistic: resting adult RMSSD/SDNN runs
-    /// roughly 10-150 ms; the bounds only reject a zero, a negative or a
+    /// Plausible RMSSD in ms: resting adults run roughly 10-150 ms; the bounds only reject a zero, a negative or a
     /// unit error (seconds or microseconds). A candidate outside them is
     /// passed over for the next one.
     static let hrvValidRange: ClosedRange<Double> = 1...500

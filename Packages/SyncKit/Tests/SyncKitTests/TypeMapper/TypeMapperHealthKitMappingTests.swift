@@ -43,9 +43,6 @@ import Testing
     @Test func storedMetadataKeysKeepTheirSpelling() {
         #expect(MappedMetadata.externalIDKey == "healthloom.externalID")
         #expect(MappedMetadata.sourceDeviceKey == "healthloom.sourceDevice")
-        #expect(MappedMetadata.hrvStatisticKey == "healthloom.hrvStatistic")
-        #expect(HRVStatistic.rmssd.rawValue == "RMSSD")
-        #expect(HRVStatistic.sdnn.rawValue == "SDNN")
     }
 
     @Test func heartRateMapsToRealQuantitySample() {
@@ -184,16 +181,15 @@ import Testing
         #expect(hkSample.quantity == HKQuantity(unit: bpmUnit, doubleValue: 52))
     }
 
-    // catches: the HealthKit layer dropping the statistic tag or building
-    // the sample in the wrong unit.
-    @Test func heartRateVariabilityMapsToARealSDNNTypedSample() {
+    // catches: the HealthKit layer building the sample on another type (the
+    // SDNN one, WP-62) or in the wrong unit.
+    @Test func heartRateVariabilityMapsToARealRMSSDTypedSample() {
         guard case .quantity(let hkSample) = TypeMapper.map(TypeMapperFixtures.heartRateVariabilityPoint(rmssd: 38.2)) else {
             Issue.record("expected .quantity")
             return
         }
-        #expect(hkSample.quantityType == HKObjectType.quantityType(forIdentifier: .heartRateVariabilitySDNN))
+        #expect(hkSample.quantityType.identifier == "HKQuantityTypeIdentifierHeartRateVariabilityRMSSD")
         #expect(hkSample.quantity == HKQuantity(unit: .secondUnit(with: .milli), doubleValue: 38.2))
-        #expect(hkSample.metadata?[MappedMetadata.hrvStatisticKey] as? String == "RMSSD")
     }
 
     // catches: Google's UTC offset dropped on the way to Apple Health -- the

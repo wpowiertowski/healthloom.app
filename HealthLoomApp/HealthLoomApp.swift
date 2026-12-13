@@ -1,5 +1,6 @@
 @preconcurrency import BackgroundTasks
 import CoreModel
+import HealthKit
 import os
 import SwiftData
 import SyncKit
@@ -158,6 +159,14 @@ struct HealthLoomApp: App {
                     await HRVHealthKitMigration.runIfNeeded(
                         restartHistory: { try await backfill.restartHistory(for: .heartRateVariability) },
                         deleteLocalRows: { try HRVHealthKitMigration.deleteLocalRows(in: container) }
+                    )
+                    await HRVRMSSDRepair.runIfNeeded(
+                        retiredTypeStatus: { HKHealthStore().authorizationStatus(for: HRVRMSSDRepair.retiredType) },
+                        deleteOwnSamples: {
+                            try await HealthKitWriter().deleteAllAppData(types: [HRVRMSSDRepair.retiredType])
+                                .deletedCounts.values.reduce(0, +)
+                        },
+                        restartHistory: { try await backfill.restartHistory(for: .heartRateVariability) }
                     )
                 }
                 appEnvironment.cloudSyncMonitor.start()

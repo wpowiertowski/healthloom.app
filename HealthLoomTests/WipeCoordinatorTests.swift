@@ -524,7 +524,7 @@ struct WipeableTypesTests {
         let funnelCorrelations = try HealthKitAuth().resolveAllSampleTypes(
             for: SyncPreferences.healthKitWritableTypes
         ).filter { $0 is HKCorrelationType }
-        #expect(Set(wipeable) == expected.union(funnelCorrelations))
+        #expect(Set(wipeable) == expected.union(funnelCorrelations).union(HealthKitSourceDeleter.retiredWriteTypes))
         #expect(expected.isSubset(of: Set(wipeable)))
         // Every cleanup distance bucket rides along (F2: cycling /
         // swimming / rowing distances must not survive).
@@ -545,6 +545,17 @@ struct WipeableTypesTests {
         let wipeable = try HealthKitSourceDeleter.wipeableTypes()
         let flights = try #require(HKObjectType.quantityType(forIdentifier: .flightsClimbed))
         #expect(wipeable.contains(flights))
+    }
+
+    // catches (WP-95): HealthLoom's pre-WP-95 HRV samples (SDNN type)
+    // surviving a wipe once HRV maps to RMSSD -- no request list reaches
+    // the SDNN type any more -- or the new RMSSD type left out.
+    @Test("HRV wipes in both the current and the retired type")
+    func retiredHRVTypeStillWiped() throws {
+        let wipeable = try HealthKitSourceDeleter.wipeableTypes(requesting: [.heartRateVariability])
+        #expect(wipeable.contains(HKQuantityType(.heartRateVariabilitySDNN)))
+        #expect(wipeable.contains(HKQuantityType(.heartRateVariabilityRMSSD)))
+        #expect(HealthKitSourceDeleter.displayName(for: HKQuantityType(.heartRateVariabilityRMSSD)) == "heart rate variability")
     }
 
     @Test("narrowed request still wipes the historical floor")
