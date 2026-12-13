@@ -7927,3 +7927,27 @@ without the cancellation check). Doc fixes: N1 -- `noContextMessage` no longer s
 `promptBlock`'s doc comment; N2 -- this note and an orchestrator comment ("4K window")
 corrected. N3 (the Stop test waits a fixed number of yields, not on a signal) noted, not
 changed: it can't fail the real code.
+
+## WP-101 — Review nits: purge retry copy and a cancel test
+
+From the App Store stack review's round 2 (R2) and the WP-89 review (N5).
+- **R2:** `CloudSyncCopy.retrying` said "iCloud unreachable" for every retryable failure,
+  including the coach-chat purge being interrupted. It now reads "iCloud sync didn't
+  finish — will retry (…)". The purge's cancel path had no test (the `.retryable` ->
+  `.failed` mutant survived): the stub database can now hold a turn page, and a test
+  cancels the wipe mid-walk and expects `.retryable(CloudSyncCopy.chatPurgeCancelled)`.
+  Mutation-checked: that mutant now fails the test.
+- **N5:** `ForegroundSync.resumeRequestedSync`'s doc comment reflowed.
+
+**Review round 1 (independent `/code-review`, reviews/wp-101-review.md):** ships; test
+fixes taken.
+- F1: the stub's turn-page hold had no escape -- a forgotten release hung the whole suite.
+  The hold now releases itself when the caller is cancelled, and `releaseTurnPage()` also
+  cancels a hold not yet reached. Checked: deleting the test's release no longer hangs
+  (the test finishes in seconds).
+- F2: the test pins where the walk stops (one page served, the seeded turn deleted);
+  checking the cancel only every other page now fails it.
+- F3: the wait is a 5 s deadline, and a missed hold fails the test instead of awaiting the
+  wipe. F6: the comment calls it a defensive pin (nothing cancels the wipe today).
+- Follow-ups (pre-existing): F4 -- the wipe ledger shows `CloudSyncError` as an enum dump;
+  F5 -- offline CloudKit codes could name the cause in the retry detail.

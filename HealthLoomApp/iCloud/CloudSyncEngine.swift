@@ -237,8 +237,10 @@ nonisolated enum CloudSyncCopy {
         "iCloud didn't accept the sync (CloudKit error \(code))."
     }
 
+    /// A retryable failure. Cause-neutral (WP-101, stack review R2): the
+    /// coach-chat purge retries too, and it isn't "unreachable".
     static func retrying(_ detail: String) -> String {
-        "iCloud unreachable — will retry (\(detail)). \(dataSafe)"
+        "iCloud sync didn't finish — will retry (\(detail)). \(dataSafe)"
     }
 
     /// WP-91's purge of coach chats earlier builds uploaded, cut short. It

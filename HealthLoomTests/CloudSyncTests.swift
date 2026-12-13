@@ -51,6 +51,19 @@ actor StubCloudDatabase: CloudDatabase {
     /// Pages served in hostile mode (round-9 fix N1): lets the test
     /// pin the exact bound the wipe walk enforces.
     var hostileTurnPageCalls: Int { hostileCount }
+    /// Holds the next `turnPage` until `releaseTurnPage()` (WP-101): lets a
+    /// test cancel the purge while it is mid-walk.
+    private var holdNextTurnPage = false
+    private var heldTurnPage: CheckedContinuation<Void, Never>?
+    func setHoldNextTurnPage(_ hold: Bool) { holdNextTurnPage = hold }
+    var isHoldingTurnPage: Bool { heldTurnPage != nil }
+    /// Releases a held page, and cancels a hold not yet reached (review
+    /// F1), so a hold can never park the wipe for good.
+    func releaseTurnPage() {
+        holdNextTurnPage = false
+        heldTurnPage?.resume()
+        heldTurnPage = nil
+    }
 
     func setAccount(_ state: CloudAccountState) { account = state }
     func setSaveError(_ error: CloudSyncError?) { saveError = error }
@@ -135,6 +148,17 @@ actor StubCloudDatabase: CloudDatabase {
     private(set) var turnWalks = 0
 
     func turnPage(cursor: Data?) async throws(CloudSyncError) -> CloudTurnPage {
+        if holdNextTurnPage {
+            holdNextTurnPage = false
+            // A cancelled caller releases the hold itself (review F1): a test
+            // that forgets `releaseTurnPage()` fails instead of hanging the
+            // suite.
+            await withTaskCancellationHandler {
+                await withCheckedContinuation { heldTurnPage = $0 }
+            } onCancel: {
+                Task { await self.releaseTurnPage() }
+            }
+        }
         if let error = queryError { throw error }
         if cursor == nil { turnWalks += 1 }
         // Opaque cursor, integer-indexed (see the protocol: Live
@@ -710,6 +734,39 @@ struct CloudSyncTests {
         // (review F9).
         #expect(engine.status == .failed(message: CloudSyncCopy.retrying(CloudSyncCopy.chatPurgeUnsettled)))
         #expect(await harness.db.saved(ofType: CloudRecordType.settings).count == 1)
+    }
+
+    // catches (stack review R2): the purge's cancellation check throwing a
+    // non-retryable or wrong-cause error, or not stopping the walk where it
+    // is. A defensive pin: no production caller cancels the wipe or a sync
+    // today.
+    @Test("a purge cancelled mid-walk stops there and fails retryably")
+    func cancelledPurgeIsRetryable() async throws {
+        let harness = try CloudSyncHarness.make()
+        await harness.engine().syncNow()
+        await harness.seedServerTurn(1)
+        await harness.db.setHostileFreshCursor(true)
+        await harness.db.setHoldNextTurnPage(true)
+        let engine = harness.engine()
+        let wipe = Task { try await engine.deleteAllCloudData() }
+        let start = Date.now
+        while await !harness.db.isHoldingTurnPage, Date.now.timeIntervalSince(start) < 5 {
+            await Task.yield()
+        }
+        guard await harness.db.isHoldingTurnPage else {
+            Issue.record("the purge never reached the turn walk")
+            wipe.cancel()
+            await harness.db.releaseTurnPage()
+            return
+        }
+        wipe.cancel()
+        await harness.db.releaseTurnPage()
+        await #expect(throws: CloudSyncError.retryable(CloudSyncCopy.chatPurgeCancelled)) {
+            _ = try await wipe.value
+        }
+        // The walk stopped at the first page: its records went, no page after.
+        #expect(await harness.db.hostileTurnPageCalls == 1)
+        #expect(await harness.serverTurnCount() == 0)
     }
 
     @Test("multi-page wipe deletes everything and reports honestly")
