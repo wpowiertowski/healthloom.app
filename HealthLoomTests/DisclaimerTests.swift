@@ -21,10 +21,10 @@ struct DisclaimerTests {
     @Test("welcome footnote is the approved pre-consent text, verbatim")
     func onboardingFootnote() {
         #expect(OnboardingDisclaimer.welcomeFootnote == """
-            HealthLoom is a wellness coach, not a medical professional. \
-            Nothing here is medical advice, diagnosis, or treatment — talk \
-            to a qualified clinician about symptoms, medications, or whether \
-            to seek care.
+            HealthLoom isn't a medical device, and nothing in it — including \
+            the optional AI coach — is medical advice, diagnosis, or \
+            treatment. Talk to a qualified clinician about symptoms, \
+            medications, or whether to seek care.
             """)
     }
 

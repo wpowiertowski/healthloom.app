@@ -12,10 +12,12 @@ import SwiftUI
 
 /// WP-38 launch gate: the non-medical disclaimer, shown pre-consent on
 /// the welcome step (the SafetyLayer suffix carries the same promise at
-/// generation time; both are pinned — see `DisclaimerTests`).
+/// generation time; both are pinned — see `DisclaimerTests`). WP-97: the
+/// message above it says what HealthLoom is for (your data in one place);
+/// this only disclaims, and names the AI coach as the optional extra it is.
 enum OnboardingDisclaimer {
     static let welcomeFootnote =
-        "HealthLoom is a wellness coach, not a medical professional. Nothing here is medical advice, diagnosis, or treatment — talk to a qualified clinician about symptoms, medications, or whether to seek care."
+        "HealthLoom isn't a medical device, and nothing in it — including the optional AI coach — is medical advice, diagnosis, or treatment. Talk to a qualified clinician about symptoms, medications, or whether to seek care."
 }
 
 struct WelcomeView: View {
@@ -27,7 +29,7 @@ struct WelcomeView: View {
             step: .welcome,
             symbol: "heart.text.square",
             title: "Welcome to HealthLoom",
-            message: "HealthLoom brings your Fitbit or Pixel Watch data -- steps, heart rate, weight, and sleep -- into Apple Health, so all your health data lives in one place.",
+            message: "HealthLoom brings your Fitbit or Pixel Watch data — steps, heart rate, weight, and sleep — into Apple Health, so all your health data lives in one place.",
             footnote: OnboardingDisclaimer.welcomeFootnote,
             actions: {
                 OnboardingPrimaryButton(

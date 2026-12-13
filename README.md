@@ -8,7 +8,7 @@
 
 # HealthLoom
 
-Fitbit (and Fitbit Air) data, synced into Apple Health — with an AI coach you control.
+Fitbit, Fitbit Air and Pixel Watch data from Google Health, synced into Apple Health — your health data in one place.
 
 ---
 
@@ -21,7 +21,7 @@ even if your wearable isn't from Apple. It's built for the dual-wear user: a Fit
 Watch worn for dedicated activities — HealthLoom consolidates the two instead of double
 counting.
 
-On top of that data, HealthLoom layers a **user-controlled AI coach**, built entirely on
+As an optional extra, HealthLoom offers a **user-controlled AI coach** over that data, built entirely on
 the iOS 27 Foundation Models framework: the on-device Apple model by default, Apple's
 Private Cloud Compute server model as a free bigger-model tier, and Claude / Gemini as
 opt-in bring-your-own-key providers — all behind the framework's `LanguageModel`
