@@ -468,7 +468,10 @@ struct WipeCoordinatorTests {
             }
             #expect(detail == CloudSyncCopy.wipeStepDetail(for: error))
             #expect(detail.localizedCaseInsensitiveContains(CloudSyncCopy.runWipeAgain), "\(error)")
-            #expect(!detail.contains(". ."), "\(error): sentences join cleanly")
+            // A whole sentence, then the advice (review round 2, N1: a
+            // fragment like "…could not be decoded Run the wipe again."
+            // came back unnoticed).
+            #expect(detail.hasSuffix(" " + CloudSyncCopy.runWipeAgain) || error == .noAccount, "\(error)")
             #expect(!detail.contains("("+"\"") && !detail.contains("retryable") && !detail.contains("will retry"), "\(error)")
         }
     }

@@ -884,10 +884,10 @@ struct CloudSyncTests {
         // fall through to a fresh page-1 query (which re-fetched page
         // 1 up to 100× while later pages — and, under wipe, turns past
         // 200 — never resolved).
-        #expect(throws: CloudSyncError.self) {
+        #expect(throws: CloudSyncError.failed(CloudSyncCopy.cursorUndecodable)) {
             try CloudTurnCursorCodec.decode(Data("not-a-cursor".utf8))
         }
-        #expect(throws: CloudSyncError.self) {
+        #expect(throws: CloudSyncError.failed(CloudSyncCopy.cursorUndecodable)) {
             try CloudTurnCursorCodec.decode(Data())
         }
     }
@@ -1393,6 +1393,20 @@ struct CloudSyncCopyTests {
         #expect(CloudSyncCopy.error(for: .networkFailure) == .retryable(CloudSyncCopy.noConnection(code: CKError.Code.networkFailure.rawValue)))
         #expect(CloudSyncCopy.error(for: .zoneBusy) == .retryable(CloudSyncCopy.code(CKError.Code.zoneBusy.rawValue)))
         #expect(CloudSyncCopy.error(for: .serverRejectedRequest) == .failed(CloudSyncCopy.rejected(code: CKError.Code.serverRejectedRequest.rawValue)))
+    }
+
+    // catches (WP-103 review N1): a failure message that isn't a sentence --
+    // the wipe's step list appends "Run the wipe again." after it.
+    @Test func failureMessagesAreSentences() {
+        let messages = [
+            CloudSyncCopy.cursorUndecodable, CloudSyncCopy.cursorUnencodable, CloudSyncCopy.unexpectedData,
+            CloudSyncCopy.unavailable(code: 9), CloudSyncCopy.rejected(code: 15),
+        ]
+        for message in messages {
+            // Capitalized -- "iCloud" is spelled that way at a sentence start.
+            let capitalized = message.first?.isUppercase == true || message.hasPrefix("iCloud ")
+            #expect(capitalized && message.hasSuffix("."), "\(message)")
+        }
     }
 
     // catches: CloudKit internals reaching the status line -- every surfaced

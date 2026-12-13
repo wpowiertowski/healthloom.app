@@ -282,7 +282,9 @@ nonisolated enum CloudSyncCopy {
     static func wipeStepDetail(for error: CloudSyncError) -> String {
         switch error {
         case .noAccount:
-            "Not signed in to iCloud, so its data couldn't be deleted. Sign in, then \(runWipeAgain.lowercased())"
+            // Also a Screen Time or MDM restriction (`accountState` maps
+            // `.restricted` here too), so it doesn't claim "signed out".
+            "iCloud isn't available to HealthLoom, so its data couldn't be deleted. Sign in to iCloud (or lift the restriction), then \(runWipeAgain.lowercased())"
         case .retryable(let detail):
             "iCloud didn't finish (\(detail)). \(runWipeAgain)"
         case .failed(let message):
