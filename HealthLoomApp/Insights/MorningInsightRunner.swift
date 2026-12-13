@@ -52,6 +52,10 @@ struct MorningInsightRunner {
         case tierChangedMidFlight
         case unauthorized
         case noSignals
+        /// WP-102 (review F5): the coach prompt alone leaves no room for
+        /// health context in the tier's window. An insight without the
+        /// data would read as one about it, so the run is skipped.
+        case promptTooLong
     }
 
     // `failed` carries the message as a String (not Error) so the outcome
@@ -132,15 +136,17 @@ struct MorningInsightRunner {
             guard await deps.routeTier() == tier else { return .skipped(.tierChangedMidFlight) }
 
             let instructions = try deps.promptManager.effectivePrompt()
-            // The serving tier's own window (WP-102): the assembler's default
-            // is the on-device figure, which trimmed a PCC or Claude
-            // insight's context to a fraction of what that tier can take.
+            // The serving tier's own window, for a one-shot request (WP-102):
+            // the assembler's default is the on-device conversation figure,
+            // which trimmed an Apple cloud insight's context to a fraction of
+            // what that tier can take.
             let context = try deps.assembler.assemble(
                 for: .dailyInsight,
                 now: now,
-                tokenBudget: deps.catalog.tokenBudget(for: tier),
+                tokenBudget: deps.catalog.tokenBudget(for: tier, purpose: .oneShot),
                 promptTokens: PromptManager.estimatedTokens(for: instructions)
             )
+            guard !context.promptOverBudget else { return .skipped(.promptTooLong) }
             let session = deps.factory.makeSession(
                 for: .oneShot,
                 instructions: instructions,

@@ -120,7 +120,7 @@ public final class CoachOrchestrator: Sendable {
     /// normalized to `CoachError`.
     ///
     /// - Parameter tokenBudget: context window for this turn. Defaults to
-    ///   the tier's own window (`ModelCatalog.tokenBudget(for:)` -- WP-27
+    ///   the tier's own window (`ModelCatalog.tokenBudget(for:purpose:)` -- WP-27
     ///   review §5), so PCC turns aren't silently trimmed to 4K and
     ///   on-device turns escalate when they should. Explicit override stays
     ///   for tests forcing the escalation path.
@@ -342,7 +342,7 @@ public final class CoachOrchestrator: Sendable {
         do {
             assembled = try assembler.assemble(
                 for: purpose,
-                tokenBudget: tokenBudget ?? catalog.tokenBudget(for: tier),
+                tokenBudget: tokenBudget ?? catalog.tokenBudget(for: tier, purpose: CoachSessionFactory.Purpose(purpose)),
                 promptTokens: PromptManager.estimatedTokens(for: instructions)
             )
         } catch {

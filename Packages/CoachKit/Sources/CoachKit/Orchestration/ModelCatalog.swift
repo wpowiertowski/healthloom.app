@@ -225,14 +225,21 @@ public struct ModelCatalog: Sendable {
     /// explicit override for tests.
     /// Explicit `@MainActor` for the same reason as `isEnabled`.
     ///
-    /// WP-100: on-device, half the model's real window after the reply's
-    /// reserve, when the SDK reports it (`onDeviceBudget`). The cloud tiers
-    /// keep their working figures: their providers report no window.
+    /// WP-100: on-device, when the SDK reports the model's window, a
+    /// conversation gets half of it after the reply's reserve
+    /// (`onDeviceBudget`); WP-102: a one-shot request (the morning insight)
+    /// shares the window with nothing but its reply, so it gets all of it
+    /// (`onDeviceOneShotBudget`). The purpose is part of the signature so no
+    /// caller can take the other's figure by default. The cloud tiers keep
+    /// their working figures for both.
     @MainActor
-    public func tokenBudget(for tier: ModelTier) -> Int {
+    public func tokenBudget(for tier: ModelTier, purpose: CoachSessionFactory.Purpose) -> Int {
         switch tier {
         case .onDevice:
-            Self.onDeviceBudget(contextSize: onDeviceContextSize())
+            switch purpose {
+            case .conversation: Self.onDeviceBudget(contextSize: onDeviceContextSize())
+            case .oneShot: Self.onDeviceOneShotBudget(contextSize: onDeviceContextSize())
+            }
         case .privateCloudCompute:
             ContextAssembler.privateCloudComputeTokenBudget
         case .claude, .gemini:
@@ -252,6 +259,13 @@ public struct ModelCatalog: Sendable {
     static func onDeviceBudget(contextSize: Int?) -> Int {
         guard let contextSize else { return ContextAssembler.onDeviceTokenBudget }
         return max((contextSize - ContextFit.responseReserve) / 2, ContextAssembler.onDeviceTokenBudget / 4)
+    }
+
+    /// The on-device budget for a one-shot request: the whole window less
+    /// the reply's reserve, with the same floor and fallback.
+    static func onDeviceOneShotBudget(contextSize: Int?) -> Int {
+        guard let contextSize else { return ContextAssembler.onDeviceTokenBudget }
+        return max(contextSize - ContextFit.responseReserve, ContextAssembler.onDeviceTokenBudget / 4)
     }
 
 #if swift(>=6.4)

@@ -7955,9 +7955,26 @@ fixes taken.
 ## WP-102 — Morning insights use the serving tier's window
 
 Follow-up from the WP-100 review: `MorningInsightRunner` assembled its context with the
-assembler's default budget -- the on-device 4K figure -- on every tier, so a PCC or Claude
-insight was trimmed to what a 4K model holds. It now passes
+assembler's default budget -- the on-device 4K figure -- on every tier, so an Apple cloud
+(PCC) insight was trimmed to what a 4K model holds (insights route only to on-device or PCC). It now passes
 `deps.catalog.tokenBudget(for: tier)` (on-device: half the reported window, per WP-100).
 
 **Test:** a 60-field profile is trimmed on-device and sent whole on Claude (via the
 persisted `sourceFields`). Mutation-checked: dropping the budget argument fails it.
+
+**Review round 1 (independent `/code-review`, reviews/wp-102-review.md):** approve; fixed
+F1–F3 and F5.
+- F1: an on-device insight got the conversation's halved budget though it shares the window
+  with nothing but its reply. `ModelCatalog.tokenBudget(for:purpose:)` now takes the
+  session purpose (no default, so no caller takes the other's figure): a one-shot request
+  gets the whole window less the reply reserve on-device; conversations keep the even split.
+- F2: the test runs on PCC (the tier insights actually use) and on-device with an injected
+  8K window, against the 4K fallback.
+- F3: the wording above says PCC, not Claude.
+- F5: a prompt that leaves no room for health context in the window skips the insight
+  (`.promptTooLong`) instead of sending one about nothing; tested.
+- Mutation-checked (3): a PCC-blind runner (the reviewer's surviving M2), the one-shot
+  budget halved, the prompt guard removed -- each fails a test.
+- Follow-ups: F4 -- size PCC from `PrivateCloudComputeLanguageModel.contextSize` less a
+  reply reserve (chat uses the same 32K figure today); F6 -- drop `assemble`'s on-device
+  default budget.

@@ -575,8 +575,13 @@ struct CoachOrchestratorTests {
         #expect(ModelCatalog.onDeviceBudget(contextSize: 8_192) == half)
         #expect(ModelCatalog.onDeviceBudget(contextSize: 10) == ContextAssembler.onDeviceTokenBudget / 4)
         let catalog = ModelCatalog(onDeviceAvailable: { true }, onDeviceContextSize: { 8_192 })
-        #expect(catalog.tokenBudget(for: .onDevice) == half)
-        #expect(catalog.tokenBudget(for: .claude) == ContextAssembler.largeCloudTokenBudget)
+        #expect(catalog.tokenBudget(for: .onDevice, purpose: .conversation) == half)
+        #expect(catalog.tokenBudget(for: .claude, purpose: .conversation) == ContextAssembler.largeCloudTokenBudget)
+        // WP-102: a one-shot request shares the window with nothing but its
+        // reply, so it isn't halved.
+        #expect(catalog.tokenBudget(for: .onDevice, purpose: .oneShot) == 8_192 - ContextFit.responseReserve)
+        #expect(catalog.tokenBudget(for: .privateCloudCompute, purpose: .oneShot)
+            == ContextAssembler.privateCloudComputeTokenBudget)
     }
 
     @Test("reply surfaces fields-dropped signal")
