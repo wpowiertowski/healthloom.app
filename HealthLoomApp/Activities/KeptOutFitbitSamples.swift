@@ -12,40 +12,72 @@
 import CoreModel
 import Foundation
 import GoogleHealthClient
+import HealthKit
 import SyncKit
 
 enum KeptOutFitbitSamples {
-    /// The streams the watch-conflict rule keeps out of Apple Health, and
-    /// the metric each plots as. A test pins the types to
-    /// `WatchConflictResolver.coveredStreamTypes`.
-    static let streams: [(type: GoogleDataType, metric: ActivityMetric)] = [
-        (.heartRate, .heartRate),
-        (.steps, .steps),
-        (.distance, .distance),
-        (.activeEnergyBurned, .activeEnergy),
-    ]
+    /// One kept-out stream and the metric it plots as.
+    struct Stream: Equatable {
+        let type: GoogleDataType
+        let metric: ActivityMetric
+    }
+
+    /// The metric a watch-covered stream plots as; nil for a type the
+    /// detail screen has no metric for. Exhaustive over the covered types
+    /// in practice -- a test checks every one maps.
+    static func metric(for type: GoogleDataType) -> ActivityMetric? {
+        switch type {
+        case .heartRate: .heartRate
+        case .steps: .steps
+        case .distance: .distance
+        case .activeEnergyBurned: .activeEnergy
+        default: nil
+        }
+    }
+
+    /// The streams the watch-conflict rule keeps out of Apple Health --
+    /// derived from the rule's own set, so the two can't drift.
+    static var streams: [Stream] {
+        WatchConflictResolver.coveredStreamTypes
+            .sorted { $0.rawValue < $1.rawValue }
+            .compactMap { type in metric(for: type).map { Stream(type: type, metric: $0) } }
+    }
 
     /// The streams worth reading from Google for an activity: ones the Apple
     /// Watch recorded in Apple Health and the Fitbit has nothing for there --
-    /// the case where the Fitbit's were kept out. A Fitbit-only activity
-    /// already has its line, and one the watch didn't record has nothing to
-    /// compare against, so neither costs a request.
-    static func streamsToFetch(alongside healthSamples: [ActivitySample]) -> [(type: GoogleDataType, metric: ActivityMetric)] {
-        streams.filter { stream in
+    /// the case where the Fitbit's were kept out. Only while watch priority
+    /// is on (off, the rule keeps nothing out: a Fitbit gap is just a sync
+    /// not yet run), and never a type the user switched off in Sync
+    /// Settings. A Fitbit-only activity already has its line, and one the
+    /// watch didn't record has nothing to compare against, so neither costs
+    /// a request.
+    static func streamsToFetch(
+        alongside healthSamples: [ActivitySample],
+        disabled: Set<GoogleDataType>,
+        watchPriority: Bool
+    ) -> [Stream] {
+        guard watchPriority else { return [] }
+        return streams.filter { stream in
+            guard !disabled.contains(stream.type) else { return false }
             let recorded = healthSamples.filter { $0.metric == stream.metric }
             return recorded.contains { $0.origin == .appleWatch } && !recorded.contains { $0.origin == .fitbit }
         }
     }
 
-    /// Google points as kept-out Fitbit samples, in the units the Apple
-    /// Health samples use -- converted by sync's own `TypeMapper`, so the
-    /// two lines can't disagree on units, and points sync would skip as
-    /// implausible are skipped here too.
+    /// Google points as kept-out Fitbit samples, converted the way sync
+    /// writes them (`TypeMapper.map` to a HealthKit sample) and read back in
+    /// the unit the Apple Health line uses (`ActivityDetailProvider
+    /// .healthKitType(for:)`), so the two lines can't disagree on units.
+    /// Points sync would skip as implausible are skipped here too.
     static func samples(from points: [GoogleDataPoint], metric: ActivityMetric) -> [ActivitySample] {
-        points.compactMap { point in
-            guard case .quantity(let sample) = TypeMapper.decide(point) else { return nil }
+        guard let unit = ActivityDetailProvider.healthKitType(for: metric)?.unit else { return [] }
+        return points.compactMap { point in
+            guard case .quantity(let sample) = TypeMapper.map(point), sample.quantity.is(compatibleWith: unit) else {
+                return nil
+            }
             return ActivitySample(
-                metric: metric, start: sample.start, end: sample.end, value: sample.value,
+                metric: metric, start: sample.startDate, end: sample.endDate,
+                value: sample.quantity.doubleValue(for: unit),
                 origin: .fitbit, keptOutOfAppleHealth: true
             )
         }
@@ -57,34 +89,70 @@ struct GoogleActivityReader: Sendable {
     let client: any GoogleReconcileClient
 
     /// Most pages read per stream: an activity window is minutes to hours,
-    /// one or two pages in practice; a cursor that never ends stops here.
+    /// one or two pages in practice. A stream that reaches it draws nothing
+    /// rather than half a line.
     static let maxPages = 20
 
     /// Fitbit samples kept out of Apple Health for `start ..< end`, for the
-    /// streams `healthSamples` shows were kept out. A stream whose read fails
-    /// (offline, signed out of Google, rate-limited) contributes nothing:
-    /// half a line would read as the device stopping.
-    func keptOutSamples(alongside healthSamples: [ActivitySample], from start: Date, to end: Date) async -> [ActivitySample] {
+    /// streams `KeptOutFitbitSamples.streamsToFetch` picks. A stream whose
+    /// read fails contributes nothing: half a line would read as the device
+    /// stopping. A failure that would fail every stream the same way
+    /// (rate-limited, signed out, offline, cancelled) stops the rest.
+    func keptOutSamples(
+        alongside healthSamples: [ActivitySample],
+        from start: Date,
+        to end: Date,
+        disabled: Set<GoogleDataType>,
+        watchPriority: Bool
+    ) async -> [ActivitySample] {
         var samples: [ActivitySample] = []
-        for stream in KeptOutFitbitSamples.streamsToFetch(alongside: healthSamples) {
-            guard let points = await points(of: stream.type, from: start, to: end) else { continue }
-            samples += KeptOutFitbitSamples.samples(from: points, metric: stream.metric)
+        let streams = KeptOutFitbitSamples.streamsToFetch(
+            alongside: healthSamples, disabled: disabled, watchPriority: watchPriority
+        )
+        for stream in streams {
+            switch await read(stream.type, from: start, to: end) {
+            case .points(let points):
+                samples += KeptOutFitbitSamples.samples(from: points, metric: stream.metric)
+            case .skipStream:
+                continue
+            case .stopAll:
+                return samples
+            }
         }
         return samples
     }
 
-    /// Every page of `type` in the window, or nil if any read fails.
-    private func points(of type: GoogleDataType, from start: Date, to end: Date) async -> [GoogleDataPoint]? {
+    private enum ReadOutcome {
+        case points([GoogleDataPoint])
+        case skipStream
+        case stopAll
+    }
+
+    /// Whether a read error would fail every other stream too.
+    static func stopsEveryStream(_ error: GoogleHealthClientError) -> Bool {
+        switch error {
+        case .rateLimited, .unauthorized, .transport, .cancelled:
+            true
+        case .permissionDenied, .server, .decodingFailed, .notAvailableFromGoogle:
+            false
+        }
+    }
+
+    /// Every page of `type` in the window.
+    private func read(_ type: GoogleDataType, from start: Date, to end: Date) async -> ReadOutcome {
         var points: [GoogleDataPoint] = []
         var token: String?
         for _ in 0..<Self.maxPages {
-            guard let page = try? await client.reconcile(type: type, since: start, until: end, pageToken: token) else {
-                return nil
+            let page: Page
+            do {
+                page = try await client.reconcile(type: type, since: start, until: end, pageToken: token)
+            } catch {
+                return Self.stopsEveryStream(error) ? .stopAll : .skipStream
             }
             points += page.points
             token = page.nextPageToken
-            if token == nil { return points }
+            if token == nil { return .points(points) }
         }
-        return points
+        return .skipStream
     }
 }

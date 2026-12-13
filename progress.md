@@ -7839,3 +7839,23 @@ dropped); the reader pages through and drops a failed stream; kept-out samples m
 own line after the Health lines; the used line is wider, the comparison lighter, a lone
 line plain. Mutation-checked (5): fetching despite a Fitbit line, first page only, not
 marking kept out, merging into one line, no emphasis -- each fails a test.
+
+**Review round 1 (independent `/code-review`, reviews/wp-99-review.md):** merge after F1–F4;
+all ten fixed here.
+- F1: a type switched off in Sync Settings is never read from Google.
+- F2: the comparison line needs watch priority on -- off, the rule keeps nothing out and a
+  Fitbit gap is a pending sync. > Decided: require it (a line suppressed while priority
+  was on and read after it was turned off goes unshown; the label must stay true).
+- F3: `ActivitySeriesChart.notInAppleHealth`, joined through `ActivitySource.label(detail:)`;
+  the test asserts against the constant.
+- F4: `KeptOutFitbitSamples.streams` derives from `WatchConflictResolver.coveredStreamTypes`
+  (now a real caller of the public set); a test checks every covered type has a metric.
+- F5: values convert through `TypeMapper.map` to a HealthKit sample and back in
+  `ActivityDetailProvider.healthKitType(for:)`'s unit (unit-compatibility checked).
+- F6: lines widen only when a comparison line is present; two Apple Health lines stay plain.
+- F7: tests for a later page failing (nothing drawn) and the draw order (`drawOrder`).
+- F8: rate-limited, unauthorized, offline or cancelled stops the remaining streams.
+- F9: a stream that reaches the page cap draws nothing.
+- F10: the read happens once per screen (`@State`), not on every reappearance.
+Mutation-checked (6): F1, F2, the partial line, F8, F6 and the draw order -- each fails a
+test.

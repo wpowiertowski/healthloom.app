@@ -17,6 +17,9 @@ struct ActivityDetailView: View {
 
     @Environment(AppEnvironment.self) private var appEnvironment
     @State private var detail: ActivityDetail?
+    /// WP-99: the comparison samples read from Google, kept for the life of
+    /// the screen so coming back to it doesn't read Google again.
+    @State private var keptOutSamples: [ActivitySample]?
 
     var body: some View {
         ThemedScreen(title: entry.title, chrome: .pushed) {
@@ -31,12 +34,17 @@ struct ActivityDetailView: View {
             let fromHealth = await provider.detail(for: entry, includingRoute: true)
             detail = fromHealth
             // WP-99: the Fitbit's own line, from Google, once it arrives --
-            // the Apple Health data never waits on the network.
-            let keptOut = await appEnvironment.googleActivityReader.keptOutSamples(
-                alongside: fromHealth.samples, from: entry.start, to: entry.end
-            )
-            if !keptOut.isEmpty {
-                detail?.samples += keptOut
+            // the Apple Health data never waits on the network. Read once per
+            // screen: returning to it reuses what came back.
+            if keptOutSamples == nil {
+                keptOutSamples = await appEnvironment.googleActivityReader.keptOutSamples(
+                    alongside: fromHealth.samples, from: entry.start, to: entry.end,
+                    disabled: SyncPreferences().disabledTypes,
+                    watchPriority: UserDefaultsWatchPriorityPreference().isWatchPriorityEnabled()
+                )
+            }
+            if let keptOutSamples, !keptOutSamples.isEmpty {
+                detail?.samples += keptOutSamples
             }
         }
     }
@@ -239,30 +247,37 @@ struct ActivitySeriesChart: View {
         .accessibilityIdentifier("activity.detail.chart.\(series.metric.rawValue)")
     }
 
-    /// WP-99: where a chart compares devices, the line the app uses (in
-    /// Apple Health) is drawn wider and the kept-out comparison line thinner
-    /// and lighter. A chart with one line keeps the plain width.
+    /// WP-99: where a chart has a comparison line read from Google, the
+    /// lines the app uses (in Apple Health) are drawn wider and the
+    /// comparison line thinner and lighter. Charts of Apple Health lines
+    /// only -- one device or several -- keep the plain width.
     static func lineWidth(_ line: ActivitySeriesLine, in series: ActivityMetricSeries) -> CGFloat {
-        guard series.lines.count > 1 else { return 1.5 }
+        guard series.lines.contains(where: \.keptOutOfAppleHealth) else { return 1.5 }
         return line.keptOutOfAppleHealth ? 1 : 2.5
     }
 
     static func opacity(_ line: ActivitySeriesLine, in series: ActivityMetricSeries) -> Double {
-        line.keptOutOfAppleHealth && series.lines.count > 1 ? 0.55 : 1
+        line.keptOutOfAppleHealth ? 0.55 : 1
     }
+
+    /// The legend's note on a comparison line read from Google.
+    static let notInAppleHealth = "not in Apple Health"
 
     /// "Google Health", or "Google Health · not in Apple Health" for a
     /// comparison line read from Google.
     static func legendName(_ line: ActivitySeriesLine) -> String {
-        let name = ActivitySource(line.origin).label
-        return line.keptOutOfAppleHealth ? "\(name) \u{00B7} not in Apple Health" : name
+        let source = ActivitySource(line.origin)
+        return line.keptOutOfAppleHealth ? source.label(detail: notInAppleHealth) : source.label
+    }
+
+    /// Comparison lines first, so the lines the app uses draw on top.
+    static func drawOrder(_ lines: [ActivitySeriesLine]) -> [ActivitySeriesLine] {
+        lines.filter(\.keptOutOfAppleHealth) + lines.filter { !$0.keptOutOfAppleHealth }
     }
 
     private var chart: some View {
         Chart {
-            // Comparison lines first, so the line the app uses draws on top.
-            let drawOrder = series.lines.filter(\.keptOutOfAppleHealth) + series.lines.filter { !$0.keptOutOfAppleHealth }
-            ForEach(Array(drawOrder.enumerated()), id: \.offset) { _, line in
+            ForEach(Array(Self.drawOrder(series.lines).enumerated()), id: \.offset) { _, line in
                 ForEach(Array(line.points.enumerated()), id: \.offset) { _, point in
                     LineMark(
                         x: .value("Time", point.date),

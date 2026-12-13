@@ -267,27 +267,38 @@ import Testing
         )
     }
 
-    /// Answers `reconcile` from canned pages per type, recording each call.
+    /// Answers `reconcile` from canned pages per type, recording each call;
+    /// a type or a single page can be scripted to fail.
     nonisolated final class PagedClient: GoogleReconcileClient, @unchecked Sendable {
         private let lock = NSLock()
         var pages: [GoogleDataType: [Page]] = [:]
-        var failing: Set<GoogleDataType> = []
+        var failing: [GoogleDataType: GoogleHealthClientError] = [:]
+        var failingPage: (type: GoogleDataType, token: String)?
         private(set) var calls: [(GoogleDataType, String?)] = []
 
         func reconcile(type: GoogleDataType, since: Date, until: Date, pageToken: String?) async throws(GoogleHealthClientError) -> Page {
             lock.withLock { calls.append((type, pageToken)) }
-            if failing.contains(type) { throw .unauthorized }
+            if let error = failing[type] { throw error }
+            if let failingPage, failingPage.type == type, failingPage.token == pageToken { throw .server(status: 500) }
             let typePages = pages[type] ?? []
             let index = pageToken.flatMap(Int.init) ?? 0
             return typePages.indices.contains(index) ? typePages[index] : Page(points: [], nextPageToken: nil)
         }
     }
 
-    // catches: the comparison streams drifting from what the conflict rule
-    // actually keeps out -- a stream it drops left unread, or one in Apple
-    // Health fetched again and plotted twice.
-    @Test func theStreamsAreExactlyTheOnesTheConflictRuleKeepsOut() {
-        #expect(Set(KeptOutFitbitSamples.streams.map(\.type)) == WatchConflictResolver.coveredStreamTypes)
+    static let watchHeartRate = ActivitySeriesTests.sample(.heartRate, at: 1, 125, .appleWatch)
+    static let watchSteps = ActivitySeriesTests.sample(.steps, at: 1, 40, .appleWatch)
+
+    func read(_ client: PagedClient, _ health: [ActivitySample]) async -> [ActivitySample] {
+        await GoogleActivityReader(client: client).keptOutSamples(
+            alongside: health, from: Self.start, to: Self.end, disabled: [], watchPriority: true
+        )
+    }
+
+    // catches: a stream the conflict rule keeps out with no metric to plot
+    // it as -- silently never read once the rule grows a type.
+    @Test func everyKeptOutStreamHasAMetric() {
+        #expect(KeptOutFitbitSamples.streams.count == WatchConflictResolver.coveredStreamTypes.count)
     }
 
     // catches: a Google request for every activity opened -- a Fitbit-only
@@ -296,13 +307,24 @@ import Testing
     // same data).
     @Test func onlyWatchRecordedStreamsWithoutAFitbitLineAreFetched() {
         let health = [
-            ActivitySeriesTests.sample(.heartRate, at: 1, 120, .appleWatch),
-            ActivitySeriesTests.sample(.steps, at: 1, 40, .appleWatch),
+            Self.watchHeartRate, Self.watchSteps,
             ActivitySeriesTests.sample(.steps, at: 2, 38, .fitbit),
             ActivitySeriesTests.sample(.activeEnergy, at: 1, 5, .otherApp),
         ]
-        #expect(KeptOutFitbitSamples.streamsToFetch(alongside: health).map(\.metric) == [.heartRate])
-        #expect(KeptOutFitbitSamples.streamsToFetch(alongside: []).isEmpty)
+        let fetched = KeptOutFitbitSamples.streamsToFetch(alongside: health, disabled: [], watchPriority: true)
+        #expect(fetched.map(\.metric) == [.heartRate])
+        #expect(KeptOutFitbitSamples.streamsToFetch(alongside: [], disabled: [], watchPriority: true).isEmpty)
+    }
+
+    // catches (review F1, F2): a type switched off in Sync Settings read
+    // from Google and plotted anyway, or a line labelled "not in Apple
+    // Health" while watch priority is off (nothing is kept out then -- the
+    // Fitbit gap is a sync not yet run).
+    @Test func switchedOffTypesAndWatchPriorityOffFetchNothing() {
+        let health = [Self.watchHeartRate, Self.watchSteps]
+        #expect(KeptOutFitbitSamples.streamsToFetch(alongside: health, disabled: [.heartRate], watchPriority: true)
+            .map(\.metric) == [.steps])
+        #expect(KeptOutFitbitSamples.streamsToFetch(alongside: health, disabled: [], watchPriority: false).isEmpty)
     }
 
     // catches: Google values plotted in a unit Apple Health's line isn't in,
@@ -320,25 +342,44 @@ import Testing
     }
 
     // catches: a long activity's later pages never read (the line stops
-    // halfway), a stream not needed being requested, or a failed read
-    // plotting a partial line.
+    // halfway), a stream not needed being requested, or a stream that fails
+    // outright plotting anything.
     @Test func theReaderPagesThroughAndDropsAFailedStream() async {
         let client = PagedClient()
         client.pages[.heartRate] = [
             Page(points: [Self.point(.heartRate, at: 1, ["bpm": 110])], nextPageToken: "1"),
             Page(points: [Self.point(.heartRate, at: 2, ["bpm": 120])], nextPageToken: nil),
         ]
-        client.failing = [.steps]
-        let health = [
-            ActivitySeriesTests.sample(.heartRate, at: 1, 125, .appleWatch),
-            ActivitySeriesTests.sample(.steps, at: 1, 40, .appleWatch),
-        ]
-        let samples = await GoogleActivityReader(client: client)
-            .keptOutSamples(alongside: health, from: Self.start, to: Self.end)
+        client.failing[.steps] = .server(status: 500)
+        let samples = await read(client, [Self.watchHeartRate, Self.watchSteps])
         #expect(samples.map(\.value) == [110, 120])
-        #expect(samples.allSatisfy { $0.metric == .heartRate })
         #expect(client.calls.map(\.0) == [.heartRate, .heartRate, .steps])
         #expect(client.calls.map(\.1) == [nil, "1", nil])
+    }
+
+    // catches (review F7): a later page failing and the first page's points
+    // drawn as if the device stopped halfway.
+    @Test func aStreamWhoseLaterPageFailsDrawsNothing() async {
+        let client = PagedClient()
+        client.pages[.heartRate] = [
+            Page(points: [Self.point(.heartRate, at: 1, ["bpm": 110])], nextPageToken: "1"),
+            Page(points: [Self.point(.heartRate, at: 2, ["bpm": 120])], nextPageToken: nil),
+        ]
+        client.failingPage = (.heartRate, "1")
+        #expect(await read(client, [Self.watchHeartRate]).isEmpty)
+    }
+
+    // catches (review F8): after Google rate-limits (or the user is signed
+    // out, or offline), every remaining stream retrying and failing the same
+    // way.
+    @Test func aRateLimitStopsTheRemainingStreams() async {
+        let client = PagedClient()
+        client.failing[.heartRate] = .rateLimited
+        let samples = await read(client, [Self.watchHeartRate, Self.watchSteps])
+        #expect(samples.isEmpty)
+        #expect(client.calls.map(\.0) == [.heartRate])
+        #expect(GoogleActivityReader.stopsEveryStream(.unauthorized))
+        #expect(!GoogleActivityReader.stopsEveryStream(.server(status: 500)))
     }
 
     // catches: the kept-out Fitbit line merged into the Fitbit's Apple
@@ -346,27 +387,29 @@ import Testing
     @Test func keptOutSamplesMakeTheirOwnLineAfterTheHealthLines() throws {
         var keptOut = ActivitySeriesTests.sample(.heartRate, at: 2, 118, .fitbit)
         keptOut.keptOutOfAppleHealth = true
-        let samples = [keptOut, ActivitySeriesTests.sample(.heartRate, at: 1, 125, .appleWatch)]
+        let samples = [keptOut, Self.watchHeartRate]
         let series = try #require(ActivitySeriesBuilder.series(samples, from: Self.start, to: Self.end, units: .metric).first)
         #expect(series.lines.map(\.origin) == [.appleWatch, .fitbit])
         #expect(series.lines.map(\.keptOutOfAppleHealth) == [false, true])
     }
 
     // catches: the line the app uses not standing out from the comparison
-    // line (the owner's ask), or a lone line drawn as if compared.
-    @Test func theLineTheAppUsesIsDrawnWider() throws {
+    // line (the owner's ask), the comparison line drawn on top of it, or
+    // (review F6) two Apple Health lines widened as if one were compared.
+    @Test func theLineTheAppUsesIsDrawnWiderAndOnTop() throws {
         var keptOut = ActivitySeriesTests.sample(.heartRate, at: 2, 118, .fitbit)
         keptOut.keptOutOfAppleHealth = true
-        let watch = ActivitySeriesTests.sample(.heartRate, at: 1, 125, .appleWatch)
-        let both = try #require(ActivitySeriesBuilder.series([keptOut, watch], from: Self.start, to: Self.end, units: .metric).first)
+        let both = try #require(ActivitySeriesBuilder.series([keptOut, Self.watchHeartRate], from: Self.start, to: Self.end, units: .metric).first)
         let used = try #require(both.lines.first { !$0.keptOutOfAppleHealth })
         let comparison = try #require(both.lines.first { $0.keptOutOfAppleHealth })
         #expect(ActivitySeriesChart.lineWidth(used, in: both) > ActivitySeriesChart.lineWidth(comparison, in: both))
         #expect(ActivitySeriesChart.opacity(comparison, in: both) < 1)
-        #expect(ActivitySeriesChart.legendName(comparison).hasSuffix("not in Apple Health"))
-        let alone = try #require(ActivitySeriesBuilder.series([watch], from: Self.start, to: Self.end, units: .metric).first)
-        let line = try #require(alone.lines.first)
-        #expect(ActivitySeriesChart.lineWidth(line, in: alone) == 1.5)
-        #expect(ActivitySeriesChart.opacity(line, in: alone) == 1)
+        #expect(ActivitySeriesChart.drawOrder(both.lines).last == used)
+        #expect(ActivitySeriesChart.legendName(comparison)
+            == ActivitySource(.fitbit).label(detail: ActivitySeriesChart.notInAppleHealth))
+        let inHealth = [Self.watchHeartRate, ActivitySeriesTests.sample(.heartRate, at: 2, 120, .fitbit)]
+        let twoInHealth = try #require(ActivitySeriesBuilder.series(inHealth, from: Self.start, to: Self.end, units: .metric).first)
+        #expect(twoInHealth.lines.allSatisfy { ActivitySeriesChart.lineWidth($0, in: twoInHealth) == 1.5 })
+        #expect(twoInHealth.lines.allSatisfy { ActivitySeriesChart.opacity($0, in: twoInHealth) == 1 })
     }
 }
