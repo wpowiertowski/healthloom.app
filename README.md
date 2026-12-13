@@ -52,7 +52,7 @@ Shipped (P0–P5, then WP-52–WP-82 from real-device use; per-package build log
 - **Data** — per-type sync status with 7-day averages, opening on the last known values
 - **You** — every profile field the coach can see, with per-field AI toggles, corrections, goals/injuries/preferences, and forget controls
 - **Settings** — sync preferences, units per measurement (weight, distance, pool, energy, stride), AI models with per-tier consent, morning insights, export, and disconnect & wipe
-- **Concrete Glass design system** (D16), floating tab bar, VoiceOver / Dynamic Type / Reduce Motion pass, iCloud sync of settings, insight preferences and coach history through the private CloudKit database (D17, schema as code)
+- **Concrete Glass design system** (D16), floating tab bar, VoiceOver / Dynamic Type / Reduce Motion pass, iCloud sync of settings and insight preferences through the private CloudKit database (D17, schema as code; coach chats stay on device)
 
 **AI coach**
 

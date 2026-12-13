@@ -2,8 +2,11 @@
 //
 // iCloud sync, CloudKit PRIVATE database only (owner scope lock): the
 // user's own iCloud; no app server ever sees this data. Syncs app-owned
-// data ONLY — settings, insight preferences, coach history. HealthKit-
-// sourced values never cross (see CloudSyncPayload.swift's invariant).
+// data ONLY — settings and insight preferences. HealthKit-sourced values
+// never cross (see CloudSyncPayload.swift's invariant), and since WP-91
+// neither do coach chats: assistant replies quote Apple Health values,
+// and health data must not be stored in iCloud (Guideline 5.1.3(ii)).
+// Every sync deletes the `CoachTurn` records earlier builds uploaded.
 //
 // Conflict model: a seen-watermark plus a three-way merge. Each singleton
 // tracks the newest server `updatedAt` it has ever observed; a push goes
@@ -16,8 +19,7 @@
 // the documented convergence tradeoff, pinned by test, now limited to a
 // true same-field conflict. No clocks decide a winner, so skew can't.
 // (Before WP-59 the whole local edit lost, even a newer one on a
-// different field.) Coach turns are append-only
-// and never updated, so they need no resolution at all (save-if-absent).
+// different field.)
 // Every loss direction is tested: server-newer overwrites local,
 // local-newer overwrites server, equal content skips the write,
 // newer-schema/malformed records are skipped without touching local.
@@ -133,7 +135,10 @@ nonisolated struct LiveCloudDatabase: CloudDatabase {
         // follows `nextCursor` until nil (round-6 item 4), so any
         // finite size is correct — 200 keeps single pages small
         // without chattering on large transcripts.
+        // WP-91: pages exist only to delete, so they carry record IDs
+        // and no fields -- no chat text comes back down from iCloud.
         let pageSize = 200
+        let noFields: [CKRecord.FieldKey] = []
         let matches: [(CKRecord.ID, Result<CKRecord, Error>)]
         let queryCursor: CKQueryOperation.Cursor?
         do {
@@ -145,10 +150,10 @@ nonisolated struct LiveCloudDatabase: CloudDatabase {
                 // reached; under `deleteAllCloudData` turns past 200
                 // were never deleted while the ledger reported success.
                 let resumed = try CloudTurnCursorCodec.decode(cursor)
-                (matches, queryCursor) = try await database.records(continuingMatchFrom: resumed, resultsLimit: pageSize)
+                (matches, queryCursor) = try await database.records(continuingMatchFrom: resumed, desiredKeys: noFields, resultsLimit: pageSize)
             } else {
                 let query = CKQuery(recordType: CloudRecordType.coachTurn, predicate: NSPredicate(value: true))
-                (matches, queryCursor) = try await database.records(matching: query, resultsLimit: pageSize)
+                (matches, queryCursor) = try await database.records(matching: query, desiredKeys: noFields, resultsLimit: pageSize)
             }
         } catch let syncError as CloudSyncError {
             throw syncError // our own loud failures keep their message
@@ -236,6 +241,11 @@ nonisolated enum CloudSyncCopy {
         "iCloud unreachable — will retry (\(detail)). \(dataSafe)"
     }
 
+    /// WP-91's purge of coach chats earlier builds uploaded, cut short. It
+    /// runs on every sync, so these reach Settings' status; both retry.
+    static let chatPurgeCancelled = "clearing old coach chats was interrupted"
+    static let chatPurgeUnsettled = "iCloud kept listing more old coach chats to clear"
+
     static func surfaced(_ message: String) -> String {
         "\(message) \(dataSafe)"
     }
@@ -259,9 +269,7 @@ nonisolated enum CloudSyncCopy {
 }
 
 /// The synced local state, minus the `updatedAt` stamps a snapshot takes
-/// at read time: two reads of unchanged state compare equal. Split so a
-/// defaults change never costs a store fetch and a chat save never
-/// re-reads preferences.
+/// at read time: two reads of unchanged state compare equal.
 nonisolated enum CloudSyncFingerprint {
     struct Preferences: Equatable, Sendable {
         var disabledTypeRawValues: [String]
@@ -299,11 +307,9 @@ final class CloudSyncEngine {
     private static let appliedPrefsKey = "com.healthloom.cloudsync.appliedPrefsAt"
     private static let seenSettingsKey = "com.healthloom.cloudsync.seenSettingsAt"
     private static let seenPrefsKey = "com.healthloom.cloudsync.seenPrefsAt"
-    private static let pushedTurnsKey = "com.healthloom.cloudsync.pushedTurnsThrough"
     private static let settingsBaselineKey = "com.healthloom.cloudsync.settingsBaseline"
     private static let prefsBaselineKey = "com.healthloom.cloudsync.prefsBaseline"
 
-    private let container: ModelContainer
     private let defaults: UserDefaults
     private let database: any CloudDatabase
     private let now: () -> Date
@@ -353,10 +359,8 @@ final class CloudSyncEngine {
     /// What the last completed sync saw locally, per part. A change is
     /// only real when the current fingerprint differs from this.
     private var syncedPrefsFingerprint: CloudSyncFingerprint.Preferences?
-    private var syncedTurnCount: Int?
 
     init(
-        container: ModelContainer,
         defaults: UserDefaults = .standard,
         database: any CloudDatabase,
         now: @escaping () -> Date = Date.init,
@@ -364,7 +368,6 @@ final class CloudSyncEngine {
         debounce: Duration = CloudSyncEngine.changeDebounce,
         sleep: @escaping @Sendable (Duration) async throws -> Void = { try await Task.sleep(for: $0) }
     ) {
-        self.container = container
         self.defaults = defaults
         self.database = database
         self.now = now
@@ -422,9 +425,9 @@ final class CloudSyncEngine {
         insightPrefs.reload()
         do {
             try await pushSingletons()
-            let serverTurns = try await pushNewTurns()
             try await pullSingletons()
-            try await pullMissingTurns(serverTurns: serverTurns)
+            // WP-91: coach turns no longer sync; clear any in iCloud.
+            _ = try await deleteServerTurns()
             retryPending = false
             lastSync = now()
             status = .synced(at: lastSync, pending: 0)
@@ -440,7 +443,6 @@ final class CloudSyncEngine {
     /// new local change afterwards.
     private func finishSync() {
         syncedPrefsFingerprint = preferencesFingerprint()
-        syncedTurnCount = turnCount()
         if resyncRequested {
             resyncRequested = false
             requestSync()
@@ -503,19 +505,6 @@ final class CloudSyncEngine {
         requestSync()
     }
 
-    /// A save touched `ChatTurn` (the monitor filters by entity first).
-    func noteLocalTurnsChange() {
-        guard !isQuiesced() else { return }
-        let current = turnCount()
-        guard current != syncedTurnCount else { return }
-        if status == .syncing {
-            resyncRequested = true
-            return
-        }
-        syncedTurnCount = current
-        requestSync()
-    }
-
     private func preferencesFingerprint() -> CloudSyncFingerprint.Preferences {
         syncPreferences.reload()
         insightPrefs.reload()
@@ -529,10 +518,6 @@ final class CloudSyncEngine {
             insightsViaCloud: prefs.insightsViaCloud,
             lastRun: prefs.lastRun
         )
-    }
-
-    private func turnCount() -> Int? {
-        try? ModelContext(container).fetchCount(FetchDescriptor<ChatTurn>())
     }
 
     // MARK: - Push
@@ -710,163 +695,6 @@ final class CloudSyncEngine {
         }
     }
 
-    /// Oldest 500 UNPUSHED turns (round-7 item 4): the watermark goes
-    /// INTO the query predicate (not a post-fetch filter), so the batch
-    /// is always the oldest unpushed prefix — the watermark covers a
-    /// CONTIGUOUS pushed range by construction. The old newest-500
-    /// window filtered post-fetch: a 900-turn offline accumulation
-    /// pushed the newest 500, jumped the watermark past the oldest
-    /// 400, and never pushed them — silent unrecoverable loss under a
-    /// `.synced` status. Pacing preserved (500/sync); the remainder is
-    /// strictly NEWER and goes next sync — delayed, never lost.
-    ///
-    /// Equal timestamps never split across batches (round-8 item 7):
-    /// the scheme already assumes createdAt collisions (synthetic
-    /// turnIDs collide for same-second same-role pairs), and a strict
-    /// `>` vs `max(batch)` permanently excludes whichever equal-dated
-    /// row falls on the wrong side of the 500-cut. The batch extends
-    /// through the edge date (tiny groups — user/assistant pairs
-    /// sharing a second), so the watermark always lands PAST every
-    /// pushed row, never inside an equal-dated group.
-    /// Oldest unpushed rows, capped (round-7 item 4: watermark in the
-    /// predicate, oldest-first). May split an equal-dated group at the
-    /// cap — callers extend through the edge date (see above). Takes
-    /// the caller's context (round-9 item 5): identity-based dedupe
-    /// across two contexts is inert, so the context must be shared.
-    private func oldestUnpushedRows(limit: Int, in context: ModelContext) throws(CloudSyncError) -> [ChatTurn] {
-        var descriptor: FetchDescriptor<ChatTurn>
-        if let watermark = pushedTurnsThrough {
-            descriptor = FetchDescriptor<ChatTurn>(
-                predicate: #Predicate { $0.createdAt > watermark },
-                sortBy: [SortDescriptor(\.createdAt, order: .forward)]
-            )
-        } else {
-            descriptor = FetchDescriptor<ChatTurn>(
-                sortBy: [SortDescriptor(\.createdAt, order: .forward)]
-            )
-        }
-        descriptor.fetchLimit = limit
-        do {
-            return try context.fetch(descriptor)
-        } catch {
-            throw CloudSyncError.failed(error.localizedDescription)
-        }
-    }
-
-    private func unpushedTurnBatch(limit: Int) throws(CloudSyncError) -> [CoachTurnSnapshot] {
-        // Round-9 item 5: ONE shared context for both fetches — the
-        // old two-context shape made the identity dedupe below inert
-        // (different instances per context, nothing ever filtered).
-        // Hoisting alone would have DROPPED the whole edge group
-        // (livelock, watermark never advances — the round-8-item-7
-        // loss class), so the dedupe is key-based too: value identity
-        // that survives any context split.
-        let context = ModelContext(container)
-        let first = try oldestUnpushedRows(limit: limit, in: context)
-        guard let edge = first.last?.createdAt else { return [] }
-        let edgeDescriptor = FetchDescriptor<ChatTurn>(
-            predicate: #Predicate { $0.createdAt == edge },
-            sortBy: [SortDescriptor(\.createdAt, order: .forward)]
-        )
-        let edgeRows: [ChatTurn]
-        do {
-            edgeRows = try context.fetch(edgeDescriptor)
-        } catch {
-            throw CloudSyncError.failed(error.localizedDescription)
-        }
-        // Round-10 item 8, amended third-party r9: a pathological edge group (bigger
-        // than a full page) defers WHOLE — pushing part of it would strand the rest
-        // past the watermark (the loss the atomic-group rule exists to prevent).
-        // The watermark then lands on the last pre-edge row, so the group retries
-        // whole next sync — never split, never stranded. AMENDMENT: when NOTHING
-        // predates the group (the filter below yields `[]`), deferral is a permanent
-        // stall — no turn pushes, the watermark never advances, every newer turn
-        // blocks behind it under `.synced`. In exactly that case the group pushes
-        // whole this sync (as its distinct turnIDs only — same-date same-role rows
-        // share a name, so the batch stays small; pacing yields once to progress).
-        // Unreachable in practice (distinct server records need distinct
-        // `time-role` turnIDs, capping real groups at one pair — the
-        // pair test pins that path); pure defense against clock games.
-        var seen = Set(first.map { Self.turnDedupeKey(role: $0.role, content: $0.content, createdAt: $0.createdAt) })
-        var rows = first
-        if edgeRows.count <= limit {
-            rows += edgeRows.filter {
-                seen.insert(Self.turnDedupeKey(role: $0.role, content: $0.content, createdAt: $0.createdAt)).inserted
-            }
-        } else {
-            // Pathological-group deferral (see above): drop the whole
-            // edge group from this batch (it was never added — `rows`
-            // is exactly the first page), then strip any partial group
-            // tail so the watermark lands strictly before the group.
-            rows = rows.filter { $0.createdAt < edge }
-            // Third-party r9: when NOTHING predates the edge group (every row in
-            // the first page shares one `createdAt` — clock reset, bulk import,
-            // stalled device clock), the filter above yields `[]`: no turn pushes,
-            // `latest` stays nil, the watermark never advances, and every later
-            // turn behind it stalls forever under a `.synced` status. In exactly
-            // this case push the whole edge group this sync (pacing yields once to
-            // progress — the group retries whole, never split, never stranded).
-            // Catches: 601 same-dated rows oldest-first must still advance.
-            if rows.isEmpty {
-                rows = edgeRows
-            }
-        }
-        return rows.map {
-            // Synthetic turnID, kept deliberately (third-party N1): a
-            // content hash would survive clock changes, but renaming
-            // the scheme later orphans already-pushed records
-            // (save-if-absent keys on the name — orphans re-push as
-            // server-side duplicates). Fractional-second timestamps
-            // make collisions negligible, and readable names are
-            // debuggable in the CloudKit dashboard. Revisit only with
-            // a tombstone pass.
-            CoachTurnSnapshot(
-                turnID: "\($0.createdAt.timeIntervalSince1970)-\($0.role)",
-                role: $0.role,
-                content: $0.content,
-                createdAt: $0.createdAt
-            )
-        }
-    }
-
-    /// Returns the server turn walk when it made one, so the pull reuses it
-    /// instead of walking every turn record a second time (WP-59). The
-    /// turns pushed here aren't in it, but they came from the local store,
-    /// which the pull dedupes against anyway.
-    private func pushNewTurns() async throws(CloudSyncError) -> [CKRecord]? {
-        let turns = try unpushedTurnBatch(limit: 500)
-        // Third-party r9: ONE paged existence walk instead of one `fetchRecord` per
-        // turn (up to 500 sequential round trips per sync on every foreground
-        // activation past the gate — minutes on a slow link, quota burn, and a
-        // whole-batch retry on any single failure). The turn walk is already paged
-        // (`turnPage`, same bound as the pull walk); materializing the existing
-        // record-name set once up front mirrors how `pullMissingTurns` builds
-        // `localTurnKeys()` before its loop. Catches: a 500-turn backlog must push
-        // without 500 pre-save fetches.
-        guard !turns.isEmpty else { return nil }
-        let serverTurns = try await pullAllTurnRecords()
-        let existingNames = Set(serverTurns.map(\.recordID.recordName))
-        // In-batch save-if-absent: same-date same-role turns share a synthetic turnID
-        // (round-9 proof — only date+role feed the name), so a pathological batch can
-        // name one record dozens of times. A second save of the same name is a wasted
-        // overwrite on Live and a `serverRecordChanged` throw against a token-checking
-        // store — insert into the set as you go (same pattern as `pullMissingTurns`).
-        var savedNames = existingNames
-        var latest: Date?
-        for turn in turns {
-            let recordName = CloudRecordType.turnRecordName(for: turn.turnID)
-            if !savedNames.contains(recordName) {
-                _ = try await database.saveRecord(try CloudRecordBuilder.record(for: turn))
-                savedNames.insert(recordName)
-            }
-            latest = max(latest ?? .distantPast, turn.createdAt)
-        }
-        if let latest {
-            pushedTurnsThrough = latest
-        }
-        return serverTurns
-    }
-
     // MARK: - Pull (last-write-wins)
 
     private func pullSingletons() async throws(CloudSyncError) {
@@ -912,78 +740,42 @@ final class CloudSyncEngine {
     /// the reference; drift intentionally impossible to miss).
     private static let turnPageCap = 100
 
-    /// Every server turn, following the query cursor until nil
-    /// (round-6 item 4): the old single-shot fetch pulled an arbitrary
-    /// unordered fragment that varied run to run. Bounded (round-7
-    /// item 5 + round-9 item 3): page cap + same-token break, mirroring
-    /// PagePipeline — an echoing cursor otherwise spins to OOM,
-    /// reachable from every scene activation. `deleteAllCloudData`
-    /// carries the same bound on its own walk (it cannot share this
-    /// one — it deletes while walking, so it needs its own counter).
-    private func pullAllTurnRecords() async throws(CloudSyncError) -> [CKRecord] {
-        var all: [CKRecord] = []
+    /// WP-91: deletes every coach-turn record in the private database and
+    /// returns how many. Coach chats no longer sync -- assistant replies
+    /// quote Apple Health values, and health data must not be stored in
+    /// iCloud (App Store Guideline 5.1.3(ii)) -- so every sync runs this
+    /// to clear what earlier builds uploaded, including turns a device
+    /// still on an older build keeps pushing. Once clear, it costs one
+    /// empty query. The wipe runs it too.
+    ///
+    /// Page-and-delete incrementally (round-8 item 5 + round-9 item 3:
+    /// one page in memory, never accumulated). Bounded by the page cap:
+    /// a fresh-but-unequal cursor per page would re-walk forever, so a
+    /// cap-hit throws LOUDLY -- never silent truncation; the sync shows
+    /// it and retries. Cancellation probe per page: the typed-throws
+    /// boundary can't surface `CancellationError`, so a cancel maps to
+    /// a loud retryable failure.
+    private func deleteServerTurns() async throws(CloudSyncError) -> Int {
+        var deleted = 0
         var cursor: Data? = nil
         var pages = 0
         while true {
-            guard pages < Self.turnPageCap else { break }
+            guard !Task.isCancelled else {
+                throw CloudSyncError.retryable(CloudSyncCopy.chatPurgeCancelled)
+            }
+            guard pages < Self.turnPageCap else {
+                throw CloudSyncError.retryable(CloudSyncCopy.chatPurgeUnsettled)
+            }
             let page = try await database.turnPage(cursor: cursor)
-            all.append(contentsOf: page.records)
+            for record in page.records {
+                try await database.deleteRecord(recordName: record.recordID.recordName)
+                deleted += 1
+            }
             pages += 1
             guard let next = page.nextCursor, next != cursor else { break }
             cursor = next
         }
-        return all
-    }
-
-    /// Dedupe key shared by the pull set and the server side: role +
-    /// content + fractional-second timestamp (same components as the
-    /// synthetic turnID, minus readability).
-    nonisolated static func turnDedupeKey(role: String, content: String, createdAt: Date) -> String {
-        "\(role)|\(content)|\(createdAt.timeIntervalSince1970)"
-    }
-
-    private func pullMissingTurns(serverTurns walked: [CKRecord]?) async throws(CloudSyncError) {
-        let serverTurns: [CKRecord]
-        if let walked {
-            serverTurns = walked
-        } else {
-            serverTurns = try await pullAllTurnRecords()
-        }
-        // Round-6 item 5: dedupe against the FULL local key set, not
-        // the push window's newest-500 — server turns older than the
-        // window (a second device's history, or >500 arrivals between
-        // syncs) re-inserted EVERY sync, growing the store without
-        // bound. Cost, stated: one uncapped fetch of whole (small)
-        // `ChatTurn` rows per sync — SwiftData offers no keys-only
-        // fetch, so these are full rows, not projections — strictly
-        // cheaper than the unbounded duplicate growth this replaces
-        // (which also re-pushes later). The push window itself stays
-        // capped (upload bound, unchanged).
-        var seen = try localTurnKeys()
-        let context = ModelContext(container)
-        var inserted = false
-        for record in serverTurns {
-            guard let snap = try? CloudRecordDecoder.turn(from: record) else {
-                continue // malformed turn: skip, never crash the sync
-            }
-            // Round-7 item 10: insert-into-set as you go — the pre-loop
-            // snapshot alone let duplicate server records in ONE page
-            // both insert (a second `ModelContext` can't catch what
-            // the first hasn't saved; and turnRecordName omits content,
-            // so cross-device key collisions are real).
-            let key = Self.turnDedupeKey(role: snap.role, content: snap.content, createdAt: snap.createdAt)
-            guard !seen.contains(key) else { continue }
-            seen.insert(key)
-            context.insert(ChatTurn(role: snap.role, content: snap.content, createdAt: snap.createdAt))
-            inserted = true
-        }
-        if inserted {
-            do {
-                try context.save()
-            } catch {
-                throw CloudSyncError.failed(error.localizedDescription)
-            }
-        }
+        return deleted
     }
 
     /// Wipe step (round-6 item 1): deletes every app-owned server
@@ -1031,36 +823,8 @@ final class CloudSyncEngine {
                 try await database.deleteRecord(recordName: name)
                 deleted += 1
             }
-            // Round-8 item 5 + round-9 item 3: page-and-delete
-            // incrementally (one page in memory, never accumulated —
-            // the old shared capped walk truncated past 100 pages and
-            // `resetSyncState` then resurrected the survivors
-            // post-wipe). Bounded by the SAME cap as
-            // `pullAllTurnRecords`: a fresh-but-unequal cursor per page
-            // re-walks forever (wipe hangs, deleted-count grows), so a
-            // cap-hit throws LOUDLY — never silent truncation (the
-            // throw skips `resetSyncState`, watermarks intact, retry
-            // resumes). Cancellation probe per page: the typed-throws
-            // boundary can't surface `CancellationError`, so a cancel
-            // maps to a loud retryable failure (same no-reset safety).
-            var cursor: Data? = nil
-            var pages = 0
-            while true {
-                guard !Task.isCancelled else {
-                    throw CloudSyncError.failed("cloud wipe cancelled")
-                }
-                guard pages < Self.turnPageCap else {
-                    throw CloudSyncError.failed("turn delete cursor never settled")
-                }
-                let page = try await database.turnPage(cursor: cursor)
-                for record in page.records {
-                    try await database.deleteRecord(recordName: record.recordID.recordName)
-                    deleted += 1
-                }
-                pages += 1
-                guard let next = page.nextCursor, next != cursor else { break }
-                cursor = next
-            }
+            // Every coach-turn record an earlier build uploaded.
+            deleted += try await deleteServerTurns()
             resetSyncState()
             succeeded = true
             return deleted
@@ -1077,7 +841,6 @@ final class CloudSyncEngine {
         seenPrefsAt = Date(timeIntervalSince1970: 0)
         appliedSettingsAt = Date(timeIntervalSince1970: 0)
         appliedPrefsAt = Date(timeIntervalSince1970: 0)
-        pushedTurnsThrough = nil
         settingsBaseline = nil
         prefsBaseline = nil
         status = .synced(at: nil, pending: 0)
@@ -1115,33 +878,6 @@ final class CloudSyncEngine {
         insightPrefs.insightsViaCloud = snap.insightsViaCloud
         insightPrefs.lastRun = snap.lastRun
         NotificationCenter.default.post(name: .cloudSyncDidApply, object: nil)
-    }
-
-    /// Full local dedupe-key set for pull (round-6 item 5) — uncapped
-    /// full-row fetch (fix-round N4: stated exactly — SwiftData offers
-    /// no keys-only fetch, so these are whole `ChatTurn` rows, not
-    /// projections; they are small (role/content/date) and the
-    /// unbounded-duplicate growth this replaces is strictly worse).
-    /// See `pullMissingTurns` for the cost reasoning.
-    private func localTurnKeys() throws(CloudSyncError) -> Set<String> {
-        Set(try localTurnRows(limit: nil).map {
-            Self.turnDedupeKey(role: $0.role, content: $0.content, createdAt: $0.createdAt)
-        })
-    }
-
-    /// Local rows, optionally capped, newest-first (`order:` spelled
-    /// explicitly like every other site). Serves the pull key set —
-    /// the push window moved to its own oldest-first query (round-7
-    /// item 4).
-    private func localTurnRows(limit: Int?) throws(CloudSyncError) -> [ChatTurn] {
-        let context = ModelContext(container)
-        var descriptor = FetchDescriptor<ChatTurn>(sortBy: [SortDescriptor(\.createdAt, order: .reverse)])
-        descriptor.fetchLimit = limit
-        do {
-            return try context.fetch(descriptor)
-        } catch {
-            throw CloudSyncError.failed(error.localizedDescription)
-        }
     }
 
     // MARK: - Retry flag + persisted state
@@ -1184,16 +920,6 @@ final class CloudSyncEngine {
     private var appliedPrefsAt: Date {
         get { Date(timeIntervalSince1970: defaults.double(forKey: Self.appliedPrefsKey)) }
         set { defaults.set(newValue.timeIntervalSince1970, forKey: Self.appliedPrefsKey) }
-    }
-
-    private var pushedTurnsThrough: Date? {
-        get {
-            let interval = defaults.double(forKey: Self.pushedTurnsKey)
-            return interval > 0 ? Date(timeIntervalSince1970: interval) : nil
-        }
-        set {
-            defaults.set(newValue?.timeIntervalSince1970 ?? 0, forKey: Self.pushedTurnsKey)
-        }
     }
 
     /// The singleton content this device and the server last agreed on

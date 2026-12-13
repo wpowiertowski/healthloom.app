@@ -1,8 +1,12 @@
 // CloudSyncPayload.swift
 //
 // iCloud sync (private DB only): app-owned snapshots + the allowlisted
-// record encoder. Scope lock (owner directive): settings, insight
-// preferences, coach history. NEVER HealthKit-sourced values.
+// record encoder. Scope lock: settings and insight preferences. NEVER
+// HealthKit-sourced values -- and, since WP-91, no coach history either:
+// assistant replies quote Apple Health values, and health data must not
+// be stored in iCloud (App Store Guideline 5.1.3(ii)). Turns are no
+// longer encodable at all; the engine only deletes the `CoachTurn`
+// records earlier builds uploaded.
 //
 // PRIVACY INVARIANT (structural, not conventional): every snapshot below
 // is a struct of String/Bool/Int/Double/Date — there is no field, and no
@@ -44,17 +48,6 @@ nonisolated struct InsightPrefsSnapshot: Sendable, Equatable {
     var updatedAt: Date
 }
 
-/// One record per coach turn. Turns are append-only and immutable — once
-/// written, a turn record is never updated, so turns need no conflict
-/// resolution by construction (the engine saves-if-absent and skips
-/// existing records).
-nonisolated struct CoachTurnSnapshot: Sendable, Equatable {
-    var turnID: String
-    var role: String
-    var content: String
-    var createdAt: Date
-}
-
 /// Cursor codec for turn pagination (round-8 item 4): decoding NEVER
 /// falls through to a fresh query — garbage fails LOUDLY (throw), so a
 /// corrupt cursor surfaces instead of re-fetching page 1 up to 100×
@@ -88,15 +81,13 @@ nonisolated enum CloudTurnCursorCodec {
 nonisolated enum CloudRecordType {
     static let settings = "SyncSettings"
     static let insightPrefs = "InsightPrefs"
+    /// WP-91: what earlier builds uploaded coach turns as. Nothing writes
+    /// this type any more; the engine queries it only to delete them.
     static let coachTurn = "CoachTurn"
 
     /// Well-known record names for the two singletons.
     static let settingsRecordName = "app-settings"
     static let insightPrefsRecordName = "app-insight-prefs"
-
-    static func turnRecordName(for turnID: String) -> String {
-        "turn-\(turnID)"
-    }
 }
 
 /// Per-record field allowlists. The encoder writes ONLY these keys; the
@@ -104,13 +95,11 @@ nonisolated enum CloudRecordType {
 nonisolated enum CloudRecordFields {
     static let settings: Set<String> = ["v", "disabledTypes", "preferWatch", "updatedAt"]
     static let insightPrefs: Set<String> = ["v", "enabled", "lockDetails", "viaCloud", "lastRun", "updatedAt"]
-    static let coachTurn: Set<String> = ["v", "turnID", "role", "content", "createdAt"]
 
     static func allowlist(for recordType: String) -> Set<String>? {
         switch recordType {
         case CloudRecordType.settings: settings
         case CloudRecordType.insightPrefs: insightPrefs
-        case CloudRecordType.coachTurn: coachTurn
         default: nil
         }
     }
@@ -223,21 +212,6 @@ nonisolated enum CloudRecordBuilder {
             record["lastRun"] = nil
         }
     }
-
-    static func record(for turn: CoachTurnSnapshot) throws(CloudSyncError) -> CKRecord {
-        let id = CKRecord.ID(recordName: CloudRecordType.turnRecordName(for: turn.turnID))
-        let record = CKRecord(recordType: CloudRecordType.coachTurn, recordID: id)
-        let fields: [String: CKRecordValue] = [
-            "v": CloudSchema.version as CKRecordValue,
-            "turnID": turn.turnID as CKRecordValue,
-            "role": turn.role as CKRecordValue,
-            "content": turn.content as CKRecordValue,
-            "createdAt": turn.createdAt as CKRecordValue,
-        ]
-        try CloudRecordFields.validatedFields(fields, for: CloudRecordType.coachTurn)
-        for (key, value) in fields { record[key] = value }
-        return record
-    }
 }
 
 /// Decodes records back into snapshots. Newer-schema records throw
@@ -262,18 +236,6 @@ nonisolated enum CloudRecordDecoder {
             lastRun: record["lastRun"] as? Date,
             updatedAt: try date(record, key: "updatedAt")
         )
-    }
-
-    static func turn(from record: CKRecord) throws -> CoachTurnSnapshot {
-        try checkVersion(record)
-        guard let turnID = record["turnID"] as? String,
-              let role = record["role"] as? String,
-              let content = record["content"] as? String,
-              let createdAt = record["createdAt"] as? Date
-        else {
-            throw CloudSyncError.missingField("turnID/role/content/createdAt")
-        }
-        return CoachTurnSnapshot(turnID: turnID, role: role, content: content, createdAt: createdAt)
     }
 
     private static func checkVersion(_ record: CKRecord) throws {

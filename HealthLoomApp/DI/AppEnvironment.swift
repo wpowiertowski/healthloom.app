@@ -303,7 +303,8 @@ final class AppEnvironment {
         }
         self.modelContainer = container
         self.isStoreEphemeral = ephemeral
-        // iCloud sync (private DB: settings, insight prefs, coach turns).
+        // iCloud sync (private DB: settings and insight prefs; WP-91: coach
+        // turns no longer sync, and every sync deletes any left in iCloud).
         // Live CloudKit adapter; hermetic stub injected in tests. Launch
         // auto-sync is gated on `!isUITest` at the call site
         // (HealthLoomApp root `.task`) so UI tests never touch CloudKit.
@@ -311,7 +312,6 @@ final class AppEnvironment {
         // (quiesced until relaunch) — engine, insight host, and
         // backfill loop alike.
         self.cloudSync = CloudSyncEngine(
-            container: container,
             database: LiveCloudDatabase(),
             isQuiesced: { WipeQuiesce.isLatched }
         )

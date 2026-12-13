@@ -7545,3 +7545,36 @@ alternate `AppIcon-Woven.icon`; `ASSETCATALOG_COMPILER_ALTERNATE_APPICON_NAMES` 
 picker. Someone who had picked the heart as an alternate keeps it: iOS falls back to the
 primary for the removed `AppIcon-Heart` name, and `AppIconChoice` reads an unknown name as
 the default. Tests follow the new default.
+
+## WP-91 — Coach chats stay off iCloud
+
+The App Store readiness review (F1, blocker) found every coach message -- user and
+assistant -- uploaded to CloudKit as plain text. Assistant replies quote Apple Health values
+(the coach's tools read sleep, heart rate, HRV, steps and workouts), and Guideline
+5.1.3(ii) forbids storing health information in iCloud. The payload's "never HealthKit
+values" invariant held for typed fields, not for model-written text.
+
+- **Engine:** `syncNow` no longer pushes or pulls turns. It pushes and pulls the two
+  singletons, then `deleteServerTurns()` deletes every `CoachTurn` record in the private
+  database -- what earlier builds uploaded, and what a device still on an older build keeps
+  pushing. Once clear, it costs one empty query per sync. The wipe uses the same walk.
+  Bounded as before: same-token break, 100-page cap that fails loudly, cancellation probe.
+- **IDs only:** the CloudKit page query requests no fields (`desiredKeys: []`), so the purge
+  never downloads chat text.
+- **Removed:** turn push/pull, the push watermark, the local dedupe reads, the turn
+  snapshot/builder/decoder and its field allowlist, the chat-save trigger in
+  `CloudSyncChangeMonitor`, and the engine's `ModelContainer` (only turns used it). The
+  `CoachTurn` type stays in the schema: deployed types can't be removed, and its queryable
+  `recordName` index serves the purge query.
+- **Docs/copy:** architecture.md D17, README, and the Settings/AppEnvironment comments say
+  iCloud holds settings and insight preferences only. Chat history stays on the device
+  that wrote it.
+
+**Tests:** a sync deletes every uploaded turn across pages and keeps the singletons; local
+chats are never uploaded and server turns never pulled; a purge that never settles fails
+the sync loudly after the settings synced; the looping-cursor, hostile-cursor, multi-page
+and wipe-vs-sync tests now seed server turns directly; the queryable-recordName schema test
+is kept for the purge. 17 turn push/pull tests went with the feature. Mutation-checked:
+no purge in sync, a purge that stops after page 1, and a purge before the settings push
+each fail a test.
+

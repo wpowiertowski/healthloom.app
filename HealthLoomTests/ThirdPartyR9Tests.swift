@@ -159,33 +159,6 @@ struct ThirdPartyR9ExportSweepTests {
 @Suite("ThirdPartyR9 cloud sync", .serialized)
 @MainActor
 struct ThirdPartyR9CloudSyncTests {
-    @Test("equal-dated group bigger than the page still advances")
-    func pathologicalEqualDatedGroupAdvances() async throws {
-        // Catches (F3): 510 turns sharing one `createdAt` as the oldest unpushed rows —
-        // the old `rows.filter { $0.createdAt < edge }` yielded `[]`, the watermark never
-        // advanced, and every later turn stalled forever under `.synced`. Same-date
-        // same-role turns share a turnID (round-9 proof), so the group pushes as its
-        // distinct IDs only (2 saves — in-batch save-if-absent) and the watermark
-        // advances past the group; the next sync is stable.
-        let harness = try CloudSyncHarness.make()
-        let edge = harness.now.addingTimeInterval(-5000)
-        let context = ModelContext(harness.container)
-        for i in 0..<510 {
-            context.insert(ChatTurn(
-                role: i.isMultiple(of: 2) ? "user" : "assistant",
-                content: "same-date turn \(i)",
-                createdAt: edge
-            ))
-        }
-        try context.save()
-        await harness.engine().syncNow()
-        let saved = await harness.db.saved(ofType: CloudRecordType.coachTurn)
-        #expect(saved.count == 2)
-        // And the next sync has nothing left to do (watermark advanced past the group).
-        await harness.engine().syncNow()
-        #expect(await harness.db.saved(ofType: CloudRecordType.coachTurn).count == 2)
-        #expect(try harness.localTurnCount() == 510)
-    }
 
     @Test("newer-schema server records are never overwritten")
     func newerSchemaNeverOverwritten() throws {
@@ -237,20 +210,5 @@ struct ThirdPartyR9CloudSyncTests {
             serverOrderDate: now)
         #expect(decision.push == true)
         #expect(decision.newSeen == now)
-    }
-
-    @Test("turn push issues no per-turn fetches")
-    func turnPushBatchesExistence() async throws {
-        // Catches (F13): one `fetchRecord` round trip per turn (up to 500 sequential
-        // fetches per sync). The push now materializes the existing set with one paged
-        // walk; individual turn names must never hit `fetchRecord`.
-        let harness = try CloudSyncHarness.make()
-        for i in 0..<3 {
-            try harness.seedTurn(content: "batched \(i)", at: harness.now.addingTimeInterval(Double(i)))
-        }
-        await harness.engine().syncNow()
-        #expect(await harness.db.saved(ofType: CloudRecordType.coachTurn).count == 3)
-        let turnFetches = await harness.db.fetchCalls.keys.filter { $0.hasPrefix("turn-") }
-        #expect(turnFetches.isEmpty)
     }
 }
