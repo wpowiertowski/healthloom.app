@@ -476,7 +476,7 @@ struct TipStoreTests {
         #expect(TipStore.slot(productCount: 3, loadState: .idle) == .tiers)
         #expect(TipStore.slot(productCount: 0, loadState: .loading) == .spinner)
         #expect(TipStore.slot(productCount: 0, loadState: .idle) == .spinner)
-        #expect(TipStore.slot(productCount: 0, loadState: .loaded) == .comingSoon)
+        #expect(TipStore.slot(productCount: 0, loadState: .loaded) == .noProducts)
         #expect(TipStore.slot(productCount: 0, loadState: .failed) == .errorAlone)
     }
 
@@ -484,8 +484,8 @@ struct TipStoreTests {
     // to App Review when no products loaded, or hiding a past tipper's
     // thanks, or hiding the loading and error states.
     @Test func anEmptySettledTipJarIsHidden() {
-        #expect(!TipStore.showsSection(slot: .comingSoon, tipCount: 0))
-        #expect(TipStore.showsSection(slot: .comingSoon, tipCount: 2))
+        #expect(!TipStore.showsSection(slot: .noProducts, tipCount: 0))
+        #expect(TipStore.showsSection(slot: .noProducts, tipCount: 2))
         for slot in [TipSectionSlot.tiers, .spinner, .errorAlone] {
             #expect(TipStore.showsSection(slot: slot, tipCount: 0), "\(slot)")
         }

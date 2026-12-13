@@ -297,10 +297,16 @@ struct SettingsView: View {
             // The stack is always there so the product load below runs
             // whether or not the section shows.
             VStack(spacing: 0) {
-                if TipStore.showsSection(
-                    slot: TipStore.slot(productCount: appEnvironment.tipStore.products.count, loadState: appEnvironment.tipStore.loadState),
-                    tipCount: appEnvironment.tipStore.tipCount
-                ) {
+                // Load states (round-4 item 3): the slot is pure
+                // (`TipStore.slot`, table-pinned) — tiers persist through a
+                // refresh-from-settled instead of blanking into a spinner;
+                // the `.failed` error + retry rides under preserved tiers,
+                // alone when the catalogue is empty.
+                let slot = TipStore.slot(
+                    productCount: appEnvironment.tipStore.products.count,
+                    loadState: appEnvironment.tipStore.loadState
+                )
+                if TipStore.showsSection(slot: slot, tipCount: appEnvironment.tipStore.tipCount) {
                     ThemedSectionHeader(title: "Tip Jar")
                     ThemedPanel {
                         if appEnvironment.tipStore.tipCount > 0 {
@@ -310,18 +316,9 @@ struct SettingsView: View {
                                 .frame(maxWidth: .infinity, alignment: .leading)
                                 .padding(.horizontal, 16).padding(.vertical, 11)
                                 .accessibilityIdentifier("settings.tips.thanks")
-                            ThemedRowDivider()
+                            // Nothing follows the thanks when no tip loads.
+                            if slot != .noProducts { ThemedRowDivider() }
                         }
-                        // Load states (round-4 item 3): the slot is pure
-                        // (`TipStore.slot`, table-pinned) — tiers persist
-                        // through a refresh-from-settled instead of blanking
-                        // into a spinner; the `.failed` error + retry rides
-                        // under preserved tiers, alone when the catalogue is
-                        // empty.
-                        let slot = TipStore.slot(
-                            productCount: appEnvironment.tipStore.products.count,
-                            loadState: appEnvironment.tipStore.loadState
-                        )
                         if slot == .tiers {
                             ForEach(appEnvironment.tipStore.products.sorted(by: { $0.price < $1.price })) { product in
                                 Button {
@@ -377,13 +374,6 @@ struct SettingsView: View {
                             }
                             .buttonStyle(.plain)
                             .accessibilityIdentifier("settings.tips.retry")
-                        } else if slot == .comingSoon {
-                            Text("Tips are coming soon — in-app purchase products are being set up.")
-                                .font(Theme.font(Theme.Step.caption, .regular, relativeTo: .footnote))
-                                .foregroundStyle(Theme.secondary)
-                                .frame(maxWidth: .infinity, alignment: .leading)
-                                .padding(.horizontal, 16).padding(.vertical, 13)
-                                .accessibilityIdentifier("settings.tips.status")
                         } else if slot == .spinner {
                             ProgressView()
                                 .frame(maxWidth: .infinity)
