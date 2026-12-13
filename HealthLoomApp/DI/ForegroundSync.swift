@@ -243,9 +243,8 @@ extension ForegroundSync {
     /// the types the phone's lock held back (WP-89) -- those only while the
     /// app is on screen. Called when the app becomes active, when the phone
     /// unlocks, and when a run ends; does nothing when none is waiting, or
-    /// while a run is under way
-    /// (that run clears the request or starts its follow-up, and keeps what
-    /// the lock holds back again).
+    /// while a run is under way (that run clears the request or starts its
+    /// follow-up, and keeps what the lock holds back again).
     @discardableResult
     func resumeRequestedSync() -> Task<Void, Never>? {
         guard !isRunning else { return nil }

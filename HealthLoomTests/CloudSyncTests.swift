@@ -51,6 +51,16 @@ actor StubCloudDatabase: CloudDatabase {
     /// Pages served in hostile mode (round-9 fix N1): lets the test
     /// pin the exact bound the wipe walk enforces.
     var hostileTurnPageCalls: Int { hostileCount }
+    /// Holds the next `turnPage` until `releaseTurnPage()` (WP-101): lets a
+    /// test cancel the purge while it is mid-walk.
+    private var holdNextTurnPage = false
+    private var heldTurnPage: CheckedContinuation<Void, Never>?
+    func setHoldNextTurnPage(_ hold: Bool) { holdNextTurnPage = hold }
+    var isHoldingTurnPage: Bool { heldTurnPage != nil }
+    func releaseTurnPage() {
+        heldTurnPage?.resume()
+        heldTurnPage = nil
+    }
 
     func setAccount(_ state: CloudAccountState) { account = state }
     func setSaveError(_ error: CloudSyncError?) { saveError = error }
@@ -135,6 +145,10 @@ actor StubCloudDatabase: CloudDatabase {
     private(set) var turnWalks = 0
 
     func turnPage(cursor: Data?) async throws(CloudSyncError) -> CloudTurnPage {
+        if holdNextTurnPage {
+            holdNextTurnPage = false
+            await withCheckedContinuation { heldTurnPage = $0 }
+        }
         if let error = queryError { throw error }
         if cursor == nil { turnWalks += 1 }
         // Opaque cursor, integer-indexed (see the protocol: Live
@@ -710,6 +724,31 @@ struct CloudSyncTests {
         // (review F9).
         #expect(engine.status == .failed(message: CloudSyncCopy.retrying(CloudSyncCopy.chatPurgeUnsettled)))
         #expect(await harness.db.saved(ofType: CloudRecordType.settings).count == 1)
+    }
+
+    // catches (stack review R2): a purge cancelled mid-walk (the sync's task
+    // cancelled while CloudKit pages) surfacing a non-retryable or internal
+    // error -- Settings would show it with no retry owed.
+    @Test("a purge cancelled mid-walk fails retryably, in Settings' words")
+    func cancelledPurgeIsRetryable() async throws {
+        let harness = try CloudSyncHarness.make()
+        await harness.engine().syncNow()
+        await harness.seedServerTurn(1)
+        await harness.db.setHostileFreshCursor(true)
+        await harness.db.setHoldNextTurnPage(true)
+        let engine = harness.engine()
+        let wipe = Task { try await engine.deleteAllCloudData() }
+        var waits = 0
+        while await !harness.db.isHoldingTurnPage, waits < 1_000 {
+            await Task.yield()
+            waits += 1
+        }
+        #expect(await harness.db.isHoldingTurnPage, "the purge never reached the turn walk")
+        wipe.cancel()
+        await harness.db.releaseTurnPage()
+        await #expect(throws: CloudSyncError.retryable(CloudSyncCopy.chatPurgeCancelled)) {
+            _ = try await wipe.value
+        }
     }
 
     @Test("multi-page wipe deletes everything and reports honestly")

@@ -7927,3 +7927,14 @@ without the cancellation check). Doc fixes: N1 -- `noContextMessage` no longer s
 `promptBlock`'s doc comment; N2 -- this note and an orchestrator comment ("4K window")
 corrected. N3 (the Stop test waits a fixed number of yields, not on a signal) noted, not
 changed: it can't fail the real code.
+
+## WP-101 — Review nits: purge retry copy and a cancel test
+
+From the App Store stack review's round 2 (R2) and the WP-89 review (N5).
+- **R2:** `CloudSyncCopy.retrying` said "iCloud unreachable" for every retryable failure,
+  including the coach-chat purge being interrupted. It now reads "iCloud sync didn't
+  finish — will retry (…)". The purge's cancel path had no test (the `.retryable` ->
+  `.failed` mutant survived): the stub database can now hold a turn page, and a test
+  cancels the wipe mid-walk and expects `.retryable(CloudSyncCopy.chatPurgeCancelled)`.
+  Mutation-checked: that mutant now fails the test.
+- **N5:** `ForegroundSync.resumeRequestedSync`'s doc comment reflowed.
