@@ -62,11 +62,13 @@ final class CoachWorkoutReader {
     /// each read as its detail screen reads it.
     func compare(type: String, count: Int, now: Date = Date()) async -> String {
         let entries = await entries(now: now)
-        let matching = CoachWorkoutText.newest(count, ofType: type, in: entries)
+        guard !entries.isEmpty else { return "No workouts in the last \(GetWorkoutsTool.windowDays) days." }
+        guard let words = CoachWorkoutText.typeWords(type) else {
+            return "Name a type of workout to compare. " + CoachWorkoutText.typesRecorded(in: entries)
+        }
+        let matching = CoachWorkoutText.newest(count, matching: words, in: entries)
         guard !matching.isEmpty else {
-            return entries.isEmpty
-                ? "No workouts in the last \(GetWorkoutsTool.windowDays) days."
-                : CoachWorkoutText.noneOfType(type, days: GetWorkoutsTool.windowDays, in: entries)
+            return CoachWorkoutText.noneOfType(type, days: GetWorkoutsTool.windowDays, in: entries)
         }
         let units = units()
         var compared: [CoachWorkoutText.Compared] = []

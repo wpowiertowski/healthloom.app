@@ -321,8 +321,8 @@ private struct CoachTypingDots: View {
     }
 }
 
-/// Per-message "What did the coach see?" expander. Visibility is decided
-/// from `contextSnapshotID != nil` alone; the snapshot fetch + decode runs
+/// Per-message "What did the coach see?" expander. Shown for a linked
+/// context snapshot or saved tool calls (WP-107); the snapshot fetch + decode runs
 /// in the expansion task, never during render (review #5). A linked
 /// snapshot that no longer resolves (pruned) reports itself as such.
 private struct CoachContextExpander: View {

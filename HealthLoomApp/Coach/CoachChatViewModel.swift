@@ -90,7 +90,7 @@ final class CoachChatViewModel {
     /// a new tool set must bust the cached conversation session). Bump when
     /// the registered tools change -- nothing enforces this at compile
     /// time, so review the bump whenever `CoachTools.all(store:workouts:activity:)` changes.
-    static let chatToolSetID = "wp78-chat-v3"
+    static let chatToolSetID = "wp107-chat-v4"
 
     /// Newest turns kept in memory. The read is newest-first with a
     /// display-order reverse (WP-25 review #1): growth past the cap drops
@@ -456,10 +456,12 @@ final class CoachChatViewModel {
                         }
                     }
                     if !Task.isCancelled, let streamError {
+                        logLookups(ofFailedTurnWith: streamError)
                         report(streamError, on: serving)
                     }
                 }
             } catch {
+                logLookups(ofFailedTurnWith: error)
                 report(error, on: servingTier)
             }
             draft = ""
@@ -495,6 +497,16 @@ final class CoachChatViewModel {
         case .conversationFull:
             return "This conversation has grown too long for \(tier.displayName) to keep in memory. Switch to a larger tier from the tier menu above, or start fresh so \(tier.displayName) forgets the earlier messages."
         }
+    }
+
+    /// Review F7: a turn that fails with nothing to save keeps no trace, so
+    /// what it looked up goes to the log. The labels hold no health values
+    /// (a type, a day count, a workout number, a measurement name).
+    private func logLookups(ofFailedTurnWith error: Error) {
+        guard draft.isEmpty, !turnToolCalls.isEmpty else { return }
+        Self.logger.notice(
+            "Coach turn failed (\(String(describing: type(of: error)), privacy: .public)) after: \(self.turnToolCalls.joined(separator: "; "), privacy: .public)"
+        )
     }
 
     /// The heading over a reply's tool calls in "What did the coach see?"

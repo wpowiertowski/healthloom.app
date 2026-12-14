@@ -8195,3 +8195,28 @@ The app tests pin:
 Mutation-checked: type ignored, no cap, no root, first device only, count ignored, the
 turn log not reset, and tool calls not saved each fail a test.
 
+**Review round 1 (changes requested, all mediums and lows taken):**
+- **F1/F2:** matching is by whole word now: each word's root, with synonyms folded
+  (`CoachWorkoutText.synonyms`). The context calls a ride "Cycling" and the Activities tab
+  titles it "Ride", and a model may say bike or jog. Generic words ("all", "my",
+  "workouts"...) are dropped as written, so a type that names nothing lists everything.
+  Before, "all" matched inside Walk and Elliptical, and "running workouts" matched every
+  entry titled Workout. The tests use the app's real titles (Run, Walk, Ride, Workout).
+- **F3:** a type-filtered list cut at the cap says only how many are left out.
+- **F4:** list and comparison lines carry the entry's own figures only (no linked Fitbit
+  figures; `getWorkoutDetail` still has them), and the cap is 12 lines, about 400 estimated
+  tokens. Real-token fit is for the owner's on-device check.
+- **F5:** `chatToolSetID` is "wp107-chat-v4".
+- **F6:** runs record steps, not cadence, so the comparison gives cadence on foot as each
+  device's steps per minute, and the description no longer promises a cadence
+  measurement.
+- **F7:** a turn that fails with nothing to save logs its lookups.
+- **Nits:** N1, a blank or generic comparison type names the types recorded. N2, labels
+  keep the type as written and say "up to". N4, the expander's doc comment is updated.
+  N5, the test is renamed (the days guide text stays duplicated, because `@Guide` needs a
+  literal). N6, `CompareWorkoutsTool` is internal.
+- **N3 declined:** a refused lookup is still a lookup the coach asked for.
+
+Mutation-checked: synonyms dropped, generic words kept, supplement figures kept, the cut
+note's hint kept, cadence for any family, and no cadence each fail a test.
+

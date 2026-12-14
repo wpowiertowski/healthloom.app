@@ -36,7 +36,7 @@ public enum CoachTools {
             ReportingTool(GetStepsTool.live(store: store), activity: activity) { _ in "Checking your steps" },
             ReportingTool(GetRecentSleepTool.live(store: store), activity: activity) { _ in "Reviewing your sleep" },
             ReportingTool(GetWorkoutsTool.live(store: store, list: workouts.list), activity: activity) { arguments in
-                let type = nonBlank(arguments.type).map { "\($0.lowercased()) " } ?? ""
+                let type = nonBlank(arguments.type).map { "\($0) " } ?? ""
                 return "Looking through your \(type)workouts (last \(Clamping.window(arguments.days, maximum: GetWorkoutsTool.windowDays)) days)"
             },
             ReportingTool(GetWorkoutDetailTool.live(store: store, detail: workouts.detail), activity: activity) { arguments in
@@ -44,8 +44,8 @@ public enum CoachTools {
             },
             ReportingTool(CompareWorkoutsTool.live(store: store, compare: workouts.compare), activity: activity) { arguments in
                 let count = Clamping.window(arguments.count, maximum: CompareWorkoutsTool.maxCount)
-                let type = nonBlank(arguments.type).map { "\($0.lowercased()) " } ?? ""
-                return "Comparing your last \(count) \(type)workout\(count == 1 ? "" : "s")"
+                let type = nonBlank(arguments.type).map { "\($0) " } ?? ""
+                return "Comparing up to \(count) of your \(type)workouts"
             },
             ReportingTool(GetVitalsTool.live(store: store), activity: activity) { _ in "Checking your heart rate and HRV" },
         ]

@@ -168,9 +168,9 @@ struct CoachToolsWiringTests {
         _ = try await list.call(arguments: .init(days: 7))
         _ = try await compare.call(arguments: .init(type: "Running", count: 9))
         #expect(probe.events.filter { $0.hasPrefix("began") }.suffix(3) == [
-            "began Looking through your running workouts (last \(GetWorkoutsTool.windowDays) days)",
+            "began Looking through your Running workouts (last \(GetWorkoutsTool.windowDays) days)",
             "began Looking through your workouts (last 7 days)",
-            "began Comparing your last \(CompareWorkoutsTool.maxCount) running workouts",
+            "began Comparing up to \(CompareWorkoutsTool.maxCount) of your Running workouts",
         ])
 
         struct Probe: Error {}
@@ -419,7 +419,7 @@ struct ExclusionWritePathTests {
         #expect(try await GetStepsTool.live(store: store).call(arguments: .init(days: 7)) == store.stepsSummary(days: 7))
     }
 
-    @Test("day-window tools share one Arguments shape")
+    @Test("getSteps takes the shared day window; getWorkouts adds a type")
     func sharedArgumentsShape() {
         #expect(GetStepsTool.Arguments.self == DaysArguments.self)
         #expect(GetWorkoutsTool.Arguments.self == WorkoutListArguments.self)

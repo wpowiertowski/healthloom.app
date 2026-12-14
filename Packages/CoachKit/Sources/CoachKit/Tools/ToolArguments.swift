@@ -26,7 +26,7 @@ public nonisolated struct WorkoutListArguments: Sendable {
     @Guide(description: "Number of days to summarize, 1 to 30.")
     public var days: Int
 
-    @Guide(description: "Optional: list only this type of workout -- the type of workout as the workout summary names it (for example Running, Walking, Cycling). Leave empty for every type.")
+    @Guide(description: "Optional: list only this type of workout -- the type of workout (for example Run, Walk, Ride, Swim, Strength Training). Leave empty for every type.")
     public var type: String?
 
     public init(days: Int, type: String? = nil) {

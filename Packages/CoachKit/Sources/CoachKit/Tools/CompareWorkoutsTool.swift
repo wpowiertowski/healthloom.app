@@ -12,50 +12,51 @@ import FoundationModels
 
 /// Answers "how has my running form changed?" across several workouts.
 @MainActor
-public struct CompareWorkoutsTool: Tool, Sendable {
+struct CompareWorkoutsTool: Tool, Sendable {
     @Generable
-    public nonisolated struct Arguments: Sendable {
-        @Guide(description: "The type of workout to compare, as the workout summary names it (for example Running, Walking, Cycling).")
-        public var type: String
+    nonisolated struct Arguments: Sendable {
+        @Guide(description: "The type of workout to compare (for example Run, Walk, Ride, Swim).")
+        var type: String
 
         @Guide(description: "How many of the most recent workouts of that type to compare, 1 to 6.")
-        public var count: Int
+        var count: Int
 
-        public init(type: String, count: Int) {
+        init(type: String, count: Int) {
             self.type = type
             self.count = count
         }
     }
 
-    public typealias Output = String
+    typealias Output = String
 
     /// Most workouts one answer compares: six fit the on-device context.
-    nonisolated public static let maxCount = 6
+    nonisolated static let maxCount = 6
 
-    public nonisolated var name: String { "compareWorkouts" }
+    nonisolated var name: String { "compareWorkouts" }
 
-    public nonisolated var description: String {
+    nonisolated var description: String {
         "Compares the user's most recent workouts of one type side by side: each one's figures and the average of every "
-            + "measurement each device recorded (pace, heart rate, cadence, stride length, ground contact time, vertical "
-            + "oscillation, power...). Use it for technique, form, running dynamics or progress across workouts."
+            + "measurement each device recorded (heart rate, speed, power, stride length, ground contact time, vertical "
+            + "oscillation...), plus cadence from steps on foot. Use it for technique, form, running dynamics or progress "
+            + "across workouts."
     }
 
     /// The workout list's own keys: excluding workouts silences it too.
-    public static let coveredKeys = GetWorkoutsTool.coveredKeys
+    static let coveredKeys = GetWorkoutsTool.coveredKeys
 
-    public static let excludedMessage = GetWorkoutsTool.excludedMessage
+    static let excludedMessage = GetWorkoutsTool.excludedMessage
 
     private let answer: @MainActor @Sendable (String, Int) async throws -> String
 
-    public init(answer: @escaping @MainActor @Sendable (String, Int) async throws -> String) {
+    init(answer: @escaping @MainActor @Sendable (String, Int) async throws -> String) {
         self.answer = answer
     }
 
-    public nonisolated func call(arguments: Arguments) async throws -> String {
+    nonisolated func call(arguments: Arguments) async throws -> String {
         try await answer(nonBlank(arguments.type) ?? "", Clamping.window(arguments.count, maximum: Self.maxCount))
     }
 
-    public static func live(
+    static func live(
         store: KnowledgeStore,
         compare: @escaping @MainActor @Sendable (String, Int) async throws -> String
     ) -> CompareWorkoutsTool {
