@@ -8098,3 +8098,29 @@ place that has to move with ci.yml (one pin, per the Makefile note and AGENTS.md
 The checksum-verified local copy is at `~/Library/Caches/healthloom-xcodegen-2.49.1/` (the
 Makefile's `check-xcodegen` reads the pin from ci.yml). Homebrew's `xcodegen` is now 2.49.1
 too.
+
+## WP-106 — A running-total chart never runs back in time or counts a workout twice
+
+The owner saw a Fitbit workout's Active energy and Distance lines zigzag: up to about
+200 kcal at the workout's end, back to its start, then up again to 314. The cause is that
+`HealthKitWriter.saveWorkout` attaches the workout's energy and distance as one sample
+spanning the workout, and the same device's per-minute samples cover the same minutes. The
+detail summed both, so the headline counted the workout twice. It also plotted the
+running total in start order at each sample's end, so the long sample jumped the line to
+the end and the minutes drew it back.
+
+`ActivitySeriesBuilder.withoutTotalsOfFinerSamples` drops, per line, any sample with
+another of the line's samples inside its span, so the line keeps the finest record. A
+workout total with nothing finer stays. With no sample inside another, start order is end
+order, so the running total only moves forward.
+
+**Tests:** `aRunningTotalNeverRunsBackInTime` (the zigzag),
+`aDevicesWorkoutTotalDoesNotAddToItsOwnMinutes` (the total is the minutes' sum; a watch
+total with nothing finer stays), `onlyASampleWithAnotherInsideItIsATotal` (overlapping or
+adjacent samples both count). Mutation-checked: dropping the filter fails the first two,
+and a tie-break putting parts before their total fails the third.
+
+**Open question (not fixed here):** HealthKit sums one source's overlapping samples, so
+Apple Health's own daily energy and distance may count such a workout twice too: the
+workout-long attachment plus the per-minute samples, both written by HealthLoom. Needs a
+device check of Health's samples for a synced Fitbit workout.

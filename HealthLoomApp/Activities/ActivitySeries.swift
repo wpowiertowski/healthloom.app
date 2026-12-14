@@ -290,9 +290,11 @@ nonisolated enum ActivitySeriesBuilder {
             )
         case .cumulative:
             // The running total at each sample's end, from zero at the start.
+            // With no sample inside another, start order is end order too,
+            // so the line never runs back in time (WP-106).
             var total = 0.0
             var points = [ActivitySeriesPoint(date: start, value: 0)]
-            for sample in sorted {
+            for sample in withoutTotalsOfFinerSamples(samples) {
                 total += metric.displayValue(sample.value, units: units)
                 points.append(ActivitySeriesPoint(date: min(sample.end, end), value: total))
             }
@@ -302,6 +304,29 @@ nonisolated enum ActivitySeriesBuilder {
                 points: thinned(points, from: start, to: end, keepLast: true),
                 summary: .cumulative(total: total)
             )
+        }
+    }
+
+    /// A device's amounts without the ones that total its finer samples
+    /// (WP-106). HealthLoom attaches a workout's energy and distance to it
+    /// as one sample spanning the workout (`HealthKitWriter.saveWorkout`),
+    /// and the same device's per-minute samples cover the same minutes:
+    /// counting both adds the workout twice. A sample is dropped when
+    /// another of the line's samples lies inside its span, so the line
+    /// keeps the finest record; a workout total with nothing finer stays.
+    /// Returned in start order.
+    static func withoutTotalsOfFinerSamples(_ samples: [ActivitySample]) -> [ActivitySample] {
+        // Longest first among equal starts, so a total comes before its
+        // parts; every sample inside one then follows it.
+        let ordered = samples.sorted { $0.start != $1.start ? $0.start < $1.start : $0.end > $1.end }
+        return ordered.indices.compactMap { index in
+            let sample = ordered[index]
+            var next = index + 1
+            while next < ordered.count, ordered[next].start < sample.end {
+                if ordered[next].end <= sample.end { return nil }
+                next += 1
+            }
+            return sample
         }
     }
 

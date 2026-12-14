@@ -83,6 +83,50 @@ import Testing
         #expect(line.summary == .cumulative(total: 20))
     }
 
+    // catches (WP-106): a running total plotted in start order, so a long
+    // sample that starts first jumps the line to its end and the shorter
+    // samples after it draw the line back in time -- the zigzag on a
+    // Fitbit workout's energy and distance charts.
+    @Test func aRunningTotalNeverRunsBackInTime() throws {
+        let workoutTotal = Self.sample(.distance, at: 0, 1600, .fitbit, lasting: 30 * 60)
+        let minutes = (0..<30).map { Self.sample(.distance, at: Double($0), 50, .fitbit) }
+        let line = try #require(
+            ActivitySeriesBuilder.series([workoutTotal] + minutes, from: Self.start, to: Self.end, units: .metric).first?.lines.first
+        )
+        let dates = line.points.map(\.date)
+        #expect(dates == dates.sorted())
+        #expect(line.points.map(\.value) == line.points.map(\.value).sorted())
+    }
+
+    // catches (WP-106): a workout's energy or distance counted twice --
+    // the workout-long total HealthLoom attaches to the workout added on
+    // top of the same device's per-minute samples -- or a total with
+    // nothing finer dropped, or another device's samples dropping it.
+    @Test func aDevicesWorkoutTotalDoesNotAddToItsOwnMinutes() throws {
+        let workoutTotal = Self.sample(.activeEnergy, at: 0, 195, .fitbit, lasting: 30 * 60)
+        let minutes = (0..<30).map { Self.sample(.activeEnergy, at: Double($0), 4, .fitbit) }
+        let watchOnlyTotal = Self.sample(.activeEnergy, at: 0, 150, .appleWatch, lasting: 30 * 60)
+        let series = ActivitySeriesBuilder.series(
+            [workoutTotal, watchOnlyTotal] + minutes, from: Self.start, to: Self.end, units: .metric
+        )
+        let lines = try #require(series.first?.lines)
+        #expect(lines.map(\.origin) == [.appleWatch, .fitbit])
+        #expect(lines.map(\.summary) == [.cumulative(total: 150), .cumulative(total: 120)])
+    }
+
+    // catches (WP-106): samples that only overlap -- neither inside the
+    // other -- taken for a total and its parts, losing one; or adjacent
+    // minutes taken for overlapping.
+    @Test func onlyASampleWithAnotherInsideItIsATotal() {
+        let first = Self.sample(.steps, at: 0, 10, lasting: 120)
+        let overlapping = Self.sample(.steps, at: 1, 20, lasting: 120)
+        let adjacent = Self.sample(.steps, at: 3, 30)
+        let total = Self.sample(.steps, at: 10, 99, lasting: 600)
+        let inside = Self.sample(.steps, at: 10, 7)
+        let kept = ActivitySeriesBuilder.withoutTotalsOfFinerSamples([total, adjacent, inside, overlapping, first])
+        #expect(kept.map(\.value) == [10, 20, 30, 7])
+    }
+
     // catches: readings summarized from the thinned points (a sprint's
     // peak averaged away from "max"), or the wrong figures.
     @Test func readingsSummarizeEverySample() throws {
