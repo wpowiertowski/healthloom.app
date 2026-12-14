@@ -8032,3 +8032,7 @@ period, and `corruptCursorThrows` expects the exact message; the reviewer's two 
 mutants (the old cursor fragment, a dropped space) now fail. N2: `.noAccount` also covers a
 Screen Time / MDM restriction, so the wipe says "iCloud isn't available to HealthLoom…
 Sign in to iCloud (or lift the restriction)" instead of claiming "Not signed in".
+
+**Review round 3:** ships; N1, N2 ✅. N3: `failureMessagesAreSentences` now includes
+`CloudSyncCopy.unexpected` -- the message the wipe shows for any non-CloudKit error -- so
+dropping its period fails the test (the reviewer's surviving R4).

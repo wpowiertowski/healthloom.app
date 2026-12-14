@@ -1400,6 +1400,7 @@ struct CloudSyncCopyTests {
     @Test func failureMessagesAreSentences() {
         let messages = [
             CloudSyncCopy.cursorUndecodable, CloudSyncCopy.cursorUnencodable, CloudSyncCopy.unexpectedData,
+            CloudSyncCopy.unexpected, // the wipe's message for any non-CloudKit error (review round 3, N3)
             CloudSyncCopy.unavailable(code: 9), CloudSyncCopy.rejected(code: 15),
         ]
         for message in messages {
