@@ -435,6 +435,47 @@ struct WipeCoordinatorTests {
         #expect(coordinator.isFinished)
     }
 
+    // catches (WP-103): the iCloud step's failure shown as an enum dump
+    // (`retryable("CloudKit error 3")`) or promising a retry the wipe
+    // never makes.
+    @Test("an iCloud failure reads as words in the step list")
+    func cloudFailureReadsAsWords() async {
+        // One per arm, plus the purge's and the cursor's own messages.
+        let errors: [CloudSyncError] = [
+            .noAccount,
+            .retryable(CloudSyncCopy.noConnection(code: 3)), .retryable(CloudSyncCopy.code(23)),
+            .retryable(CloudSyncCopy.chatPurgeCancelled),
+            .failed(CloudSyncCopy.rejected(code: 15)), .failed(CloudSyncCopy.cursorUndecodable),
+            .rejectedFields(recordType: "SyncSettings", keys: ["x"]), .unknownRecordType("x"),
+            .newerSchema(version: 9), .missingField("x"), .wipeBlockedBySync,
+        ]
+        for error in errors {
+            let coordinator = WipeCoordinator(
+                deps: WipeCoordinator.Dependencies(
+                    revokeGoogle: { .nothingStored },
+                    deleteAllKeys: {},
+                    deleteHealthKit: { [:] },
+                    deleteCloudKit: { throw error },
+                    deleteStore: { [] },
+                    resetDefaults: {}
+                ),
+                includeHealthKit: false
+            )
+            await coordinator.run()
+            guard case .failed(let detail) = coordinator.states[.cloudKit] else {
+                Issue.record("the iCloud step should fail for \(error)")
+                continue
+            }
+            #expect(detail == CloudSyncCopy.wipeStepDetail(for: error))
+            #expect(detail.localizedCaseInsensitiveContains(CloudSyncCopy.runWipeAgain), "\(error)")
+            // A whole sentence, then the advice (review round 2, N1: a
+            // fragment like "…could not be decoded Run the wipe again."
+            // came back unnoticed).
+            #expect(detail.hasSuffix(" " + CloudSyncCopy.runWipeAgain) || error == .noAccount, "\(error)")
+            #expect(!detail.contains("("+"\"") && !detail.contains("retryable") && !detail.contains("will retry"), "\(error)")
+        }
+    }
+
     @Test("opting out marks HealthKit skipped, not failed")
     func healthKitOptOut() async {
         var hkCalls = 0

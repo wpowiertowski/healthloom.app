@@ -222,6 +222,9 @@ final class WipeCoordinator {
         } catch let wipeError as WipeError {
             // Human retry guidance, never enum-debug (F5).
             states[step] = .failed(wipeError.stepDetail)
+        } catch let cloudError as CloudSyncError {
+            // WP-103: the iCloud step in the same words, not the enum.
+            states[step] = .failed(CloudSyncCopy.wipeStepDetail(for: cloudError))
         } catch {
             // Round-10 item 6: redacted (D11) — a raw
             // `String(describing:)` can carry bearer tokens or

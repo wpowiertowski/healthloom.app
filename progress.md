@@ -7980,3 +7980,59 @@ Mutation-checked: a PCC-blind runner and a removed prompt guard each fail a test
   size PCC from `PrivateCloudComputeLanguageModel.contextSize` with the same estimator
   margin (F4: at the measured ratio PCC's 32K figure overflows from ~20K estimated);
   drop `assemble`'s on-device default (F6).
+**Review round 1 (independent `/code-review`, reviews/wp-102-review.md):** approve; fixed
+F1–F3 and F5.
+- F1: an on-device insight got the conversation's halved budget though it shares the window
+  with nothing but its reply. `ModelCatalog.tokenBudget(for:purpose:)` now takes the
+  session purpose (no default, so no caller takes the other's figure): a one-shot request
+  gets the whole window less the reply reserve on-device; conversations keep the even split.
+- F2: the test runs on PCC (the tier insights actually use) and on-device with an injected
+  8K window, against the 4K fallback.
+- F3: the wording above says PCC, not Claude.
+- F5: a prompt that leaves no room for health context in the window skips the insight
+  (`.promptTooLong`) instead of sending one about nothing; tested.
+- Mutation-checked (3): a PCC-blind runner (the reviewer's surviving M2), the one-shot
+  budget halved, the prompt guard removed -- each fails a test.
+- Follow-ups: F4 -- size PCC from `PrivateCloudComputeLanguageModel.contextSize` less a
+  reply reserve (chat uses the same 32K figure today); F6 -- drop `assemble`'s on-device
+  default budget.
+## WP-103 — iCloud errors in words: the wipe's step list and an offline cause
+
+Follow-ups from the WP-101 review (F4, F5).
+- **F4:** the wipe's iCloud step showed a `CloudSyncError` as its enum dump
+  (`retryable("CloudKit error 3")`), against the step ledger's own "never enum-debug"
+  rule. `CloudSyncCopy.wipeStepDetail(for:)` words every case -- the cause and "run the
+  wipe again" (the wipe isn't retried for the user, so never "will retry") -- and
+  `WipeCoordinator` catches `CloudSyncError` to use it. The status strings `handle` used
+  inline (`unexpectedData`, `wipeCollided`) are constants now, the latter shared.
+- **F5:** offline CloudKit codes (network unavailable/failure) carry
+  `CloudSyncCopy.noConnection(code:)` -- "no connection, CloudKit error N" -- in the retry
+  detail; throttling and busy codes keep the bare code.
+
+**Tests:** every `CloudSyncError` arm in the wipe's step list reads as words, says to
+run the wipe again and never "will retry"; offline codes map to the no-connection detail.
+Mutation-checked: removing the wipe's `CloudSyncError` catch fails the test.
+
+**Review round 1 (independent `/code-review`, reviews/wp-103-review.md):** ships; fixed F1–F5.
+- F1: production never threw `.noAccount`, so a signed-out wipe failed "account or
+  container unavailable (CloudKit error 9)" on every rerun. `deleteAllCloudData` now checks
+  the account after claiming the engine (no sync can slip in) and throws `.noAccount`;
+  tested (no deletes attempted, engine freed).
+- F2: the cursor failures were fragments ("…could not be decoded Run the wipe again");
+  they are sentences now (`CloudSyncCopy.cursorUndecodable` / `cursorUnencodable`).
+- F3: `CloudSyncCopy.runWipeAgain`, one constant every wipe message ends with; the test
+  checks against it.
+- F4: the test covers one error per arm plus the purge, bare-code and cursor messages.
+- F5: `CloudSyncCopy.code(_:)` -- one spelling of "CloudKit error N".
+
+**Review round 2:** ships; F1, F3, F5 ✅. N1: the sentence-shape check (`!contains(". .")`)
+caught nothing -- the wipe test now requires each message to end " Run the wipe again.",
+`failureMessagesAreSentences` checks every failure message starts uppercase and ends with a
+period, and `corruptCursorThrows` expects the exact message; the reviewer's two surviving
+mutants (the old cursor fragment, a dropped space) now fail. N2: `.noAccount` also covers a
+Screen Time / MDM restriction, so the wipe says "iCloud isn't available to HealthLoom…
+Sign in to iCloud (or lift the restriction)" instead of claiming "Not signed in".
+
+**Review round 3:** ships; N1, N2 ✅. N3: `failureMessagesAreSentences` now includes
+`CloudSyncCopy.unexpected` -- the message the wipe shows for any non-CloudKit error -- so
+dropping its period fails the test (the reviewer's surviving R4).

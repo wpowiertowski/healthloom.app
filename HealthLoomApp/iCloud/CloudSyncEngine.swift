@@ -180,7 +180,7 @@ nonisolated struct LiveCloudDatabase: CloudDatabase {
             // restart the walk from scratch (which would re-pull and
             // re-process every page already consumed — and, worse, look
             // exactly like success).
-            throw CloudSyncError.failed("turn pagination cursor could not be encoded")
+            throw CloudSyncError.failed(CloudSyncCopy.cursorUnencodable)
         }
         return CloudTurnPage(records: records, nextCursor: nextCursor)
     }
@@ -227,14 +227,14 @@ nonisolated enum CloudSyncCopy {
     static let unexpected = "iCloud sync failed unexpectedly."
 
     static func unavailable(code: Int) -> String {
-        "iCloud account or container unavailable (CloudKit error \(code))."
+        "iCloud account or container unavailable (\(Self.code(code)))."
     }
 
     /// Everything CloudKit refuses that isn't account or network -- among
     /// them "Cannot create new type … in production schema" before the
     /// schema is deployed (CloudKit/README.md).
     static func rejected(code: Int) -> String {
-        "iCloud didn't accept the sync (CloudKit error \(code))."
+        "iCloud didn't accept the sync (\(Self.code(code)))."
     }
 
     /// A retryable failure. Cause-neutral (WP-101, stack review R2): the
@@ -247,6 +247,54 @@ nonisolated enum CloudSyncCopy {
     /// runs on every sync, so these reach Settings' status; both retry.
     static let chatPurgeCancelled = "clearing old coach chats was interrupted"
     static let chatPurgeUnsettled = "iCloud kept listing more old coach chats to clear"
+
+    /// A CloudKit error code as every message names it.
+    static func code(_ code: Int) -> String {
+        "CloudKit error \(code)"
+    }
+
+    /// A retry detail that names the cause when it is the connection
+    /// (WP-103): "iCloud unreachable" used to say so for every failure.
+    static func noConnection(code: Int) -> String {
+        "no connection, \(Self.code(code))"
+    }
+
+    /// The purge's page cursor failing to round-trip (a sentence: the
+    /// wipe's step list appends its advice after it).
+    static let cursorUndecodable = "The iCloud page cursor couldn't be read."
+    static let cursorUnencodable = "The iCloud page cursor couldn't be saved."
+
+    /// Structural failures (retrying can't help).
+    static let unexpectedData = "iCloud sync encountered unexpected data. Local data is unaffected."
+
+    /// What every wipe failure tells the user to do: the wipe isn't
+    /// retried for them.
+    static let runWipeAgain = "Run the wipe again."
+    /// A wipe that found a sync running (the engine's own status uses it
+    /// too, defensively).
+    static let wipeCollided = "Wipe collided with an in-flight sync. \(runWipeAgain)"
+
+    /// A sync error as the wipe's iCloud step shows it (WP-103): the cause
+    /// in plain words and what to do. The wipe isn't retried for the user,
+    /// so it never says "will retry"; it never shows the error's enum
+    /// form either (the step ledger used to read `retryable("CloudKit
+    /// error 3")`).
+    static func wipeStepDetail(for error: CloudSyncError) -> String {
+        switch error {
+        case .noAccount:
+            // Also a Screen Time or MDM restriction (`accountState` maps
+            // `.restricted` here too), so it doesn't claim "signed out".
+            "iCloud isn't available to HealthLoom, so its data couldn't be deleted. Sign in to iCloud (or lift the restriction), then \(runWipeAgain.lowercased())"
+        case .retryable(let detail):
+            "iCloud didn't finish (\(detail)). \(runWipeAgain)"
+        case .failed(let message):
+            "\(message) \(runWipeAgain)"
+        case .rejectedFields, .unknownRecordType, .newerSchema, .missingField:
+            "iCloud returned unexpected data. \(runWipeAgain)"
+        case .wipeBlockedBySync:
+            wipeCollided
+        }
+    }
 
     static func surfaced(_ message: String) -> String {
         "\(message) \(dataSafe)"
@@ -261,9 +309,10 @@ nonisolated enum CloudSyncCopy {
             // Includes the portal-tick-missing case (container unknown to
             // the account).
             return .failed(unavailable(code: code.rawValue))
-        case .networkFailure, .networkUnavailable, .serviceUnavailable,
-             .requestRateLimited, .zoneBusy, .operationCancelled:
-            return .retryable("CloudKit error \(code.rawValue)")
+        case .networkFailure, .networkUnavailable:
+            return .retryable(noConnection(code: code.rawValue))
+        case .serviceUnavailable, .requestRateLimited, .zoneBusy, .operationCancelled:
+            return .retryable(Self.code(code.rawValue))
         default:
             return .failed(rejected(code: code.rawValue))
         }
@@ -816,6 +865,14 @@ final class CloudSyncEngine {
         // throws, before the original error propagates untouched.
         var succeeded = false
         defer { if !succeeded { status = priorStatus } }
+        // WP-103 review F1: signed out, CloudKit answers every delete
+        // `.notAuthenticated` ("account or container unavailable"), and
+        // every rerun fails the same way. Say what's wrong instead. After
+        // the claim above, so a sync can't slip in between the check and
+        // the deletes.
+        if await database.accountState() == .noAccount {
+            throw CloudSyncError.noAccount
+        }
         do {
             var deleted = 0
             for name in [
@@ -987,12 +1044,12 @@ final class CloudSyncEngine {
         case .rejectedFields, .unknownRecordType, .newerSchema, .missingField:
             // Structural: retrying cannot help, and the local store is
             // untouched — surface, don't queue.
-            status = .failed(message: "iCloud sync encountered unexpected data. Local data is unaffected.")
+            status = .failed(message: CloudSyncCopy.unexpectedData)
         case .wipeBlockedBySync:
             // Unreachable through `syncNow` (only the wipe throws it,
             // and the wipe surfaces it via its own ledger) — defensive
             // arm so the switch stays exhaustive without a default.
-            status = .failed(message: "Wipe collided with an in-flight sync — run the wipe again.")
+            status = .failed(message: CloudSyncCopy.wipeCollided)
         }
     }
 }

@@ -736,6 +736,21 @@ struct CloudSyncTests {
         #expect(await harness.db.saved(ofType: CloudRecordType.settings).count == 1)
     }
 
+    // catches (WP-103 review F1): a signed-out wipe reaching CloudKit and
+    // failing "account or container unavailable" on every rerun, or the
+    // engine left busy after refusing.
+    @Test("a wipe while signed out of iCloud says so, and leaves the engine free")
+    func signedOutWipeSaysSo() async throws {
+        let harness = try CloudSyncHarness.make()
+        await harness.db.setAccount(.noAccount)
+        let engine = harness.engine()
+        await #expect(throws: CloudSyncError.noAccount) {
+            _ = try await engine.deleteAllCloudData()
+        }
+        #expect(engine.status != .syncing)
+        #expect(await harness.db.deletedRecordNames.isEmpty)
+    }
+
     // catches (stack review R2): the purge's cancellation check throwing a
     // non-retryable or wrong-cause error, or not stopping the walk where it
     // is. A defensive pin: no production caller cancels the wipe or a sync
@@ -869,10 +884,10 @@ struct CloudSyncTests {
         // fall through to a fresh page-1 query (which re-fetched page
         // 1 up to 100× while later pages — and, under wipe, turns past
         // 200 — never resolved).
-        #expect(throws: CloudSyncError.self) {
+        #expect(throws: CloudSyncError.failed(CloudSyncCopy.cursorUndecodable)) {
             try CloudTurnCursorCodec.decode(Data("not-a-cursor".utf8))
         }
-        #expect(throws: CloudSyncError.self) {
+        #expect(throws: CloudSyncError.failed(CloudSyncCopy.cursorUndecodable)) {
             try CloudTurnCursorCodec.decode(Data())
         }
     }
@@ -1374,8 +1389,25 @@ struct CloudSyncCopyTests {
     // forever), and transient network failures surfaced as permanent.
     @Test func classifiesCloudKitCodes() {
         #expect(CloudSyncCopy.error(for: .notAuthenticated) == .failed(CloudSyncCopy.unavailable(code: CKError.Code.notAuthenticated.rawValue)))
-        #expect(CloudSyncCopy.error(for: .networkUnavailable) == .retryable("CloudKit error \(CKError.Code.networkUnavailable.rawValue)"))
+        #expect(CloudSyncCopy.error(for: .networkUnavailable) == .retryable(CloudSyncCopy.noConnection(code: CKError.Code.networkUnavailable.rawValue)))
+        #expect(CloudSyncCopy.error(for: .networkFailure) == .retryable(CloudSyncCopy.noConnection(code: CKError.Code.networkFailure.rawValue)))
+        #expect(CloudSyncCopy.error(for: .zoneBusy) == .retryable(CloudSyncCopy.code(CKError.Code.zoneBusy.rawValue)))
         #expect(CloudSyncCopy.error(for: .serverRejectedRequest) == .failed(CloudSyncCopy.rejected(code: CKError.Code.serverRejectedRequest.rawValue)))
+    }
+
+    // catches (WP-103 review N1): a failure message that isn't a sentence --
+    // the wipe's step list appends "Run the wipe again." after it.
+    @Test func failureMessagesAreSentences() {
+        let messages = [
+            CloudSyncCopy.cursorUndecodable, CloudSyncCopy.cursorUnencodable, CloudSyncCopy.unexpectedData,
+            CloudSyncCopy.unexpected, // the wipe's message for any non-CloudKit error (review round 3, N3)
+            CloudSyncCopy.unavailable(code: 9), CloudSyncCopy.rejected(code: 15),
+        ]
+        for message in messages {
+            // Capitalized -- "iCloud" is spelled that way at a sentence start.
+            let capitalized = message.first?.isUppercase == true || message.hasPrefix("iCloud ")
+            #expect(capitalized && message.hasSuffix("."), "\(message)")
+        }
     }
 
     // catches: CloudKit internals reaching the status line -- every surfaced
