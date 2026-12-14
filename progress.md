@@ -8301,3 +8301,43 @@ The host scripts live on the Mac, not in this repo.
   actions.
 - **F9:** this goes at the bottom of stack #126, below #124 and #125.
 
+## WP-108 — Workout tools a small model gets right in one call
+
+Owner's device test after WP-107: "Review data from my last 4 runs and provide feedback on my
+technique" on-device. The trace showed "Looking through your Run workouts (last 4 days)" and
+"Reading workout 1":
+- the model read "last 4 runs" as `days: 4`, which held one run;
+- it took "workout 1" as the newest run, but numbers counted every type, so #1 was the Dec 13
+  walk and its figures went into the answer;
+- it never called `compareWorkouts`.
+
+The tools asked for more planning than the on-device model does.
+
+> Decided (owner): simpler tools; no Claude offer for technique questions.
+
+- `getWorkouts(type, count)`: no day window, so the window is always 30 days.
+  - Without a type, it lists the newest `count` workouts (≤ `GetWorkoutsTool.maxListed`, 12),
+    numbered across every type.
+  - With a type, it lists the newest `count` of that type (≤ `maxWithMeasurements`, 6),
+    numbered within the type. Each carries its figures, every measurement's average per
+    device, and cadence on foot (the WP-107 comparison, folded in).
+  - "My last 4 runs' technique" is one call.
+- `compareWorkouts` is removed: folded in above, and one less tool schema.
+- `getWorkoutDetail(type, number, measurement)`: with a type, the number counts within it, so
+  "Run 1" is the newest run. That is the reading the model already had.
+- `healthDataSent`'s getWorkouts entry names the measurement averages.
+  `TierConsentCopy.version` is 4, so cloud tiers ask again.
+- `chatToolSetID` is "wp108-chat-v5".
+
+**Tests:**
+- CoachKit: five tools, labels ("Looking through your last 4 Run workouts", "Reading Run 1"),
+  forwarding of type, clamped count (12 untyped, 6 typed), the detail's type, number and
+  measurement, and exclusion of a typed list.
+- App: list numbering and its note; a number counting within its type, plus no-such-workout
+  text; the newest of a type numbered within it; generic types mean every workout; a type's
+  list with per-device averages, cadence and the older note.
+
+Mutation-checked: the detail ignoring the type, global numbers in a typed list, the count
+ignored, no older note, a clamp ignoring the type, and the detail's type dropped each fail a
+test.
+

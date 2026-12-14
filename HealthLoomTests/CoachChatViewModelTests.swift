@@ -24,7 +24,7 @@ private struct WaitTimeout: Error {}
 extension CoachWorkoutQueries {
     /// The chat tests never exercise the workout tools (CoachWorkoutTextTests
     /// covers their answers).
-    static let noWorkouts = CoachWorkoutQueries(list: { _, _ in "" }, detail: { _, _ in "" }, compare: { _, _ in "" })
+    static let noWorkouts = CoachWorkoutQueries(list: { _, _ in "" }, detail: { _, _, _ in "" })
 }
 
 /// Structural fixture (round-3 item 12): owns the view model

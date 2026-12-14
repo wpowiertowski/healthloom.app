@@ -19,19 +19,19 @@ public nonisolated struct DaysArguments: Sendable {
     }
 }
 
-/// `getWorkouts`'s arguments (WP-107): the day window, plus an optional
-/// type, so "my runs" lists runs instead of the newest walks.
+/// `getWorkouts`'s arguments (WP-108): a type and how many. No day window:
+/// the on-device model read "my last 4 runs" as four days.
 @Generable
 public nonisolated struct WorkoutListArguments: Sendable {
-    @Guide(description: "Number of days to summarize, 1 to 30.")
-    public var days: Int
-
-    @Guide(description: "Optional: list only this type of workout -- the type of workout (for example Run, Walk, Ride, Swim, Strength Training). Leave empty for every type.")
+    @Guide(description: "Optional: only this type of workout (for example Run, Walk, Ride, Swim, Strength Training). Leave empty for every type.")
     public var type: String?
 
-    public init(days: Int, type: String? = nil) {
-        self.days = days
+    @Guide(description: "How many of the most recent workouts to list, 1 to 12 (up to 6 of one type). \"My last 4 runs\" is type Run, count 4.")
+    public var count: Int
+
+    public init(type: String? = nil, count: Int) {
         self.type = type
+        self.count = count
     }
 }
 

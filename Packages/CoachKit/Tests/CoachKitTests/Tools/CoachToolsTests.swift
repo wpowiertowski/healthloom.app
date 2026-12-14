@@ -79,23 +79,18 @@ private func excludeKeys(_ keys: [String], store: KnowledgeStore, in container: 
 /// for -- the reads themselves are the app's (HealthLoomTests cover them).
 @MainActor
 private final class WorkoutQueriesProbe {
-    var lists: [(days: Int, type: String?)] = []
-    var details: [(number: Int, measurement: String?)] = []
-    var comparisons: [(type: String, count: Int)] = []
+    var lists: [(type: String?, count: Int)] = []
+    var details: [(type: String?, number: Int, measurement: String?)] = []
 
     var queries: CoachWorkoutQueries {
         CoachWorkoutQueries(
-            list: { days, type in
-                self.lists.append((days, type))
-                return "list \(days)"
+            list: { type, count in
+                self.lists.append((type, count))
+                return "list \(count)"
             },
-            detail: { number, measurement in
-                self.details.append((number, measurement))
+            detail: { type, number, measurement in
+                self.details.append((type, number, measurement))
                 return "detail \(number)"
-            },
-            compare: { type, count in
-                self.comparisons.append((type, count))
-                return "compare \(type) \(count)"
             }
         )
     }
@@ -117,19 +112,18 @@ private final class ActivityProbe {
 @Suite("CoachTools wiring")
 @MainActor
 struct CoachToolsWiringTests {
-    @Test("all builds six named tools in order, each reporting its activity")
+    @Test("all builds five named tools in order, each reporting its activity")
     func buildsAllTools() throws {
         let (store, _) = try makeToolsStore()
         let tools: [any Tool] = CoachTools.all(store: store, workouts: WorkoutQueriesProbe().queries, activity: ActivityProbe().activity)
-        #expect(tools.map(\.name) == ["getSteps", "getRecentSleep", "getWorkouts", "getWorkoutDetail", "compareWorkouts", "getVitals"])
+        #expect(tools.map(\.name) == ["getSteps", "getRecentSleep", "getWorkouts", "getWorkoutDetail", "getVitals"])
         #expect(tools[0] is ReportingTool<GetStepsTool>)
         #expect(tools[1] is ReportingTool<GetRecentSleepTool>)
         #expect(tools[2] is ReportingTool<GetWorkoutsTool>)
         #expect(tools[3] is ReportingTool<GetWorkoutDetailTool>)
-        #expect(tools[4] is ReportingTool<CompareWorkoutsTool>)
-        #expect(tools[5] is ReportingTool<GetVitalsTool>)
+        #expect(tools[4] is ReportingTool<GetVitalsTool>)
         // The model sees the wrapped tool's own schema and description.
-        #expect(tools[3].description == GetWorkoutDetailTool.live(store: store, detail: { _, _ in "" }).description)
+        #expect(tools[3].description == GetWorkoutDetailTool.live(store: store, detail: { _, _, _ in "" }).description)
     }
 
     // catches (WP-93): a tool added without saying what health data it
@@ -157,20 +151,19 @@ struct CoachToolsWiringTests {
         _ = try await detail.call(arguments: .init(number: 2, measurement: "Ground contact time"))
         #expect(probe.events == ["began Reading workout 2 (ground contact time)", "ended Reading workout 2 (ground contact time)"])
 
-        // catches (WP-107): the trace and indicator not saying which type
-        // of workout was looked up, or how many were compared.
-        guard let list = tools[2] as? ReportingTool<GetWorkoutsTool>,
-              let compare = tools[4] as? ReportingTool<CompareWorkoutsTool> else {
-            Issue.record("workout tools aren't reporting")
+        // catches (WP-107/108): the trace and indicator not saying which type
+        // was looked up, how many, or which of the type's workouts was read.
+        guard let list = tools[2] as? ReportingTool<GetWorkoutsTool> else {
+            Issue.record("workout list isn't reporting")
             return
         }
-        _ = try await list.call(arguments: .init(days: 90, type: " Running "))
-        _ = try await list.call(arguments: .init(days: 7))
-        _ = try await compare.call(arguments: .init(type: "Running", count: 9))
+        _ = try await list.call(arguments: .init(type: " Run ", count: 40))
+        _ = try await list.call(arguments: .init(count: 40))
+        _ = try await detail.call(arguments: .init(type: "Run", number: 1))
         #expect(probe.events.filter { $0.hasPrefix("began") }.suffix(3) == [
-            "began Looking through your Running workouts (last \(GetWorkoutsTool.windowDays) days)",
-            "began Looking through your workouts (last 7 days)",
-            "began Comparing up to \(CompareWorkoutsTool.maxCount) of your Running workouts",
+            "began Looking through your last \(GetWorkoutsTool.maxWithMeasurements) Run workouts",
+            "began Looking through your last \(GetWorkoutsTool.maxListed) workouts",
+            "began Reading Run 1",
         ])
 
         struct Probe: Error {}
@@ -181,40 +174,27 @@ struct CoachToolsWiringTests {
 
     // catches: the list asked for more days than it numbers, or the detail
     // tool dropping the measurement (or passing a blank one as a name).
-    @Test("workout tools hand the app the clamped window, the number and the measurement")
+    @Test("workout tools hand the app the type, the clamped count, the number and the measurement")
     func workoutToolsForwardTheirArguments() async throws {
         let (store, _) = try makeToolsStore()
         let probe = WorkoutQueriesProbe()
         let list = GetWorkoutsTool.live(store: store, list: probe.queries.list)
         let detail = GetWorkoutDetailTool.live(store: store, detail: probe.queries.detail)
 
-        #expect(try await list.call(arguments: .init(days: 500)) == "list \(GetWorkoutsTool.windowDays)")
-        _ = try await list.call(arguments: .init(days: 0))
-        _ = try await list.call(arguments: .init(days: 30, type: " Running "))
-        _ = try await list.call(arguments: .init(days: 30, type: "  "))
+        #expect(try await list.call(arguments: .init(count: 500)) == "list \(GetWorkoutsTool.maxListed)")
+        _ = try await list.call(arguments: .init(count: 0))
+        _ = try await list.call(arguments: .init(type: " Run ", count: 4))
+        _ = try await list.call(arguments: .init(type: "Run", count: 40))
+        _ = try await list.call(arguments: .init(type: "  ", count: 40))
         _ = try await detail.call(arguments: .init(number: 2, measurement: " Ground contact time "))
-        _ = try await detail.call(arguments: .init(number: 3, measurement: "  "))
-        _ = try await detail.call(arguments: .init(number: 1))
+        _ = try await detail.call(arguments: .init(type: " Run ", number: 3, measurement: "  "))
+        _ = try await detail.call(arguments: .init(type: "  ", number: 1))
 
-        #expect(probe.lists.map(\.days) == [GetWorkoutsTool.windowDays, 1, 30, 30])
-        #expect(probe.lists.map(\.type) == [nil, nil, "Running", nil])
+        #expect(probe.lists.map(\.count) == [GetWorkoutsTool.maxListed, 1, 4, GetWorkoutsTool.maxWithMeasurements, GetWorkoutsTool.maxListed])
+        #expect(probe.lists.map(\.type) == [nil, nil, "Run", "Run", nil])
+        #expect(probe.details.map(\.type) == [nil, "Run", nil])
         #expect(probe.details.map(\.number) == [2, 3, 1])
         #expect(probe.details.map(\.measurement) == ["Ground contact time", nil, nil])
-    }
-
-    // catches (WP-107): the comparison asking the app for more workouts
-    // than fit on-device, none, or a blank type passed as a name.
-    @Test("compareWorkouts hands the app the type and a clamped count")
-    func compareForwardsItsArguments() async throws {
-        let (store, _) = try makeToolsStore()
-        let probe = WorkoutQueriesProbe()
-        let compare = CompareWorkoutsTool.live(store: store, compare: probe.queries.compare)
-        #expect(try await compare.call(arguments: .init(type: " Running ", count: 4)) == "compare Running 4")
-        _ = try await compare.call(arguments: .init(type: "Running", count: 40))
-        _ = try await compare.call(arguments: .init(type: "Running", count: 0))
-        _ = try await compare.call(arguments: .init(type: "  ", count: 2))
-        #expect(probe.comparisons.map(\.count) == [4, CompareWorkoutsTool.maxCount, 1, 2])
-        #expect(probe.comparisons.map(\.type) == ["Running", "Running", "Running", ""])
     }
 
     @Test("live tool output is the store summary, untransformed")
@@ -351,15 +331,16 @@ struct CoachToolsExclusionTests {
         let steps = try await GetStepsTool.live(store: store).call(arguments: .init(days: 7))
         #expect(steps == store.stepsSummary(days: 7))
         let probe = WorkoutQueriesProbe()
-        #expect(try await GetWorkoutsTool.live(store: store, list: probe.queries.list).call(arguments: .init(days: 7))
+        #expect(try await GetWorkoutsTool.live(store: store, list: probe.queries.list).call(arguments: .init(count: 7))
             == GetWorkoutsTool.excludedMessage)
         // catches: the detail tool reading workouts the user excluded.
         #expect(try await GetWorkoutDetailTool.live(store: store, detail: probe.queries.detail)
             .call(arguments: .init(number: 1, measurement: "heart rate")) == GetWorkoutDetailTool.excludedMessage)
-        // catches (WP-107): the comparison reading workouts the user excluded.
-        #expect(try await CompareWorkoutsTool.live(store: store, compare: probe.queries.compare)
-            .call(arguments: .init(type: "Running", count: 4)) == CompareWorkoutsTool.excludedMessage)
-        #expect(probe.lists.isEmpty && probe.details.isEmpty && probe.comparisons.isEmpty)
+        // catches (WP-108): a typed list -- measurement averages -- read
+        // for workouts the user excluded.
+        #expect(try await GetWorkoutsTool.live(store: store, list: probe.queries.list).call(arguments: .init(type: "Run", count: 4))
+            == GetWorkoutsTool.excludedMessage)
+        #expect(probe.lists.isEmpty && probe.details.isEmpty)
     }
 
     @Test("gate is false with no profile and empty keys")
@@ -431,7 +412,6 @@ struct ExclusionWritePathTests {
         #expect(GetRecentSleepTool.excludedMessage == CoachTools.excludedMessage(forTopic: "Sleep"))
         #expect(GetWorkoutsTool.excludedMessage == CoachTools.excludedMessage(forTopic: "Workout"))
         #expect(GetWorkoutDetailTool.excludedMessage == GetWorkoutsTool.excludedMessage)
-        #expect(CompareWorkoutsTool.excludedMessage == GetWorkoutsTool.excludedMessage)
         #expect(GetVitalsTool.excludedMessage == CoachTools.excludedMessage(forTopic: "Vitals"))
     }
 }

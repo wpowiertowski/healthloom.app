@@ -17,13 +17,17 @@ import FoundationModels
 public struct GetWorkoutDetailTool: Tool, Sendable {
     @Generable
     public nonisolated struct Arguments: Sendable {
-        @Guide(description: "The workout's number from getWorkouts; 1 is the most recent.")
+        @Guide(description: "Optional: the type of workout the number counts within, as passed to getWorkouts (for example Run). Leave empty when the number is from the list of every workout.")
+        public var type: String?
+
+        @Guide(description: "The workout's number from getWorkouts; 1 is the most recent (of that type, when a type is given).")
         public var number: Int
 
         @Guide(description: "Optional: one measurement named in the workout's overview (for example heart rate, running power, ground contact time) for its breakdown by distance and by minute. Leave empty for the overview.")
         public var measurement: String?
 
-        public init(number: Int, measurement: String? = nil) {
+        public init(type: String? = nil, number: Int, measurement: String? = nil) {
+            self.type = type
             self.number = number
             self.measurement = measurement
         }
@@ -44,23 +48,23 @@ public struct GetWorkoutDetailTool: Tool, Sendable {
 
     public static let excludedMessage = GetWorkoutsTool.excludedMessage
 
-    private let answer: @MainActor @Sendable (Int, String?) async throws -> String
+    private let answer: @MainActor @Sendable (String?, Int, String?) async throws -> String
 
-    public init(answer: @escaping @MainActor @Sendable (Int, String?) async throws -> String) {
+    public init(answer: @escaping @MainActor @Sendable (String?, Int, String?) async throws -> String) {
         self.answer = answer
     }
 
     public nonisolated func call(arguments: Arguments) async throws -> String {
-        try await answer(arguments.number, nonBlank(arguments.measurement))
+        try await answer(nonBlank(arguments.type), arguments.number, nonBlank(arguments.measurement))
     }
 
     public static func live(
         store: KnowledgeStore,
-        detail: @escaping @MainActor @Sendable (Int, String?) async throws -> String
+        detail: @escaping @MainActor @Sendable (String?, Int, String?) async throws -> String
     ) -> GetWorkoutDetailTool {
-        GetWorkoutDetailTool { number, measurement in
+        GetWorkoutDetailTool { type, number, measurement in
             try await store.gatedAnswer(coveredKeys: coveredKeys, excludedMessage: excludedMessage) {
-                try await detail(number, measurement)
+                try await detail(type, number, measurement)
             }
         }
     }

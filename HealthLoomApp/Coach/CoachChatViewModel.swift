@@ -90,7 +90,7 @@ final class CoachChatViewModel {
     /// a new tool set must bust the cached conversation session). Bump when
     /// the registered tools change -- nothing enforces this at compile
     /// time, so review the bump whenever `CoachTools.all(store:workouts:activity:)` changes.
-    static let chatToolSetID = "wp107-chat-v4"
+    static let chatToolSetID = "wp108-chat-v5"
 
     /// Newest turns kept in memory. The read is newest-first with a
     /// display-order reverse (WP-25 review #1): growth past the cap drops
