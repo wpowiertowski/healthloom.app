@@ -38,8 +38,8 @@ env:
   # Pinned so the project-drift job compares against a fixed generator —
   # see the comment on that job. Keep in lockstep with the version used
   # locally and with the committed HealthLoom.xcodeproj.
-  XCODEGEN_VERSION: "2.46.0"
-  XCODEGEN_SHA256: "4d9e34b62172d645eed6457cac13fc222569974098ef4ee9c3368bedf0196806"
+  XCODEGEN_VERSION: "2.49.1"
+  XCODEGEN_SHA256: "85a9fc411a8d0c1679093b9cd56f6cc4d6b360758eb8a0819cc730e10730f63b"
 
 jobs:
   # WP-38 launch gates: repo-wide source guards that fail fast on

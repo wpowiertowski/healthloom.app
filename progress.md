@@ -8062,3 +8062,39 @@ APIs send quota errors as 429 (not verified for this one), and a tab switch pops
 **Review round 2:** ships; F1, F3 ✅, F2 noted. R2-1: the later-page refusal test also reads
 a steps stream and expects its samples, so a refusal that stops every stream instead of
 skipping one (the reviewer's surviving M6) fails it. R2-2: the 429 claim is marked unverified.
+
+## WP-105 — XcodeGen 2.49.1, matching LumiVault
+
+The owner asked to move HealthLoom to the same XcodeGen as LumiVault (LumiVault #78):
+2.49.1, the current Homebrew release. 2.46.0 left a diff on every regeneration with
+Homebrew's xcodegen. `XCODEGEN_VERSION` and `XCODEGEN_SHA256` in ci.yml move together, and
+the project is regenerated in the same commit. The SHA-256 was computed locally from the
+release's xcodegen.zip and matches GitHub's published asset digest
+(85a9fc41…f63b, 5,801,222 bytes).
+
+Generated-output change: `LastUpgradeCheck` / `LastUpgradeVersion` 1430 → 1600 (project and
+scheme), and the scheme's BuildAction gains `buildArchitectures = "Automatic"`. That second
+one is a real scheme setting (XcodeGen 2.47): Override Architectures goes from "Use Target
+Settings" to "Match Run Destination", so a Release build to a specific destination (Profile)
+builds only that destination's architecture. Debug is unchanged. Archives are plausibly
+unaffected: iOS devices are arm64-only, and a generic destination still builds every
+architecture.
+
+Re-proven on 2.49.1: a test-action `storeKitConfiguration` still emits no TestAction
+reference. The key is ignored, and 2.49.1 warns `Unknown key "storeKitConfiguration" in
+schemes.HealthLoom.test` (the key exists only on `Scheme.Run`). The project.yml and
+TipStoreTests comments that rely on it now name both versions.
+
+**Review round 1 (ships; three lows and a nit taken):** F1: the project.yml note and this
+section claimed the test key lands as a duplicate LaunchAction reference. It doesn't, on
+2.46.0 or 2.49.1, because the key is ignored. (My probe counted the element's opening and
+closing tags.) F2: the note above names the Override Architectures change instead of
+calling the diff metadata only. F3: the Makefile no longer says Homebrew gives 2.45.4.
+F4 (nit, declined): raising `minimumXcodeGenVersion` to the pin would make a bare `xcodegen
+generate` with an older generator fail at once. But it would put the version in a second
+place that has to move with ci.yml (one pin, per the Makefile note and AGENTS.md §2), and
+`check-xcodegen` and the drift gate already catch an older generator.
+
+The checksum-verified local copy is at `~/Library/Caches/healthloom-xcodegen-2.49.1/` (the
+Makefile's `check-xcodegen` reads the pin from ci.yml). Homebrew's `xcodegen` is now 2.49.1
+too.
