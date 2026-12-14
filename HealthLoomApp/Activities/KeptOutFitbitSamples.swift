@@ -106,7 +106,9 @@ struct GoogleActivityReader: Sendable {
     /// streams `KeptOutFitbitSamples.streamsToFetch` picks. A stream whose
     /// read fails contributes nothing: half a line would read as the device
     /// stopping. A failure that would fail every stream the same way
-    /// (rate-limited, signed out, offline, cancelled) stops the rest.
+    /// (rate-limited, signed out, offline, cancelled) stops the rest. A
+    /// stream Google refuses or doesn't offer counts as complete and empty
+    /// (`StreamFailure.final`).
     func keptOutSamples(
         alongside healthSamples: [ActivitySample],
         from start: Date,
@@ -138,26 +140,27 @@ struct GoogleActivityReader: Sendable {
         case stopAll
     }
 
-    /// Whether a read error is the stream's final answer (WP-104): Google
-    /// refuses the type for this account or doesn't offer it, so reading it
-    /// again would fail the same way. It counts as complete and empty, so
-    /// the screen keeps the read instead of asking Google on every return.
-    static func isFinalForStream(_ error: GoogleHealthClientError) -> Bool {
-        switch error {
-        case .permissionDenied, .notAvailableFromGoogle:
-            true
-        case .rateLimited, .unauthorized, .transport, .cancelled, .server, .decodingFailed:
-            false
-        }
+    /// What a stream's read error means for the read (WP-104). One
+    /// exhaustive decision, so no check order can change the outcome.
+    enum StreamFailure: Equatable {
+        /// Google refuses the type for this account or doesn't offer it, so
+        /// reading it again would fail the same way. The stream counts as
+        /// complete and empty, and the screen keeps the read instead of
+        /// asking Google on every return.
+        case final
+        /// This stream alone failed: read the rest, and read it again next
+        /// time.
+        case skipStream
+        /// Every other stream would fail the same way (rate-limited, signed
+        /// out, offline, cancelled): stop, and read again next time.
+        case stopAll
     }
 
-    /// Whether a read error would fail every other stream too.
-    static func stopsEveryStream(_ error: GoogleHealthClientError) -> Bool {
+    static func failure(for error: GoogleHealthClientError) -> StreamFailure {
         switch error {
-        case .rateLimited, .unauthorized, .transport, .cancelled:
-            true
-        case .permissionDenied, .server, .decodingFailed, .notAvailableFromGoogle:
-            false
+        case .permissionDenied, .notAvailableFromGoogle: .final
+        case .server, .decodingFailed: .skipStream
+        case .rateLimited, .unauthorized, .transport, .cancelled: .stopAll
         }
     }
 
@@ -170,8 +173,17 @@ struct GoogleActivityReader: Sendable {
             do {
                 page = try await client.reconcile(type: type, since: start, until: end, pageToken: token)
             } catch {
-                if Self.isFinalForStream(error) { return .points([]) }
-                return Self.stopsEveryStream(error) ? .stopAll : .skipStream
+                switch Self.failure(for: error) {
+                case .final where token == nil:
+                    return .points([])
+                case .final, .skipStream:
+                    // A refusal after pages that read is a change mid-read,
+                    // not the stream's answer: read it again next time
+                    // (WP-104 review F1).
+                    return .skipStream
+                case .stopAll:
+                    return .stopAll
+                }
             }
             points += page.points
             token = page.nextPageToken

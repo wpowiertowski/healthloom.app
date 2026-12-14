@@ -273,7 +273,7 @@ import Testing
         private let lock = NSLock()
         var pages: [GoogleDataType: [Page]] = [:]
         var failing: [GoogleDataType: GoogleHealthClientError] = [:]
-        var failingPage: (type: GoogleDataType, token: String)?
+        var failingPage: (type: GoogleDataType, token: String, error: GoogleHealthClientError)?
         /// A type whose cursor never ends: every page points to another.
         var endlessType: GoogleDataType?
         private(set) var calls: [(GoogleDataType, String?)] = []
@@ -281,7 +281,7 @@ import Testing
         func reconcile(type: GoogleDataType, since: Date, until: Date, pageToken: String?) async throws(GoogleHealthClientError) -> Page {
             lock.withLock { calls.append((type, pageToken)) }
             if let error = failing[type] { throw error }
-            if let failingPage, failingPage.type == type, failingPage.token == pageToken { throw .server(status: 500) }
+            if let failingPage, failingPage.type == type, failingPage.token == pageToken { throw failingPage.error }
             if endlessType == type {
                 let next = (pageToken.flatMap(Int.init) ?? 0) + 1
                 let time = since.addingTimeInterval(Double(next) * 60)
@@ -383,8 +383,39 @@ import Testing
             #expect(result.isComplete, "\(final)")
             #expect(result.samples.map(\.metric) == [.steps], "\(final)")
         }
-        #expect(!GoogleActivityReader.isFinalForStream(.server(status: 500)))
-        #expect(!GoogleActivityReader.isFinalForStream(.decodingFailed("x")))
+    }
+
+    // catches (WP-104 review F1): a refusal on a later page -- after pages
+    // that read -- kept as the stream's final, empty answer, so the line
+    // never comes back for the screen's life.
+    @Test func aRefusalAfterPagesThatReadIsNotFinal() async {
+        let client = PagedClient()
+        client.pages[.heartRate] = [
+            Page(points: [Self.point(.heartRate, at: 1, ["bpm": 110])], nextPageToken: "1"),
+            Page(points: [Self.point(.heartRate, at: 2, ["bpm": 120])], nextPageToken: nil),
+        ]
+        client.failingPage = (.heartRate, "1", .permissionDenied)
+        let result = await read(client, [Self.watchHeartRate])
+        #expect(result.samples.isEmpty)
+        #expect(!result.isComplete)
+    }
+
+    // pin: each error's outcome. The functional tests above cover what
+    // each outcome does; this names which errors are final, skipped or
+    // stop the read -- a transient error counted as final would hide a
+    // line that would have come back.
+    @Test(arguments: [
+        (GoogleHealthClientError.permissionDenied, GoogleActivityReader.StreamFailure.final),
+        (.notAvailableFromGoogle, .final),
+        (.server(status: 500), .skipStream),
+        (.decodingFailed("x"), .skipStream),
+        (.rateLimited, .stopAll),
+        (.unauthorized, .stopAll),
+        (.transport("URLError"), .stopAll),
+        (.cancelled, .stopAll),
+    ])
+    func eachErrorHasOneOutcome(_ error: GoogleHealthClientError, _ outcome: GoogleActivityReader.StreamFailure) {
+        #expect(GoogleActivityReader.failure(for: error) == outcome)
     }
 
     // catches (review F7): a later page failing and the first page's points
@@ -395,7 +426,7 @@ import Testing
             Page(points: [Self.point(.heartRate, at: 1, ["bpm": 110])], nextPageToken: "1"),
             Page(points: [Self.point(.heartRate, at: 2, ["bpm": 120])], nextPageToken: nil),
         ]
-        client.failingPage = (.heartRate, "1")
+        client.failingPage = (.heartRate, "1", .server(status: 500))
         #expect(await read(client, [Self.watchHeartRate]).samples.isEmpty)
     }
 
@@ -434,7 +465,6 @@ import Testing
         #expect(result.samples.isEmpty)
         #expect(!result.isComplete)
         #expect(client.calls.map(\.0) == [.heartRate])
-        #expect(!GoogleActivityReader.stopsEveryStream(.server(status: 500)))
     }
 
     // catches: the kept-out Fitbit line merged into the Fitbit's Apple
