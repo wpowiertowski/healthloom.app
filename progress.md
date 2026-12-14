@@ -8036,3 +8036,29 @@ Sign in to iCloud (or lift the restriction)" instead of claiming "Not signed in"
 **Review round 3:** ships; N1, N2 ✅. N3: `failureMessagesAreSentences` now includes
 `CloudSyncCopy.unexpected` -- the message the wipe shows for any non-CloudKit error -- so
 dropping its period fails the test (the reviewer's surviving R4).
+
+## WP-104 — A Fitbit stream Google never gives is a final, empty answer
+
+Follow-up from the WP-99 review (R3-1): a stream Google refuses for the account
+(permission denied) or doesn't offer left the comparison read incomplete, so the
+activity detail asked Google again on every return. `GoogleActivityReader
+.failure(for:)` treats those two errors as the stream's final answer -- complete and
+empty -- so the read is kept for the screen's life; a transient failure (server error,
+decoding) still leaves it incomplete, and rate-limited/unauthorized/offline/cancelled
+still stop the rest.
+
+**Test:** both final errors give a complete read with the other stream's samples; a
+server or decoding error is not final. Mutation-checked: dropping the final-answer branch
+fails it.
+
+**Review round 1 (signed off, two lows taken):** F1: only a refusal on a stream's first
+page is final; one after pages that read is a change mid-read, so the stream is skipped and
+read again next time (`aRefusalAfterPagesThatReadIsNotFinal`). F3: the two Bool predicates
+whose order decided the outcome are one exhaustive `StreamFailure` (final / skip stream /
+stop all), pinned per error in `eachErrorHasOneOutcome`. F2 (every 403 maps to
+`.permissionDenied`, so a quota-style 403 would be kept as final) is logged: Google's newer
+APIs send quota errors as 429 (not verified for this one), and a tab switch pops the screen.
+
+**Review round 2:** ships; F1, F3 ✅, F2 noted. R2-1: the later-page refusal test also reads
+a steps stream and expects its samples, so a refusal that stops every stream instead of
+skipping one (the reviewer's surviving M6) fails it. R2-2: the 429 claim is marked unverified.
