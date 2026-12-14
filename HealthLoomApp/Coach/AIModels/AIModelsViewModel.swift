@@ -241,6 +241,11 @@ final class AIModelsViewModel {
     var isValidating = false
     /// Row-level failure with no sheet to host it (key delete, refresh).
     var bannerMessage: String?
+    /// WP-109: a cloud tier just turned on that the coach isn't using yet.
+    /// Its row offers to switch the coach to it -- turning a tier on never
+    /// switches it silently, and a chat left on On-device after enabling
+    /// Claude read as Claude being ignored.
+    private(set) var coachSwitchOffer: ModelTier?
 
     init(deps: Dependencies) {
         self.deps = deps
@@ -325,6 +330,7 @@ final class AIModelsViewModel {
     func setTurnedOn(_ turnedOn: Bool, for tier: ModelTier) {
         guard turnedOn else {
             deps.settings.setTurnedOn(false, for: tier)
+            if coachSwitchOffer == tier { coachSwitchOffer = nil }
             return
         }
         // WP-29 F3, decision (a): non-live rows are ladder documentation —
@@ -340,7 +346,28 @@ final class AIModelsViewModel {
             beginKeyEntry(for: tier)
             return
         }
+        turnOn(tier)
+    }
+
+    /// The one way a tier turns on -- directly, after consent, or after a
+    /// key is saved -- so each path offers it to the coach (WP-109).
+    private func turnOn(_ tier: ModelTier) {
         deps.settings.setTurnedOn(true, for: tier)
+        if tier != .onDevice, deps.settings.chatTier != tier {
+            coachSwitchOffer = tier
+        }
+    }
+
+    /// The offer accepted: the coach answers with the offered tier from its
+    /// next appearance (`CoachChatViewModel.onAppear` reads the pick).
+    func useOfferedTierForCoach() {
+        guard let tier = coachSwitchOffer else { return }
+        deps.settings.setChatTier(tier)
+        coachSwitchOffer = nil
+    }
+
+    func dismissCoachSwitchOffer() {
+        coachSwitchOffer = nil
     }
 
     func acceptConsent() {
@@ -359,7 +386,7 @@ final class AIModelsViewModel {
             sheet = .keyEntry(tier)
         } else {
             sheet = nil
-            deps.settings.setTurnedOn(true, for: tier)
+            turnOn(tier)
         }
     }
 
@@ -420,7 +447,7 @@ final class AIModelsViewModel {
             sheet = nil
             keyDraft = ""
             keyError = nil
-            deps.settings.setTurnedOn(true, for: tier)
+            turnOn(tier)
         case .invalidKey:
             keyError = KeyCheckCopy.invalidKey(provider)
         case .refused(let refusal):

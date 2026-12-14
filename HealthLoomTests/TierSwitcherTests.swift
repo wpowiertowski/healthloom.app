@@ -198,6 +198,36 @@ struct TierSwitcherTests {
         #expect(viewModel.enabledTierNames == "On-device · Apple cloud (PCC)")
     }
 
+    // catches (WP-109): the slot listing every enabled tier, which read as
+    // Claude answering while On-device did; or naming a tier that can't
+    // serve after Settings turned it off.
+    @Test("the tier slot names the tier that will answer")
+    func slotNamesTheAnsweringTier() throws {
+        let fixture = try makeViewModel()
+        let (viewModel, settings, gates) = fixture.values
+        enable(.claude, settings: settings, gates: gates)
+        #expect(viewModel.tierSlotName == ModelTier.onDevice.displayName)
+        #expect(viewModel.selectTier(.claude))
+        #expect(viewModel.tierSlotName == ModelTier.claude.displayName)
+        settings.setTurnedOn(false, for: .claude)
+        #expect(viewModel.tierSlotName == ModelTier.onDevice.displayName)
+    }
+
+    // catches (WP-109): the coach ignoring the tier picked in Settings (the
+    // offer after turning one on), or adopting a picked tier that can't
+    // serve.
+    @Test("the chat takes the tier picked in Settings when it next appears")
+    func chatAdoptsTheSettingsPick() throws {
+        let fixture = try makeViewModel()
+        let (viewModel, settings, gates) = fixture.values
+        settings.setChatTier(.claude)
+        viewModel.onAppear()
+        #expect(viewModel.selectedTier == .onDevice)
+        enable(.claude, settings: settings, gates: gates)
+        viewModel.onAppear()
+        #expect(viewModel.selectedTier == .claude)
+    }
+
     @Test("selecting a non-enabled tier fails and keeps the selection")
     func selectBlockedTierFails() throws {
         let fixture = try makeViewModel()

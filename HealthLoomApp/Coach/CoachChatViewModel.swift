@@ -164,13 +164,20 @@ final class CoachChatViewModel {
         ModelTier.allCases.filter { isTierEnabled($0) }
     }
 
-    /// Effectively-on tier display names for the tier slot ("On-device",
-    /// or "On-device · Apple cloud (PCC)" once a cloud tier is enabled).
-    /// Empty when nothing can serve (slot renders "Off"; the unavailable
-    /// banner carries the reason). Read live on every render -- no cache to
-    /// invalidate when Settings changes under this tab.
+    /// Effectively-on tier display names ("On-device · Apple cloud
+    /// (PCC)"): the tier menu's accessibility value. Read live on every
+    /// render -- no cache to invalidate when Settings changes under this tab.
     var enabledTierNames: String {
         enabledTiers.map(\.displayName).joined(separator: " · ")
+    }
+
+    /// The tier slot's text (WP-109): the tier that will answer, not the
+    /// enabled list -- "On-device · Claude (your key)" read as Claude
+    /// answering. "Off" when nothing can serve (the unavailable banner
+    /// carries the reason).
+    var tierSlotName: String {
+        let answering = isTierEnabled(selectedTier) ? selectedTier : enabledTiers.first
+        return answering?.displayName ?? "Off"
     }
 
     /// Whether `tier` can serve right now, read live (toggle + gate).
@@ -262,6 +269,11 @@ final class CoachChatViewModel {
     /// throwing contract promises (review #8).
     func onAppear() {
         reloadTurns()
+        // WP-109: a tier picked for the coach in Settings (the offer after
+        // turning it on) applies from the next appearance.
+        if let picked = deps.tierSettings.chatTier, picked != selectedTier, isTierEnabled(picked) {
+            selectedTier = picked
+        }
         // WP-32: Settings may have disabled the selection while chat was
         // unmounted (tab switches rebuild the view). Clamp quietly to the
         // first enabled tier — the menu/slot already communicate state, and

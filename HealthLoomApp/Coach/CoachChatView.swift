@@ -54,13 +54,24 @@ struct CoachChatView: View {
                     }
                 }
             } label: {
-                Text(viewModel.enabledTierNames.isEmpty ? "Off" : viewModel.enabledTierNames)
-                    .font(Theme.font(Theme.Step.caption, .medium, relativeTo: .caption))
-                    .foregroundStyle(Theme.secondary)
-                    // WP-37: 44pt target for the menu label (audit-small).
-                    .frame(minWidth: 44, minHeight: 44)
-                    .contentShape(Rectangle())
+                // WP-109: the tier that will answer, with a chevron when
+                // there's another to pick.
+                HStack(spacing: 4) {
+                    Text(viewModel.tierSlotName)
+                    if viewModel.enabledTiers.count > 1 {
+                        Image(systemName: "chevron.down")
+                            .imageScale(.small)
+                            .accessibilityHidden(true)
+                    }
+                }
+                .font(Theme.font(Theme.Step.caption, .medium, relativeTo: .caption))
+                .foregroundStyle(Theme.secondary)
+                // WP-37: 44pt target for the menu label (audit-small).
+                .frame(minWidth: 44, minHeight: 44)
+                .contentShape(Rectangle())
             }
+            .accessibilityLabel("Coach model: \(viewModel.tierSlotName)")
+            .accessibilityValue(viewModel.enabledTiers.count > 1 ? "Available: \(viewModel.enabledTierNames)" : "")
             // Identifier on the Menu (not the label Text): labeling
             // both reports the id twice and every lookup goes
             // ambiguous — the menu's own label still carries the

@@ -252,6 +252,45 @@ struct AIModelsViewModelTests {
         #expect(row.availability == .unavailable(reason: TierAvailability.needsConsent))
     }
 
+    // catches (WP-109): a cloud tier turned on -- directly, after consent,
+    // or after its key is saved -- left unused by a coach still on
+    // On-device with nothing saying so; the offer switching nothing, or
+    // lingering after the tier is turned off or the offer declined.
+    @Test("turning a cloud tier on offers it to the coach, on every path")
+    func turningOnOffersTheTierToTheCoach() async throws {
+        let ephemeral = try makeSuite()
+        let (viewModel, settings, _) = makeViewModel(suite: ephemeral.defaults, keys: InMemoryCloudKeyStore())
+        await viewModel.refresh()
+
+        viewModel.setTurnedOn(true, for: .privateCloudCompute)
+        #expect(viewModel.coachSwitchOffer == nil)
+        viewModel.acceptConsent()
+        #expect(viewModel.coachSwitchOffer == .privateCloudCompute)
+        viewModel.useOfferedTierForCoach()
+        #expect(settings.chatTier == .privateCloudCompute)
+        #expect(viewModel.coachSwitchOffer == nil)
+
+        // Already the coach's tier: no offer.
+        viewModel.setTurnedOn(false, for: .privateCloudCompute)
+        viewModel.setTurnedOn(true, for: .privateCloudCompute)
+        #expect(viewModel.coachSwitchOffer == nil)
+
+        viewModel.setTurnedOn(true, for: .claude)
+        viewModel.acceptConsent()
+        #expect(viewModel.coachSwitchOffer == nil)
+        viewModel.keyDraft = "sk-ant-test"
+        await viewModel.saveKey()
+        #expect(viewModel.coachSwitchOffer == .claude)
+        viewModel.setTurnedOn(false, for: .claude)
+        #expect(viewModel.coachSwitchOffer == nil)
+
+        viewModel.setTurnedOn(true, for: .claude)
+        #expect(viewModel.coachSwitchOffer == .claude)
+        viewModel.dismissCoachSwitchOffer()
+        #expect(viewModel.coachSwitchOffer == nil)
+        #expect(settings.chatTier == .privateCloudCompute)
+    }
+
     @Test("toggle-off keeps consent and key; re-enable skips both sheets")
     func toggleOffKeepsCredentials() async throws {
         let keys = InMemoryCloudKeyStore(values: [.claudeAPIKey: "sk-ant-test"])

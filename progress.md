@@ -8382,3 +8382,30 @@ the rest each fail a test.
 - **R2-N4:** the double blank line is gone.
 - **R2-N5:** the consent clause is in parentheses.
 
+## WP-109 — The coach header names the tier that answers, and Settings offers a new tier
+
+The owner turned Claude on in Settings, but the coach kept answering on-device. The header
+read "On-device · Claude (your key)", the list of enabled tiers, which looked like Claude
+answering. The chat stays on its picked tier (On-device by default) until a tier is chosen
+in the header's menu, and turning a tier on in Settings never switched it.
+
+- **Header:** names the tier that will answer (`CoachChatViewModel.tierSlotName`), with a
+  chevron when there is another to pick. Its accessibility label is "Coach model: X", and
+  its value lists the available tiers.
+- **Settings:** each path that turns a cloud tier on (toggle, accepted consent, saved key)
+  goes through `AIModelsViewModel.turnOn`. When the coach isn't already on that tier, its
+  row offers "Use X for the coach?" with *Not now* and *Use*. *Use* saves it as the
+  chat's tier. Turning the tier off clears the offer.
+- **Chat:** `onAppear` adopts a tier picked in Settings when it can serve.
+
+**Tests:**
+- Unit: the offer on the toggle, consent and key paths, none when the coach already uses
+  the tier, *Use* saving it, and off or *Not now* clearing it; the slot naming the answering
+  tier and falling back when it turns off; the chat adopting the Settings pick only when
+  enabled.
+- UI: `testTurningOnATierOffersItToTheCoach` (consent → *Use* → the Coach header names
+  PCC). `testChatSlotShowsOnlyEnabledTiers` reads the enabled tiers from the slot's
+  value.
+
+The owner OK'd the screenshots before the PR (offer row, header, menu).
+
