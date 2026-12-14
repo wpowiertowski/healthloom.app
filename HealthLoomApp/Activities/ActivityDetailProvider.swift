@@ -129,7 +129,8 @@ final class ActivityDetailProvider {
                     ActivitySample(
                         metric: metric, start: sample.startDate, end: sample.endDate,
                         value: sample.quantity.doubleValue(for: type.unit),
-                        origin: SleepSourceSelection.origin(of: sample)
+                        origin: SleepSourceSelection.origin(of: sample),
+                        isWorkoutTotal: MappedMetadata.isWorkoutAttachment(sample.metadata)
                     )
                 }
                 continuation.resume(returning: reduced)

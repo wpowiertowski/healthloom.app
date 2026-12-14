@@ -101,6 +101,23 @@ import Testing
         #expect(energySample?.quantity == HKQuantity(unit: .kilocalorie(), doubleValue: 300))
     }
 
+    // catches (WP-106): the activity detail's attachment check drifting
+    // from what `saveWorkout` stamps -- the workout total then counts on
+    // top of its own minutes again -- or a per-minute sample, or another
+    // app's sample with a look-alike external UUID, taken for one.
+    @Test func theAttachmentsItStampsReadAsWorkoutAttachments() async throws {
+        let mockBuilder = MockWorkoutBuilder()
+        let writer = HealthKitWriter(store: MockHealthStore(), workoutBuilderFactory: MockWorkoutBuilderFactory(builder: mockBuilder))
+        _ = try await writer.saveWorkout(Self.workout(distanceMeters: 5000, energyKilocalories: 300))
+
+        #expect(mockBuilder.lastAddedSamples.count == 2)
+        #expect(mockBuilder.lastAddedSamples.allSatisfy { MappedMetadata.isWorkoutAttachment($0.metadata) })
+        let minute = MappedMetadata(externalUUID: "point-1", externalID: "point-1", sourceDevice: "Fitbit Air")
+        #expect(!MappedMetadata.isWorkoutAttachment(minute.makeHKMetadataDictionary()))
+        #expect(!MappedMetadata.isWorkoutAttachment([HKMetadataKeyExternalUUID: "exercise-0001#energy"]))
+        #expect(!MappedMetadata.isWorkoutAttachment(nil))
+    }
+
     @Test func distanceAttachesUnderTheActivityTypesOwnBucket() async throws {
         // A 40 km bike ride must land in distanceCycling, never
         // distanceWalkingRunning (the pre-fix code stamped every workout's

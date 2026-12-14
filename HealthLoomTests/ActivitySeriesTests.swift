@@ -83,48 +83,81 @@ import Testing
         #expect(line.summary == .cumulative(total: 20))
     }
 
-    // catches (WP-106): a running total plotted in start order, so a long
+    static func workoutTotal(_ metric: ActivityMetric, _ value: Double, minutes: Double = 30) -> ActivitySample {
+        var total = sample(metric, at: 0, value, .fitbit, lasting: minutes * 60)
+        total.isWorkoutTotal = true
+        return total
+    }
+
+    static func minutes(_ metric: ActivityMetric, _ value: Double, _ range: Range<Int>, _ origin: SleepOrigin = .fitbit) -> [ActivitySample] {
+        range.map { sample(metric, at: Double($0), value, origin) }
+    }
+
+    // catches (WP-106): a running total plotted in start order -- a long
     // sample that starts first jumps the line to its end and the shorter
-    // samples after it draw the line back in time -- the zigzag on a
-    // Fitbit workout's energy and distance charts.
+    // ones draw it back in time (the zigzag on the owner's Fitbit workout)
+    // -- for another app's nested samples, which are both kept.
     @Test func aRunningTotalNeverRunsBackInTime() throws {
-        let workoutTotal = Self.sample(.distance, at: 0, 1600, .fitbit, lasting: 30 * 60)
-        let minutes = (0..<30).map { Self.sample(.distance, at: Double($0), 50, .fitbit) }
+        let long = Self.sample(.distance, at: 0, 6500, .otherApp, lasting: 30 * 60)
+        let inside = Self.sample(.distance, at: 5, 250, .otherApp)
         let line = try #require(
-            ActivitySeriesBuilder.series([workoutTotal] + minutes, from: Self.start, to: Self.end, units: .metric).first?.lines.first
+            ActivitySeriesBuilder.series([long, inside], from: Self.start, to: Self.end, units: .metric).first?.lines.first
         )
         let dates = line.points.map(\.date)
         #expect(dates == dates.sorted())
+        #expect(line.summary == .cumulative(total: 6.75))
+    }
+
+    // catches (WP-106): a synced workout's attached total counted on top
+    // of the per-minute samples that cover it (the owner's 314 kcal), or
+    // the minutes dropped instead of the total.
+    @Test func aCoveredWorkoutDrawsItsMinutesNotItsTotal() throws {
+        let samples = [Self.workoutTotal(.activeEnergy, 195)] + Self.minutes(.activeEnergy, 4, 0..<30)
+        let line = try #require(ActivitySeriesBuilder.series(samples, from: Self.start, to: Self.end, units: .metric).first?.lines.first)
+        #expect(line.summary == .cumulative(total: 120))
         #expect(line.points.map(\.value) == line.points.map(\.value).sorted())
     }
 
-    // catches (WP-106): a workout's energy or distance counted twice --
-    // the workout-long total HealthLoom attaches to the workout added on
-    // top of the same device's per-minute samples -- or a total with
-    // nothing finer dropped, or another device's samples dropping it.
-    @Test func aDevicesWorkoutTotalDoesNotAddToItsOwnMinutes() throws {
-        let workoutTotal = Self.sample(.activeEnergy, at: 0, 195, .fitbit, lasting: 30 * 60)
-        let minutes = (0..<30).map { Self.sample(.activeEnergy, at: Double($0), 4, .fitbit) }
-        let watchOnlyTotal = Self.sample(.activeEnergy, at: 0, 150, .appleWatch, lasting: 30 * 60)
-        let series = ActivitySeriesBuilder.series(
-            [workoutTotal, watchOnlyTotal] + minutes, from: Self.start, to: Self.end, units: .metric
-        )
-        let lines = try #require(series.first?.lines)
-        #expect(lines.map(\.origin) == [.appleWatch, .fitbit])
-        #expect(lines.map(\.summary) == [.cumulative(total: 150), .cumulative(total: 120)])
+    // catches (WP-106 review F2): a workout the minutes only partly cover
+    // drawn as the covered part's sum (a 1.6 km run shown as 0.5 km), or as
+    // the total plus the partial minutes.
+    @Test func aPartlyCoveredWorkoutDrawsItsTotal() throws {
+        let samples = [Self.workoutTotal(.distance, 1600)] + Self.minutes(.distance, 50, 0..<10)
+        let line = try #require(ActivitySeriesBuilder.series(samples, from: Self.start, to: Self.end, units: .metric).first?.lines.first)
+        #expect(line.summary == .cumulative(total: 1.6))
     }
 
-    // catches (WP-106): samples that only overlap -- neither inside the
-    // other -- taken for a total and its parts, losing one; or adjacent
-    // minutes taken for overlapping.
-    @Test func onlyASampleWithAnotherInsideItIsATotal() {
-        let first = Self.sample(.steps, at: 0, 10, lasting: 120)
-        let overlapping = Self.sample(.steps, at: 1, 20, lasting: 120)
-        let adjacent = Self.sample(.steps, at: 3, 30)
-        let total = Self.sample(.steps, at: 10, 99, lasting: 600)
-        let inside = Self.sample(.steps, at: 10, 7)
-        let kept = ActivitySeriesBuilder.withoutTotalsOfFinerSamples([total, adjacent, inside, overlapping, first])
-        #expect(kept.map(\.value) == [10, 20, 30, 7])
+    // catches (WP-106 decision): the coverage threshold drifting, or
+    // compared strictly, so a workout with 27 of 30 minutes draws its total.
+    @Test func ninetyPercentOfTheMinutesIsEnough() throws {
+        let atThreshold = [Self.workoutTotal(.steps, 3000)] + Self.minutes(.steps, 100, 0..<27)
+        let belowIt = [Self.workoutTotal(.steps, 3000)] + Self.minutes(.steps, 100, 0..<26)
+        let at = try #require(ActivitySeriesBuilder.series(atThreshold, from: Self.start, to: Self.end, units: .metric).first?.lines.first)
+        let below = try #require(ActivitySeriesBuilder.series(belowIt, from: Self.start, to: Self.end, units: .metric).first?.lines.first)
+        #expect(at.summary == .cumulative(total: 2700))
+        #expect(below.summary == .cumulative(total: 3000))
+    }
+
+    // catches: minutes that overlap each other (two copies of the same
+    // fifteen) counted twice toward coverage, so half a workout passes
+    // for all of it.
+    @Test func coverageCountsSharedTimeOnce() {
+        let total = Self.workoutTotal(.steps, 3000)
+        let doubled = Self.minutes(.steps, 100, 0..<15) + Self.minutes(.steps, 100, 0..<15)
+        #expect(ActivitySeriesBuilder.coverage(of: doubled, within: total) == 0.5)
+    }
+
+    // catches (WP-106 review F1): another device's samples, or the totals
+    // of workouts HealthLoom didn't sync, dropped or used to drop a total
+    // -- every line keeps its own record.
+    @Test func onlyAStampedTotalOnItsOwnLineIsReplaced() throws {
+        let samples = [Self.workoutTotal(.activeEnergy, 195)]
+            + Self.minutes(.activeEnergy, 4, 0..<30, .appleWatch)
+            + [Self.sample(.activeEnergy, at: 0, 150, .otherApp, lasting: 30 * 60)]
+            + Self.minutes(.activeEnergy, 1, 0..<30, .otherApp)
+        let lines = try #require(ActivitySeriesBuilder.series(samples, from: Self.start, to: Self.end, units: .metric).first?.lines)
+        #expect(lines.map(\.origin) == [.appleWatch, .fitbit, .otherApp])
+        #expect(lines.map(\.summary) == [.cumulative(total: 120), .cumulative(total: 195), .cumulative(total: 180)])
     }
 
     // catches: readings summarized from the thinned points (a sprint's
