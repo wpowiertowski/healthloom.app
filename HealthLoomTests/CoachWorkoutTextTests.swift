@@ -134,6 +134,15 @@ struct CoachWorkoutTextTests {
         #expect(Self.list([], type: "Yoga") == "No workouts in the last 30 days.")
     }
 
+    // catches (review R2-F2): "Workout" -- the title of kinds the app doesn't
+    // map -- offered as a type, which names nothing when passed back, so the
+    // model loops on it.
+    @Test func typesRecordedOfferOnlyTypesThatCanBePassed() {
+        let entries = [Self.entry("w1", "Workout"), Self.entry("run1", "Run", start: Self.daysAgo(1))]
+        #expect(CoachWorkoutText.typesRecorded(in: entries) == "Types recorded: Run (1).")
+        #expect(CoachWorkoutText.typesRecorded(in: [Self.entry("w1", "Workout")]) == "No named types recorded.")
+    }
+
     // catches (WP-107, review F3): a month of workouts listed in full --
     // more than the on-device model holds -- or a cut list not saying so,
     // or a typed one giving advice that hides more of them.
@@ -177,7 +186,9 @@ struct CoachWorkoutTextTests {
         ("Run", "Running", true), ("Run", "runs", true), ("Run", " RUNNING ", true), ("Outdoor Run", "running", true),
         ("Run", "jogging", true), ("Ride", "Cycling", true), ("Ride", "bike rides", true), ("Walk", "walks", true),
         ("Swim", "Swimming", true), ("Hike", "Hiking", true), ("Strength Training", "strength", true), ("HIIT", "hiit", true),
+        ("Rowing", "Rowing", true), ("Stair Climbing", "climbing", true), ("Strength Training", "Strength Training", true),
         ("Rowing", "run", false), ("Workout", "running workouts", false), ("Walk", "Run", false), ("Walk", "Hiking", false),
+        ("Core Training", "Strength Training", false), ("HIIT", "interval training", false),
     ])
     func aTypeMatchesTheWorkoutsItNames(_ title: String, _ type: String, _ expected: Bool) {
         let words = CoachWorkoutText.typeWords(type) ?? []

@@ -95,10 +95,13 @@ enum CoachWorkoutText {
         return named.isEmpty ? nil : Set(named.map(kindWord))
     }
 
-    /// Whether `entry`'s title shares a whole word with `words` -- "runs"
-    /// finds Run and Outdoor Run, never Rowing, and "all" finds nothing.
+    /// Whether `entry`'s title and `words` name the same kind: all of one
+    /// side's words in the other's -- "runs" finds Run and Outdoor Run, never
+    /// Rowing, and "Strength Training" never finds Core Training (review
+    /// R2-F1: a shared "training" alone isn't the same kind).
     static func matches(_ entry: ActivityEntry, words: Set<String>) -> Bool {
-        !kindWords(entry.title).isDisjoint(with: words)
+        let title = kindWords(entry.title)
+        return words.isSubset(of: title) || title.isSubset(of: words)
     }
 
     private static func kindWords(_ text: String) -> Set<String> {
@@ -134,9 +137,12 @@ enum CoachWorkoutText {
     }
 
     /// "Types recorded: Walk (69), Run (7)." -- the titles to pass as a type.
+    /// A title that names no type ("Workout", for kinds the app doesn't
+    /// map) is left out: passed back, it would list everything (review R2-F2).
     static func typesRecorded(in entries: [ActivityEntry]) -> String {
         var counts: [String: Int] = [:]
-        for entry in entries { counts[entry.title, default: 0] += 1 }
+        for entry in entries where typeWords(entry.title) != nil { counts[entry.title, default: 0] += 1 }
+        guard !counts.isEmpty else { return "No named types recorded." }
         let types = counts.sorted { $0.value == $1.value ? $0.key < $1.key : $0.value > $1.value }
             .map { "\($0.key) (\($0.value))" }
             .joined(separator: ", ")

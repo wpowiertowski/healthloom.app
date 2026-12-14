@@ -8220,3 +8220,16 @@ turn log not reset, and tool calls not saved each fail a test.
 Mutation-checked: synonyms dropped, generic words kept, supplement figures kept, the cut
 note's hint kept, cadence for any family, and no cadence each fail a test.
 
+**Review round 2 (ship after XS follow-ups; taken):**
+- **R2-F1:** a type and a title match only when all of one's words are in the other's.
+  Before, "Strength Training" found Core Training through "training", and "interval
+  training" found both and not HIIT.
+- **R2-F2:** recorded types leave out titles that name no type ("Workout", for kinds the
+  app doesn't map). Passed back, it listed everything and the model looped.
+- **R2-F3:** tests pin title roots: Rowing/Rowing, Stair Climbing/climbing.
+- **N9:** the failed-turn log of lookups is `.private`.
+- **N7, N8 noted:** Google's titles for unlinked sessions are unknown, and the no-match
+  answer lists the recorded titles so the model can retry. Cadence counts pauses.
+- **Mutation-checked:** an any-shared-word match, unrooted titles, and "Workout" offered
+  as a type each fail a test.
+

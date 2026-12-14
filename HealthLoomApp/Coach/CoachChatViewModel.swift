@@ -500,12 +500,12 @@ final class CoachChatViewModel {
     }
 
     /// Review F7: a turn that fails with nothing to save keeps no trace, so
-    /// what it looked up goes to the log. The labels hold no health values
-    /// (a type, a day count, a workout number, a measurement name).
+    /// what it looked up goes to the log -- private: the labels carry the
+    /// model's free text (review N9).
     private func logLookups(ofFailedTurnWith error: Error) {
         guard draft.isEmpty, !turnToolCalls.isEmpty else { return }
         Self.logger.notice(
-            "Coach turn failed (\(String(describing: type(of: error)), privacy: .public)) after: \(self.turnToolCalls.joined(separator: "; "), privacy: .public)"
+            "Coach turn failed (\(String(describing: type(of: error)), privacy: .public)) after: \(self.turnToolCalls.joined(separator: "; "), privacy: .private)"
         )
     }
 
