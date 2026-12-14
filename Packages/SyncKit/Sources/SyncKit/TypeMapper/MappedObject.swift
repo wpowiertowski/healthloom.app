@@ -112,6 +112,18 @@ extension TypeMapper {
 
 #if canImport(HealthKit)
 extension MappedMetadata {
+    /// Whether `metadata` is a workout's distance or energy attachment
+    /// `HealthKitWriter.saveWorkout` stamped -- one sample spanning the
+    /// workout, alongside the same device's per-minute samples (WP-106).
+    /// Read from the same role stamp the cleanup deletes by, so writing
+    /// and reading can't drift apart. Another app's sample never has
+    /// `externalIDKey`, so it is never one.
+    nonisolated public static func isWorkoutAttachment(_ metadata: [String: Any]?) -> Bool {
+        guard let base = externalID(in: metadata),
+              let uuid = metadata?[HKMetadataKeyExternalUUID] as? String else { return false }
+        return workoutAttachmentRoles.contains { suffixedUUID(base: base, role: $0) == uuid }
+    }
+
     /// Internal (not `fileprivate`, as of WP-12) rather than `public`: this
     /// is an implementation detail of turning a `Mapped*` decision into a
     /// real HealthKit metadata dictionary, needed both here (for

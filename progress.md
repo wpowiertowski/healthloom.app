@@ -8098,3 +8098,54 @@ place that has to move with ci.yml (one pin, per the Makefile note and AGENTS.md
 The checksum-verified local copy is at `~/Library/Caches/healthloom-xcodegen-2.49.1/` (the
 Makefile's `check-xcodegen` reads the pin from ci.yml). Homebrew's `xcodegen` is now 2.49.1
 too.
+
+## WP-106 — A running-total chart never runs back in time or counts a workout twice
+
+The owner saw a Fitbit workout's Active energy and Distance lines zigzag: up to about
+200 kcal at the workout's end, back to its start, then up again to 314. The cause is that
+`HealthKitWriter.saveWorkout` attaches the workout's energy and distance as one sample
+spanning the workout, and the same device's per-minute samples cover the same minutes. The
+detail summed both, so the headline counted the workout twice. It also plotted the
+running total in start order at each sample's end, so the long sample jumped the line to
+the end and the minutes drew it back.
+
+**Review round 1 (does not ship; reworked):** F1 (high): the first fix found the total by
+shape ("a sample with another inside it") on a line keyed by origin. `.otherApp` mixes
+the iPhone, third-party apps and manual entries, so another app's 7 km workout total
+was dropped because one 20 m iPhone sample sat inside it. The total is now found by
+HealthLoom's own stamp: `MappedMetadata.isWorkoutAttachment` reads the `#distance` /
+`#energy` role `saveWorkout` stamps, from the same constants the cleanup deletes by. The
+detail marks those samples `isWorkoutTotal`. F4/F5 (equal spans, zero-length samples)
+are moot with it.
+
+F2/F3 needed an owner decision. The minutes can cover only part of a workout (a short
+overlap with a watch workout, or streams still catching up), and their sum needn't match
+the workout's own figure, which the list row and panel show.
+
+> Decided (owner): the minutes when they cover at least 90% of the workout
+> (`ActivitySeriesBuilder.minuteCoverage`), else the workout's total. One or the other,
+> never mixed.
+
+`oneRecordPerWorkout` applies this per line. Coverage is the union of the minutes' spans,
+so overlapping minutes count once. The running total plots in end order, so another
+app's nested samples (both kept) can't run the line back in time. F6: the tests pin the
+zigzag with a summary check, the threshold at 27 vs 26 of 30 minutes, the union, a
+partly covered workout, and other lines left alone. A SyncKit test pins the stamp and
+the reader together. Mutation-checked: end-order sort, `>=` threshold, union, stamp-only,
+dropping the partial minutes, and a suffix-only stamp check each fail a test. F7: the
+cumulative case no longer sorts by start for nothing. F8: two doc comments are reworded.
+
+**Review round 2 (ships; two lows and a nit taken):** R2-F1: coverage is measured up to
+the window's end, so a Fitbit workout running past another activity's window draws its
+in-window minutes, not its whole total. R2-F2: the detail's HealthKit-to-sample mapping is
+`ActivityDetailProvider.activitySample`, and a test pins that it marks only a stamped
+attachment. Before this, dropping the flag passed every test. R2-F3: tests pin a minute
+running past the workout's end (clipped at it) and a sample starting as the workout ends
+(not one of its minutes), and drop an assertion that could never fail. Each of the
+reviewer's surviving mutants, plus an unclipped window, now fails a test.
+
+**Follow-up (review F9, plausible, pre-existing; its own WP):**
+HealthKit sums one source's overlapping samples, so
+Apple Health's own daily energy and distance may count such a workout twice too: the
+workout-long attachment plus the per-minute samples, both written by HealthLoom. Needs a
+device check of Health's samples for a synced Fitbit workout.

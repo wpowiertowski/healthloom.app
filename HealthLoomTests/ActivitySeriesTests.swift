@@ -9,6 +9,7 @@ import CoreLocation
 import CoreModel
 import Foundation
 import GoogleHealthClient
+import HealthKit
 import SwiftData
 import SyncKit
 import Testing
@@ -81,6 +82,129 @@ import Testing
         #expect(line.points.map(\.value) == [0, 4, 14, 20])
         #expect(line.points.first?.date == Self.start)
         #expect(line.summary == .cumulative(total: 20))
+    }
+
+    static func workoutTotal(_ metric: ActivityMetric, _ value: Double, minutes: Double = 30) -> ActivitySample {
+        var total = sample(metric, at: 0, value, .fitbit, lasting: minutes * 60)
+        total.isWorkoutTotal = true
+        return total
+    }
+
+    static func minutes(_ metric: ActivityMetric, _ value: Double, _ range: Range<Int>, _ origin: SleepOrigin = .fitbit) -> [ActivitySample] {
+        range.map { sample(metric, at: Double($0), value, origin) }
+    }
+
+    // catches (WP-106): a running total plotted in start order -- a long
+    // sample that starts first jumps the line to its end and the shorter
+    // ones draw it back in time (the zigzag on the owner's Fitbit workout)
+    // -- for another app's nested samples, which are both kept.
+    @Test func aRunningTotalNeverRunsBackInTime() throws {
+        let long = Self.sample(.distance, at: 0, 6500, .otherApp, lasting: 30 * 60)
+        let inside = Self.sample(.distance, at: 5, 250, .otherApp)
+        let line = try #require(
+            ActivitySeriesBuilder.series([long, inside], from: Self.start, to: Self.end, units: .metric).first?.lines.first
+        )
+        let dates = line.points.map(\.date)
+        #expect(dates == dates.sorted())
+        #expect(line.summary == .cumulative(total: 6.75))
+    }
+
+    // catches (WP-106): a synced workout's attached total counted on top
+    // of the per-minute samples that cover it (the owner's 314 kcal), or
+    // the minutes dropped instead of the total.
+    @Test func aCoveredWorkoutDrawsItsMinutesNotItsTotal() throws {
+        let samples = [Self.workoutTotal(.activeEnergy, 195)] + Self.minutes(.activeEnergy, 4, 0..<30)
+        let line = try #require(ActivitySeriesBuilder.series(samples, from: Self.start, to: Self.end, units: .metric).first?.lines.first)
+        #expect(line.summary == .cumulative(total: 120))
+    }
+
+    // catches (WP-106 review F2): a workout the minutes only partly cover
+    // drawn as the covered part's sum (a 1.6 km run shown as 0.5 km), or as
+    // the total plus the partial minutes.
+    @Test func aPartlyCoveredWorkoutDrawsItsTotal() throws {
+        let samples = [Self.workoutTotal(.distance, 1600)] + Self.minutes(.distance, 50, 0..<10)
+        let line = try #require(ActivitySeriesBuilder.series(samples, from: Self.start, to: Self.end, units: .metric).first?.lines.first)
+        #expect(line.summary == .cumulative(total: 1.6))
+    }
+
+    // catches (WP-106 decision): the coverage threshold drifting, or
+    // compared strictly, so a workout with 27 of 30 minutes draws its total.
+    @Test func ninetyPercentOfTheMinutesIsEnough() throws {
+        let atThreshold = [Self.workoutTotal(.steps, 3000)] + Self.minutes(.steps, 100, 0..<27)
+        let belowIt = [Self.workoutTotal(.steps, 3000)] + Self.minutes(.steps, 100, 0..<26)
+        let at = try #require(ActivitySeriesBuilder.series(atThreshold, from: Self.start, to: Self.end, units: .metric).first?.lines.first)
+        let below = try #require(ActivitySeriesBuilder.series(belowIt, from: Self.start, to: Self.end, units: .metric).first?.lines.first)
+        #expect(at.summary == .cumulative(total: 2700))
+        #expect(below.summary == .cumulative(total: 3000))
+    }
+
+    // catches: minutes that overlap each other (two copies of the same
+    // fifteen) counted twice toward coverage, so half a workout passes
+    // for all of it.
+    @Test func coverageCountsSharedTimeOnce() {
+        let total = Self.workoutTotal(.steps, 3000)
+        let doubled = Self.minutes(.steps, 100, 0..<15) + Self.minutes(.steps, 100, 0..<15)
+        #expect(ActivitySeriesBuilder.coverage(of: doubled, from: total.start, to: total.end) == 0.5)
+    }
+
+    // catches (review R2-F2): the detail losing the stamp when it reads
+    // Health -- every synced workout then counts twice again -- or marking
+    // a per-minute sample as a workout total.
+    @Test func theDetailMarksOnlyASyncedWorkoutsAttachedTotal() {
+        func read(_ externalUUID: String, externalID: String) -> ActivitySample {
+            let sample = HKQuantitySample(
+                type: HKQuantityType(.activeEnergyBurned),
+                quantity: HKQuantity(unit: .kilocalorie(), doubleValue: 195),
+                start: Self.start, end: Self.start.addingTimeInterval(1800),
+                metadata: [HKMetadataKeyExternalUUID: externalUUID, MappedMetadata.externalIDKey: externalID]
+            )
+            return ActivityDetailProvider.activitySample(sample, metric: .activeEnergy, unit: .kilocalorie())
+        }
+        let attached = MappedMetadata.suffixedUUID(base: "exercise-1", role: MappedMetadata.workoutEnergyRole)
+        #expect(read(attached, externalID: "exercise-1").isWorkoutTotal)
+        #expect(read(attached, externalID: "exercise-1").value == 195)
+        #expect(!read("point-1", externalID: "point-1").isWorkoutTotal)
+    }
+
+    // catches (review R2-F3): a minute running past the workout's end
+    // counted beyond it, so 26.5 minutes of 30 pass for 27.
+    @Test func coverageStopsAtTheWorkoutsEnd() {
+        let total = Self.workoutTotal(.steps, 3000)
+        let parts = Self.minutes(.steps, 100, 0..<26) + [Self.sample(.steps, at: 29.5, 100, .fitbit)]
+        #expect(ActivitySeriesBuilder.coverage(of: parts, from: total.start, to: total.end) == 1590.0 / 1800)
+    }
+
+    // catches (review R2-F3): a sample starting as the workout ends taken
+    // for one of its minutes and dropped with them.
+    @Test func aSampleStartingAsTheWorkoutEndsIsNotOneOfItsMinutes() throws {
+        let after = Self.sample(.distance, at: 30, 250, .fitbit)
+        let samples = [Self.workoutTotal(.distance, 1500), after] + Self.minutes(.distance, 50, 0..<10)
+        let line = try #require(ActivitySeriesBuilder.series(samples, from: Self.start, to: Self.end, units: .metric).first?.lines.first)
+        #expect(line.summary == .cumulative(total: 1.75))
+    }
+
+    // catches (review R2-F1): a Fitbit workout running past another
+    // activity's window measured against its whole span -- its window's
+    // minutes then fall short and the whole workout's total is drawn.
+    @Test func aWorkoutRunningPastTheWindowIsMeasuredInsideIt() throws {
+        var total = Self.sample(.activeEnergy, at: 50, 300, .fitbit, lasting: 60 * 60)
+        total.isWorkoutTotal = true
+        let samples = [total] + Self.minutes(.activeEnergy, 5, 50..<60)
+        let line = try #require(ActivitySeriesBuilder.series(samples, from: Self.start, to: Self.end, units: .metric).first?.lines.first)
+        #expect(line.summary == .cumulative(total: 50))
+    }
+
+    // catches (WP-106 review F1): another device's samples, or the totals
+    // of workouts HealthLoom didn't sync, dropped or used to drop a total
+    // -- every line keeps its own record.
+    @Test func onlyAStampedTotalOnItsOwnLineIsReplaced() throws {
+        let samples = [Self.workoutTotal(.activeEnergy, 195)]
+            + Self.minutes(.activeEnergy, 4, 0..<30, .appleWatch)
+            + [Self.sample(.activeEnergy, at: 0, 150, .otherApp, lasting: 30 * 60)]
+            + Self.minutes(.activeEnergy, 1, 0..<30, .otherApp)
+        let lines = try #require(ActivitySeriesBuilder.series(samples, from: Self.start, to: Self.end, units: .metric).first?.lines)
+        #expect(lines.map(\.origin) == [.appleWatch, .fitbit, .otherApp])
+        #expect(lines.map(\.summary) == [.cumulative(total: 120), .cumulative(total: 195), .cumulative(total: 180)])
     }
 
     // catches: readings summarized from the thinned points (a sprint's

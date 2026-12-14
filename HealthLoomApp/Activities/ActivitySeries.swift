@@ -156,6 +156,10 @@ nonisolated struct ActivitySample: Equatable, Sendable {
     /// Apple Health (`WatchConflictResolver`), so nothing in the app uses
     /// them -- they're plotted for comparison only.
     var keptOutOfAppleHealth = false
+    /// WP-106: a workout's distance or energy as HealthLoom attached it --
+    /// one sample spanning the workout (`MappedMetadata.isWorkoutAttachment`),
+    /// alongside the same device's per-minute samples.
+    var isWorkoutTotal = false
 }
 
 /// One plotted point, in display units.
@@ -164,8 +168,8 @@ nonisolated struct ActivitySeriesPoint: Equatable, Sendable {
     let value: Double
 }
 
-/// A line's headline figures, from every sample (not the thinned points,
-/// so a spike the plot smooths still shows as the maximum).
+/// A line's headline figures, from every sample the line keeps (not the
+/// thinned points, so a spike the plot smooths still shows as the maximum).
 nonisolated enum ActivitySeriesSummary: Equatable, Sendable {
     case sampled(average: Double, minimum: Double, maximum: Double)
     case cumulative(total: Double)
@@ -272,10 +276,9 @@ nonisolated enum ActivitySeriesBuilder {
         metric: ActivityMetric, origin: SleepOrigin, keptOut: Bool, samples: [ActivitySample], start: Date, end: Date,
         units: UnitPreferences
     ) -> ActivitySeriesLine {
-        let sorted = samples.sorted { $0.start < $1.start }
         switch metric.style {
         case .sampled:
-            let points = sorted.map { ActivitySeriesPoint(date: $0.start, value: metric.displayValue($0.value, units: units)) }
+            let points = samples.sorted { $0.start < $1.start }.map { ActivitySeriesPoint(date: $0.start, value: metric.displayValue($0.value, units: units)) }
             let values = points.map(\.value)
             let summary = ActivitySeriesSummary.sampled(
                 average: values.reduce(0, +) / Double(values.count),
@@ -289,10 +292,12 @@ nonisolated enum ActivitySeriesBuilder {
                 summary: summary
             )
         case .cumulative:
-            // The running total at each sample's end, from zero at the start.
+            // The running total at each sample's end, from zero at the start,
+            // in end order: a long sample that starts before shorter ones
+            // end would otherwise run the line back in time (WP-106).
             var total = 0.0
             var points = [ActivitySeriesPoint(date: start, value: 0)]
-            for sample in sorted {
+            for sample in oneRecordPerWorkout(samples, until: end).sorted(by: { $0.end < $1.end }) {
                 total += metric.displayValue(sample.value, units: units)
                 points.append(ActivitySeriesPoint(date: min(sample.end, end), value: total))
             }
@@ -303,6 +308,57 @@ nonisolated enum ActivitySeriesBuilder {
                 summary: .cumulative(total: total)
             )
         }
+    }
+
+    /// The share of a workout the per-minute samples must cover for the
+    /// line to draw them instead of the workout's total (WP-106).
+    static let minuteCoverage = 0.9
+
+    /// A line's amounts with one record per workout HealthLoom synced
+    /// (WP-106). Such a workout carries its distance and energy twice:
+    /// the total attached to it, and the device's per-minute samples for
+    /// the same minutes. Counting both adds the workout twice.
+    ///
+    /// > Decided (owner, WP-106 review): the minutes when they cover at
+    /// > least `minuteCoverage` of the workout, else the total. One record
+    /// > or the other is drawn, never both mixed.
+    ///
+    /// Only stamped totals are considered, so another app's long sample
+    /// with something inside it is never dropped. Coverage is measured up
+    /// to `end`, the window's: a workout running past it only has its
+    /// window's minutes on the line (review R2-F1).
+    static func oneRecordPerWorkout(_ samples: [ActivitySample], until end: Date) -> [ActivitySample] {
+        var dropped = IndexSet()
+        for index in samples.indices where samples[index].isWorkoutTotal {
+            let total = samples[index]
+            let minutes = samples.indices.filter {
+                !samples[$0].isWorkoutTotal && samples[$0].start >= total.start && samples[$0].start < total.end
+            }
+            if coverage(of: minutes.map { samples[$0] }, from: total.start, to: min(total.end, end)) >= minuteCoverage {
+                dropped.insert(index)
+            } else {
+                dropped.formUnion(IndexSet(minutes))
+            }
+        }
+        return samples.indices.filter { !dropped.contains($0) }.map { samples[$0] }
+    }
+
+    /// The share of `start ..< end` that `parts` cover, counting time two
+    /// parts share once.
+    static func coverage(of parts: [ActivitySample], from start: Date, to end: Date) -> Double {
+        let span = end.timeIntervalSince(start)
+        guard span > 0 else { return parts.isEmpty ? 0 : 1 }
+        var covered = 0.0
+        var reach = start
+        for part in parts.sorted(by: { $0.start < $1.start }) {
+            let from = max(part.start, reach)
+            let to = min(part.end, end)
+            if to > from {
+                covered += to.timeIntervalSince(from)
+                reach = to
+            }
+        }
+        return covered / span
     }
 
     /// At most `maxPointsPerLine` points: the window splits into that many
