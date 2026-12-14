@@ -51,10 +51,11 @@ public struct GetWorkoutsTool: Tool, Sendable {
 
     /// Most workouts of one type listed with their measurement averages --
     /// six fit the on-device context (WP-107 review F4).
-    nonisolated public static let maxWithMeasurements = 6
+    nonisolated static let maxWithMeasurements = 6
 
-    /// `count` clamped to what a list of `type` (or of every type) holds.
-    nonisolated public static func clampedCount(_ count: Int, type: String?) -> Int {
+    /// `count` clamped to what a list of `type` (a named type, or nil for
+    /// every type) holds.
+    nonisolated static func clampedCount(_ count: Int, type: String?) -> Int {
         Clamping.window(count, maximum: type == nil ? maxListed : maxWithMeasurements)
     }
 
@@ -62,9 +63,10 @@ public struct GetWorkoutsTool: Tool, Sendable {
 
     public nonisolated var description: String {
         "Lists the user's most recent workouts, newest first and numbered. With a type (runs, walks, rides), it lists "
-            + "only that type and gives each workout the average of every measurement each device recorded -- heart rate, "
-            + "pace, cadence, stride length, ground contact time, vertical oscillation, power -- for technique, form and "
-            + "progress. Pass the same type and a number to getWorkoutDetail for one workout in full."
+            + "only that type, numbered within it (1 is the most recent run), each with the average of every measurement "
+            + "each device recorded -- heart rate, pace, cadence, stride length, ground contact time, vertical oscillation, "
+            + "power -- for technique, form and progress. For one workout in full, pass getWorkoutDetail its number and the "
+            + "type you listed with (none if you listed every type)."
     }
 
     /// Profile keys whose exclusion silences this tool (D7/D8 -- see
@@ -83,7 +85,7 @@ public struct GetWorkoutsTool: Tool, Sendable {
     }
 
     public nonisolated func call(arguments: Arguments) async throws -> String {
-        let type = nonBlank(arguments.type)
+        let type = WorkoutType.named(arguments.type)
         return try await answer(type, Self.clampedCount(arguments.count, type: type))
     }
 

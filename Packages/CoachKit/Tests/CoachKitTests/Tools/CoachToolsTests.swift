@@ -161,8 +161,8 @@ struct CoachToolsWiringTests {
         _ = try await list.call(arguments: .init(count: 40))
         _ = try await detail.call(arguments: .init(type: "Run", number: 1))
         #expect(probe.events.filter { $0.hasPrefix("began") }.suffix(3) == [
-            "began Looking through your last \(GetWorkoutsTool.maxWithMeasurements) Run workouts",
-            "began Looking through your last \(GetWorkoutsTool.maxListed) workouts",
+            "began Looking through your recent Run workouts (up to \(GetWorkoutsTool.maxWithMeasurements))",
+            "began Looking through your recent workouts (up to \(GetWorkoutsTool.maxListed))",
             "began Reading Run 1",
         ])
 
@@ -172,8 +172,10 @@ struct CoachToolsWiringTests {
         #expect(probe.events.suffix(2) == ["began Checking your steps", "ended Checking your steps"])
     }
 
-    // catches: the list asked for more days than it numbers, or the detail
-    // tool dropping the measurement (or passing a blank one as a name).
+    // catches: the list asked for more workouts than fit (12 of every type,
+    // 6 of one), a type naming nothing ("all") clamped and passed as one,
+    // or the detail tool dropping its type or measurement (or passing a
+    // blank one as a name).
     @Test("workout tools hand the app the type, the clamped count, the number and the measurement")
     func workoutToolsForwardTheirArguments() async throws {
         let (store, _) = try makeToolsStore()
@@ -186,12 +188,16 @@ struct CoachToolsWiringTests {
         _ = try await list.call(arguments: .init(type: " Run ", count: 4))
         _ = try await list.call(arguments: .init(type: "Run", count: 40))
         _ = try await list.call(arguments: .init(type: "  ", count: 40))
+        // Review F2: a type naming nothing is every type -- the whole
+        // list's cap, not one type's.
+        _ = try await list.call(arguments: .init(type: "all", count: 40))
         _ = try await detail.call(arguments: .init(number: 2, measurement: " Ground contact time "))
         _ = try await detail.call(arguments: .init(type: " Run ", number: 3, measurement: "  "))
-        _ = try await detail.call(arguments: .init(type: "  ", number: 1))
+        _ = try await detail.call(arguments: .init(type: "my workouts", number: 1))
 
-        #expect(probe.lists.map(\.count) == [GetWorkoutsTool.maxListed, 1, 4, GetWorkoutsTool.maxWithMeasurements, GetWorkoutsTool.maxListed])
-        #expect(probe.lists.map(\.type) == [nil, nil, "Run", "Run", nil])
+        #expect(probe.lists.map(\.count)
+            == [GetWorkoutsTool.maxListed, 1, 4, GetWorkoutsTool.maxWithMeasurements, GetWorkoutsTool.maxListed, GetWorkoutsTool.maxListed])
+        #expect(probe.lists.map(\.type) == [nil, nil, "Run", "Run", nil, nil])
         #expect(probe.details.map(\.type) == [nil, "Run", nil])
         #expect(probe.details.map(\.number) == [2, 3, 1])
         #expect(probe.details.map(\.measurement) == ["Ground contact time", nil, nil])

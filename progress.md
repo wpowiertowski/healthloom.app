@@ -8341,3 +8341,34 @@ Mutation-checked: the detail ignoring the type, global numbers in a typed list, 
 ignored, no older note, a clamp ignoring the type, and the detail's type dropped each fail a
 test.
 
+**Review round 1 (changes requested; all taken but F5, which is for the owner's device):**
+- **F1:** the reader's choices are pure. `CoachWorkoutText.plan(type:count:entries:)` picks the
+  type's newest, numbered within it, and `detailPlan(type:number:entries:)` resolves a number.
+  The tests put walks between runs, so the owner's bug (the newest walk listed as "1." under
+  the Run workouts) fails a test.
+- **F2:** the type-word logic moved to CoachKit's `WorkoutType`, so the tools' clamp and labels
+  ask the same question as the reader. `WorkoutType.named` is nil for "all" or "my
+  workouts", which then list every type, up to 12.
+- **F3:** a typed list cut at six says that getWorkoutDetail with the type and numbers 7–N
+  reads the rest.
+- **F4:** the untyped list says it is numbered across every type and that its numbers go to
+  getWorkoutDetail with no type. The tool description says which type to pass back. Both
+  hints are pinned.
+- **F6:** labels read "Looking through your recent Run workouts (up to 4)"; typed headers quote
+  the type.
+- **F7:** the consent entry is reworded.
+
+  > Decided (owner): consent asks again (version 4), on the safe side of 5.1.2(i), though
+  > no new kind of data leaves.
+
+- **F8:** a detail call for a type with no workouts names the types recorded.
+- **F9:** the untyped count below the cap is tested.
+- **N1:** `maxWithMeasurements` and `clampedCount` are internal. **N2:** stale comments fixed.
+  **N3:** tests use `windowDays`.
+- **F5** (size and latency, plausible) is the owner's on-device check: the original prompt plus
+  a second typed question.
+
+Mutation-checked: a global pool in a typed plan (the reviewer's M2), the count ignored (M5),
+the typed hint dropped (M15), no types hint for an empty type, and the note without a way to
+the rest each fail a test.
+

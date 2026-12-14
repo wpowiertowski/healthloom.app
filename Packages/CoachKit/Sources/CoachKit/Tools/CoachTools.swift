@@ -36,12 +36,12 @@ public enum CoachTools {
             ReportingTool(GetStepsTool.live(store: store), activity: activity) { _ in "Checking your steps" },
             ReportingTool(GetRecentSleepTool.live(store: store), activity: activity) { _ in "Reviewing your sleep" },
             ReportingTool(GetWorkoutsTool.live(store: store, list: workouts.list), activity: activity) { arguments in
-                let type = nonBlank(arguments.type)
+                let type = WorkoutType.named(arguments.type)
                 let count = GetWorkoutsTool.clampedCount(arguments.count, type: type)
-                return "Looking through your last \(count) " + (type.map { "\($0) workouts" } ?? "workouts")
+                return "Looking through your recent " + (type.map { "\($0) " } ?? "") + "workouts (up to \(count))"
             },
             ReportingTool(GetWorkoutDetailTool.live(store: store, detail: workouts.detail), activity: activity) { arguments in
-                let workout = nonBlank(arguments.type).map { "\($0) \(arguments.number)" } ?? "workout \(arguments.number)"
+                let workout = WorkoutType.named(arguments.type).map { "\($0) \(arguments.number)" } ?? "workout \(arguments.number)"
                 return "Reading \(workout)" + (nonBlank(arguments.measurement).map { " (\($0.lowercased()))" } ?? "")
             },
             ReportingTool(GetVitalsTool.live(store: store), activity: activity) { _ in "Checking your heart rate and HRV" },
@@ -55,7 +55,7 @@ public enum CoachTools {
     public static let healthDataSent: [(tool: String, data: String)] = [
         ("getSteps", "daily steps"),
         ("getRecentSleep", "sleep times and stages"),
-        ("getWorkouts", "your workout list, with each workout's average heart rate, pace, cadence and other measurements when one type is asked for"),
+        ("getWorkouts", "your workout list, and for one type of workout each one's measurement averages such as heart rate, pace and cadence"),
         ("getWorkoutDetail", "workout details such as heart rate, pace and distance"),
         ("getVitals", "resting heart rate and heart rate variability"),
     ]

@@ -35,8 +35,9 @@ enum CoachWorkoutText {
     static func list(_ entries: [ActivityEntry], count: Int, units: UnitPreferences, calendar: Calendar, locale: Locale) -> String {
         guard !entries.isEmpty else { return noWorkouts }
         let listed = numbered(entries).prefix(count)
-        var lines = ["Your \(listed.count) most recent workouts (last \(GetWorkoutsTool.windowDays) days), newest first. Pass a "
-            + "type to getWorkouts for one type's measurements, or a number to getWorkoutDetail for one workout in full."]
+        var lines = ["Your \(listed.count) most recent workouts of every type (last \(GetWorkoutsTool.windowDays) days), newest "
+            + "first, numbered across every type. Pass a type to getWorkouts for one type's workouts with their measurements, "
+            + "or one of these numbers with no type to getWorkoutDetail for one workout in full."]
         lines += listed.map { number, entry in line(entry, number: number, units: units, calendar: calendar, locale: locale) }
         if entries.count > listed.count {
             lines.append("\(entries.count - listed.count) older not listed. Pass a type (for example Run) to list only that kind.")
@@ -44,73 +45,28 @@ enum CoachWorkoutText {
         return lines.joined(separator: "\n")
     }
 
-    /// A list or comparison line: heading and the entry's own figures.
+    /// A list line: heading and the entry's own figures.
     private static func line(_ entry: ActivityEntry, number: Int, units: UnitPreferences, calendar: Calendar, locale: Locale) -> String {
         ([heading(entry, name: "\(number). \(entry.title)", calendar: calendar, locale: locale, withEnd: false)]
             + entry.figures(units: units, includingSupplement: false).map(figureText)).joined(separator: " \u{00B7} ")
     }
 
-    /// Each entry with its `getWorkouts` number: its position, newest first.
+    /// Each entry with its number in the list of every type: its
+    /// position, newest first.
     static func numbered(_ entries: [ActivityEntry]) -> [(number: Int, entry: ActivityEntry)] {
         entries.enumerated().map { ($0.offset + 1, $0.element) }
     }
 
-    /// Words a type names nothing with, as written: "my running workouts"
-    /// is running, and "all" is every type.
-    static let genericWords: Set<String> = [
-        "all", "any", "every", "my", "the", "of", "recent", "last", "type", "types", "kind", "kinds", "workout", "workouts",
-        "session", "sessions", "activity", "activities", "exercise", "exercises",
-    ]
-
-    /// Different words for one kind, by root: the context names a ride
-    /// "Cycling" (`HealthReadStore`) while the Activities tab titles it
-    /// "Ride" (`ActivitiesProvider`), and a model may say "bike" or "jog".
-    static let synonyms: [String: String] = [
-        "cycl": "ride", "cycle": "ride", "bik": "ride", "bike": "ride", "jogg": "run", "jog": "run", "hik": "hike",
-    ]
-
-    /// The words a model's workout `type` matches on -- each word's root,
-    /// synonyms folded, generic words dropped -- or nil when it names no
-    /// type ("", "all", "workouts"), which means every workout.
+    /// The words a model's workout `type` matches on, or nil when it names
+    /// no type -- CoachKit's `WorkoutType`, the one definition the tools'
+    /// clamp and labels use too (WP-108 review F2).
     static func typeWords(_ type: String?) -> Set<String>? {
-        let named = words(type ?? "").filter { !genericWords.contains($0) }
-        return named.isEmpty ? nil : Set(named.map(kindWord))
+        WorkoutType.words(type)
     }
 
-    /// Whether `entry`'s title and `words` name the same kind: all of one
-    /// side's words in the other's -- "runs" finds Run and Outdoor Run, never
-    /// Rowing, and "Strength Training" never finds Core Training (review
-    /// R2-F1: a shared "training" alone isn't the same kind).
+    /// Whether `entry` is a workout of the type `words` name.
     static func matches(_ entry: ActivityEntry, words: Set<String>) -> Bool {
-        let title = kindWords(entry.title)
-        return words.isSubset(of: title) || title.isSubset(of: words)
-    }
-
-    private static func kindWords(_ text: String) -> Set<String> {
-        Set(words(text).map(kindWord))
-    }
-
-    private static func words(_ text: String) -> [String] {
-        text.lowercased().split { !$0.isLetter }.map(String.init)
-    }
-
-    /// A word's root with synonyms folded: "Cycling" and "Ride" are "ride".
-    private static func kindWord(_ word: String) -> String {
-        let root = root(word)
-        return synonyms[root] ?? root
-    }
-
-    /// A word's root: "-ing" or a plural "s" off, then a doubled final
-    /// consonant halved ("running" -> "runn" -> "run").
-    static func root(_ word: String) -> String {
-        var root = word
-        if root.hasSuffix("ing"), root.count > 5 {
-            root.removeLast(3)
-        } else if root.hasSuffix("s"), root.count > 3 {
-            root.removeLast()
-        }
-        if let last = root.last, root.dropLast().last == last, !"aeiou".contains(last) { root.removeLast() }
-        return root
+        WorkoutType.matches(title: entry.title, words: words)
     }
 
     /// No workout of `type`: what types there are, so the model can ask again.
@@ -134,7 +90,7 @@ enum CoachWorkoutText {
     // MARK: - One type, with measurements (WP-107/108)
 
     /// One listed workout of a type: its number within the type, entry and
-    /// series.
+    /// series (the measurements its averages come from).
     struct Compared {
         let number: Int
         let entry: ActivityEntry
@@ -146,11 +102,6 @@ enum CoachWorkoutText {
         entries.filter { matches($0, words: words) }
     }
 
-    /// The newest `count` of a type, numbered within it: 1 is the most
-    /// recent run -- the number `getWorkoutDetail` takes with the type.
-    static func newest(_ count: Int, of type: [ActivityEntry]) -> [(number: Int, entry: ActivityEntry)] {
-        type.prefix(count).enumerated().map { ($0.offset + 1, $0.element) }
-    }
 
     /// The newest workouts of one type, numbered within it (1 is the most
     /// recent run), each with its own figures, the average of every sampled
@@ -161,9 +112,9 @@ enum CoachWorkoutText {
         _ listed: [Compared], type: String, total: Int, units: UnitPreferences, needsReadAccess: Bool, calendar: Calendar,
         locale: Locale
     ) -> String {
-        var lines = ["Your last \(listed.count) \(type) workout\(listed.count == 1 ? "" : "s") (last \(GetWorkoutsTool.windowDays) "
-            + "days), newest first: figures, then each measurement's average per device. 1 is the most recent; pass type "
-            + "\"\(type)\" and a number to getWorkoutDetail for one in full."]
+        var lines = ["Your last \(listed.count) \"\(type)\" workout\(listed.count == 1 ? "" : "s") (last "
+            + "\(GetWorkoutsTool.windowDays) days), newest first, numbered within the type: figures, then each measurement's "
+            + "average per device. 1 is the most recent; pass type \"\(type)\" and a number to getWorkoutDetail for one in full."]
         for workout in listed {
             lines.append(line(workout.entry, number: workout.number, units: units, calendar: calendar, locale: locale))
             var averages = workout.series.compactMap { averages(of: $0, locale: locale) }
@@ -172,7 +123,13 @@ enum CoachWorkoutText {
             }
             lines.append("  " + (averages.isEmpty ? "No measurements recorded beyond these figures." : averages.joined(separator: "; ")))
         }
-        if total > listed.count { lines.append("\(total - listed.count) older \(type) workouts not listed.") }
+        if total > listed.count {
+            // Review F3: say how to reach them -- a typed list stops at six.
+            let first = listed.count + 1
+            let numbers = first == total ? "number \(total)" : "numbers \(first)\u{2013}\(total)"
+            lines.append("\(total - listed.count) older \"\(type)\" workouts not listed: getWorkoutDetail with type \"\(type)\" "
+                + "and \(numbers) reads them.")
+        }
         if needsReadAccess { lines.append(readAccessNote) }
         return lines.joined(separator: "\n")
     }
@@ -198,6 +155,47 @@ enum CoachWorkoutText {
             return "\(ActivitySource(line.origin).label) \(series.format(average, locale: locale))"
         }
         return values.isEmpty ? nil : "\(series.metric.title): " + values.joined(separator: ", ")
+    }
+
+    // MARK: - Plans (review F1: the reader's choices, pure and tested)
+
+    /// What a `getWorkouts` call lists.
+    enum ListPlan: Equatable {
+        case noWorkouts
+        /// The newest `count` of every type.
+        case everyType(count: Int)
+        /// A named type with no workouts; `noneOfType` says so.
+        case noneOfType(String)
+        /// The newest of a type, numbered within it, and how many there are.
+        case ofType(String, picked: [ActivityEntry], total: Int)
+    }
+
+    static func plan(type: String?, count: Int, entries: [ActivityEntry]) -> ListPlan {
+        guard !entries.isEmpty else { return .noWorkouts }
+        guard let type, let words = typeWords(type) else { return .everyType(count: count) }
+        let all = ofType(words, in: entries)
+        guard !all.isEmpty else { return .noneOfType(type) }
+        return .ofType(type, picked: Array(all.prefix(count)), total: all.count)
+    }
+
+    /// What a `getWorkoutDetail` call reads: the workout and its heading
+    /// name ("Run 1", "Workout 3"), or the text saying there's none.
+    enum DetailPlan: Equatable {
+        case workout(ActivityEntry, name: String)
+        case missing(String)
+    }
+
+    static func detailPlan(type: String?, number: Int, entries: [ActivityEntry]) -> DetailPlan {
+        let words = typeWords(type)
+        let named = words == nil ? nil : type
+        if let entry = entry(number: number, type: words, in: entries) {
+            return .workout(entry, name: "\(named ?? "Workout") \(number)")
+        }
+        guard let named, let words else { return .missing(noWorkout(number: number, type: nil, count: entries.count)) }
+        let count = ofType(words, in: entries).count
+        // Review F8: a type with none names the types there are.
+        if count == 0, !entries.isEmpty { return .missing(noneOfType(named, in: entries)) }
+        return .missing(noWorkout(number: number, type: named, count: count))
     }
 
     /// The workout a number names: within the type `words` name when given

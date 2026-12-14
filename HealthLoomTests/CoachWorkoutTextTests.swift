@@ -102,22 +102,40 @@ struct CoachWorkoutTextTests {
         #expect(CoachWorkoutText.entry(number: 2, type: runs, in: entries)?.id == "run2")
         #expect(CoachWorkoutText.entry(number: 3, type: runs, in: entries) == nil)
         #expect(CoachWorkoutText.noWorkout(number: 3, type: "Run", count: 2)
-            == "There's no Run 3: getWorkouts numbers 2 Run workouts in the last 30 days, 1 being the most recent.")
-        #expect(CoachWorkoutText.noWorkout(number: 1, type: "Yoga", count: 0) == "No Yoga workouts in the last 30 days.")
+            == "There's no Run 3: getWorkouts numbers 2 Run workouts in the last \(GetWorkoutsTool.windowDays) days, 1 being the most recent.")
+        #expect(CoachWorkoutText.noWorkout(number: 1, type: "Yoga", count: 0) == "No Yoga workouts in the last \(GetWorkoutsTool.windowDays) days.")
     }
 
-    // catches (WP-108): the newest of a type numbered by their place in the
-    // full list -- which "Run 1" never finds -- or more read than asked.
-    @Test func theNewestOfATypeAreNumberedWithinIt() {
-        let entries = [
-            Self.entry("walk1", "Walk"), Self.entry("run1", "Run", start: Self.daysAgo(1)),
-            Self.entry("run2", "Run", start: Self.daysAgo(2)), Self.entry("run3", "Run", start: Self.daysAgo(4)),
-        ]
-        let runs = CoachWorkoutText.ofType(CoachWorkoutText.typeWords("runs") ?? [], in: entries)
-        let picked = CoachWorkoutText.newest(2, of: runs)
-        #expect(picked.map(\.number) == [1, 2])
-        #expect(picked.map(\.entry.id) == ["run1", "run2"])
-        #expect(CoachWorkoutText.ofType(CoachWorkoutText.typeWords("Yoga") ?? [], in: entries).isEmpty)
+    // catches (WP-108, review F1): a type's list picking from every
+    // workout -- the newest walk listed as "1." under "Your last 4 Run
+    // workouts", the owner's bug -- more than asked, or a type that names
+    // nothing listed as one.
+    @Test func theListPlanPicksTheNewestOfTheType() {
+        let walk1 = Self.entry("walk1", "Walk"), run1 = Self.entry("run1", "Run", start: Self.daysAgo(1))
+        let walk2 = Self.entry("walk2", "Walk", start: Self.daysAgo(2)), run2 = Self.entry("run2", "Run", start: Self.daysAgo(3))
+        let run3 = Self.entry("run3", "Run", start: Self.daysAgo(4))
+        let entries = [walk1, run1, walk2, run2, run3]
+        #expect(CoachWorkoutText.plan(type: "Run", count: 2, entries: entries) == .ofType("Run", picked: [run1, run2], total: 3))
+        #expect(CoachWorkoutText.plan(type: "all", count: 12, entries: entries) == .everyType(count: 12))
+        #expect(CoachWorkoutText.plan(type: nil, count: 4, entries: entries) == .everyType(count: 4))
+        #expect(CoachWorkoutText.plan(type: "Yoga", count: 4, entries: entries) == .noneOfType("Yoga"))
+        #expect(CoachWorkoutText.plan(type: "Run", count: 4, entries: []) == .noWorkouts)
+    }
+
+    // catches (WP-108, review F8): "Run 1" read as the newest workout of any
+    // type, a number past the type's end read as anything, or a type with
+    // none not naming the types there are.
+    @Test func theDetailPlanReadsWithinTheType() {
+        let walk1 = Self.entry("walk1", "Walk"), run1 = Self.entry("run1", "Run", start: Self.daysAgo(1))
+        let entries = [walk1, run1]
+        let days = GetWorkoutsTool.windowDays
+        #expect(CoachWorkoutText.detailPlan(type: "Run", number: 1, entries: entries) == .workout(run1, name: "Run 1"))
+        #expect(CoachWorkoutText.detailPlan(type: nil, number: 1, entries: entries) == .workout(walk1, name: "Workout 1"))
+        #expect(CoachWorkoutText.detailPlan(type: "all", number: 2, entries: entries) == .workout(run1, name: "Workout 2"))
+        #expect(CoachWorkoutText.detailPlan(type: "Run", number: 2, entries: entries)
+            == .missing("There's no Run 2: getWorkouts numbers 1 Run workouts in the last \(days) days, 1 being the most recent."))
+        #expect(CoachWorkoutText.detailPlan(type: "Yoga", number: 1, entries: entries)
+            == .missing("No Yoga workouts in the last \(days) days. Types recorded: Run (1), Walk (1)."))
     }
 
     // catches (review F2): a type that names nothing ("all", "workouts")
@@ -137,7 +155,7 @@ struct CoachWorkoutTextTests {
             Self.entry("walk2", "Walk", start: Self.daysAgo(2)),
         ]
         #expect(CoachWorkoutText.noneOfType("Yoga", in: entries)
-            == "No Yoga workouts in the last 30 days. Types recorded: Walk (2), Run (1).")
+            == "No Yoga workouts in the last \(GetWorkoutsTool.windowDays) days. Types recorded: Walk (2), Run (1).")
     }
 
     // catches (review R2-F2): "Workout" -- the title of kinds the app doesn't
@@ -159,6 +177,11 @@ struct CoachWorkoutTextTests {
         #expect(all.last == "\(25 - GetWorkoutsTool.maxListed) older not listed. Pass a type (for example Run) to list only that kind.")
         #expect(all.dropLast().last?.hasPrefix("\(GetWorkoutsTool.maxListed). Walk") == true)
         #expect(Self.list(Array(walks.prefix(3)), count: 3).split(separator: "\n").count == 1 + 3)
+        // Review F9: the count below the cap.
+        #expect(Self.list(walks, count: 4).split(separator: "\n").count == 1 + 4 + 1)
+        // Review F4: the list says its numbers are for every type.
+        #expect(all.first?.contains("numbered across every type") == true)
+        #expect(all.first?.contains("with no type to getWorkoutDetail") == true)
     }
 
     // catches (review F4): the list repeating a linked Fitbit session's
@@ -220,13 +243,14 @@ struct CoachWorkoutTextTests {
             Issue.record("expected a heading, two lines per workout and the older note, got \(lines)")
             return
         }
-        #expect(lines[0].hasPrefix("Your last 2 Run workouts (last 30 days), newest first"))
+        #expect(lines[0].hasPrefix("Your last 2 \"Run\" workouts (last \(GetWorkoutsTool.windowDays) days), newest first, numbered within the type"))
+        #expect(lines[0].hasSuffix("pass type \"Run\" and a number to getWorkoutDetail for one in full."))
         #expect(lines[1].hasPrefix("1. Run \u{2014} "))
         #expect(lines[2] == "  Heart rate: Apple Watch 156 bpm, Google Health 154 bpm; Vertical oscillation: Apple Watch 8.9 cm; "
             + "Ground contact time: Apple Watch 245 ms; Cadence: Apple Watch 160 steps/min")
         #expect(lines[3].hasPrefix("2. Run \u{2014} "))
         #expect(lines[4] == "  No measurements recorded beyond these figures.")
-        #expect(lines[5] == "3 older Run workouts not listed.")
+        #expect(lines[5] == "3 older \"Run\" workouts not listed: getWorkoutDetail with type \"Run\" and numbers 3\u{2013}5 reads them.")
         #expect(CoachWorkoutText.typedList(
             compared, type: "Run", total: 2, units: .metric, needsReadAccess: true, calendar: Self.calendar, locale: Self.locale
         ).hasSuffix("\n" + CoachWorkoutText.readAccessNote))
