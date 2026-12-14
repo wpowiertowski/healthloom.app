@@ -286,14 +286,15 @@ struct MorningInsightRunnerTests {
         DailyInsight(headline: "Steady at 78.", suggestions: ["Walk 8,240 steps."], effortLevel: "moderate")
     }
 
-    static func testCatalog() -> ModelCatalog {
+    static func testCatalog(onDeviceWindow: Int? = nil) -> ModelCatalog {
         ModelCatalog(
             onDeviceAvailable: { true },
             hasConsent: { _ in false },
             hasKey: { _ in false },
             pccAvailable: { false },
             pccQuota: { .ok },
-            liveTiers: [.onDevice]
+            liveTiers: [.onDevice],
+            onDeviceContextSize: { onDeviceWindow }
         )
     }
 
@@ -346,6 +347,7 @@ struct MorningInsightRunnerTests {
         inputs: ReadinessInputs? = nil,
         readInputs: (() async -> ReadinessInputs)? = nil,
         factory: CoachSessionFactory? = nil,
+        catalog: ModelCatalog = MorningInsightRunnerTests.testCatalog(),
         now: Date
     ) -> (MorningInsightRunner, InsightPreferences) {
         let prefs = prefs ?? makePrefs(in: defaults, enabled: enabled)
@@ -359,7 +361,7 @@ struct MorningInsightRunnerTests {
             promptManager: PromptManager(modelContainer: container),
             history: ReadinessScoreHistory(defaults: defaults),
             availability: FixedCoachAvailabilityChecker(availability: .available),
-            catalog: Self.testCatalog(),
+            catalog: catalog,
             // No script means on-device; a scripted nil stays nil (a
             // `?? .onDevice` here would mask the no-tier answer).
             routeTier: {
@@ -380,6 +382,64 @@ struct MorningInsightRunnerTests {
         let context = ModelContext(container)
         context.insert(SyncState(dataType: GoogleDataType.steps.rawValue, lastSyncedAt: date))
         try context.save()
+    }
+
+    // catches (WP-102): an insight on the Apple cloud tier assembled under
+    // the on-device budget -- its context trimmed to what a 4K model holds --
+    // and (review R2-1) an on-device insight given more than half the
+    // window, which the real model can't hold once the bytes/4 estimate's
+    // undercount shows.
+    @Test("the insight's context fits the serving tier's window") func insightUsesTheTiersBudget() async throws {
+        func fieldsSent(on tier: ModelTier, window: Int?) async throws -> Int {
+            let container = try CoreModel.makeContainer(inMemory: true)
+            let ephemeral = try Self.makeDefaults()
+            let now = try #require(Self.at("2026-09-08 08:00"))
+            try seedSync(container: container, at: try #require(Self.at("2026-09-08 06:00")))
+            let context = ModelContext(container)
+            context.insert(KnowledgeProfile(sections: (0 ..< 100).map { i in
+                ProfileField(
+                    key: "test.bulky.\(i)", displayText: String(repeating: "datum \(i) ", count: 40),
+                    source: "HealthKit", asOf: now
+                )
+            }))
+            try context.save()
+            let (runner, _) = makeRunner(
+                container: container, defaults: ephemeral.defaults, enabled: true,
+                notifier: StubInsightNotifier(status: .authorized), tier: TierScript([tier, tier]),
+                inputs: Self.signalInputs(), catalog: Self.testCatalog(onDeviceWindow: window), now: now
+            )
+            #expect(await runner.runIfDue() == .ran(tier: tier))
+            let insight = try #require(try ModelContext(container).fetch(FetchDescriptor<DerivedInsight>()).first)
+            return insight.sourceFields.count
+        }
+        let onDevice8K = try await fieldsSent(on: .onDevice, window: 8_192)
+        let onDeviceFallback = try await fieldsSent(on: .onDevice, window: nil)
+        let pcc = try await fieldsSent(on: .privateCloudCompute, window: nil)
+        // Half of an 8K window after the reserve (3.6K) holds fewer fields
+        // than the 4K fallback; both trim a profile this size; PCC takes it.
+        #expect(onDevice8K < onDeviceFallback)
+        #expect(onDeviceFallback < 100)
+        #expect(pcc == 100)
+    }
+
+    // catches (review F5): a custom prompt that leaves no room for health
+    // context sending an insight about nothing, reported as having run.
+    @Test("a prompt too long for the window skips the insight") func promptTooLongSkips() async throws {
+        let container = try CoreModel.makeContainer(inMemory: true)
+        let ephemeral = try Self.makeDefaults()
+        let now = try #require(Self.at("2026-09-08 08:00"))
+        try seedSync(container: container, at: try #require(Self.at("2026-09-08 06:00")))
+        // ~9.7 KB (under the editor's 10 KB cap), ~2.4K estimated tokens,
+        // against a 3K window (2K one-shot budget).
+        _ = try PromptManager(modelContainer: container).save(base: String(repeating: "Be thorough. ", count: 750))
+        let notifier = StubInsightNotifier(status: .authorized)
+        let (runner, _) = makeRunner(
+            container: container, defaults: ephemeral.defaults, enabled: true,
+            notifier: notifier, inputs: Self.signalInputs(),
+            catalog: Self.testCatalog(onDeviceWindow: 3_000), now: now
+        )
+        #expect(await runner.runIfDue() == .skipped(.promptTooLong))
+        #expect(try ModelContext(container).fetch(FetchDescriptor<DerivedInsight>()).isEmpty)
     }
 
     @Test("full run persists, notifies redacted, and records") func fullRun() async throws {

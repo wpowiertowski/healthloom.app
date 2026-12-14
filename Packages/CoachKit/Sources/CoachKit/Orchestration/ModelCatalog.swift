@@ -247,6 +247,12 @@ public struct ModelCatalog: Sendable {
     /// later message, reply and tool result (WP-100 review F1).
     /// > Decided: an even split -- 3.6K for turn 1 on an 8K window, close to
     /// > the old 4K figure, the rest for the conversation.
+    /// The split is also the estimator's safety margin, for every purpose:
+    /// budgets count `PromptManager.estimatedTokens` (bytes / 4), and the
+    /// model's tokenizer counts health-context JSON at ~1.4-1.6x that. A
+    /// one-shot insight given the whole window overflowed the real 8K
+    /// model from ~5K estimated tokens (WP-102 review round 2, measured);
+    /// so one-shot requests take this budget too.
     /// Never below a quarter of the working figure (a nonsense report can't
     /// starve the turn); the working figure when the window is unknown.
     static func onDeviceBudget(contextSize: Int?) -> Int {
