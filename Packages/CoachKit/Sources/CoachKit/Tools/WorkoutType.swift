@@ -25,7 +25,7 @@ nonisolated public enum WorkoutType {
 
     /// A type that names a kind of workout, as given, or nil for one that
     /// doesn't ("all", "my workouts", blank) -- which means every type.
-    public static func named(_ type: String?) -> String? {
+    static func named(_ type: String?) -> String? {
         words(type) == nil ? nil : type?.trimmingCharacters(in: .whitespacesAndNewlines)
     }
 

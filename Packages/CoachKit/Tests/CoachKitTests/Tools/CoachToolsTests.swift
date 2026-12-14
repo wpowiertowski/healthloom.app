@@ -159,11 +159,15 @@ struct CoachToolsWiringTests {
         }
         _ = try await list.call(arguments: .init(type: " Run ", count: 40))
         _ = try await list.call(arguments: .init(count: 40))
+        _ = try await list.call(arguments: .init(type: "all", count: 40))
         _ = try await detail.call(arguments: .init(type: "Run", number: 1))
-        #expect(probe.events.filter { $0.hasPrefix("began") }.suffix(3) == [
-            "began Looking through your recent Run workouts (up to \(GetWorkoutsTool.maxWithMeasurements))",
+        _ = try await detail.call(arguments: .init(type: "my workouts", number: 2))
+        #expect(probe.events.filter { $0.hasPrefix("began") }.suffix(5) == [
+            "began Looking through your recent \"Run\" workouts (up to \(GetWorkoutsTool.maxWithMeasurements))",
+            "began Looking through your recent workouts (up to \(GetWorkoutsTool.maxListed))",
             "began Looking through your recent workouts (up to \(GetWorkoutsTool.maxListed))",
             "began Reading Run 1",
+            "began Reading workout 2",
         ])
 
         struct Probe: Error {}

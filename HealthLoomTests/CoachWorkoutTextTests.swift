@@ -115,7 +115,8 @@ struct CoachWorkoutTextTests {
         let walk2 = Self.entry("walk2", "Walk", start: Self.daysAgo(2)), run2 = Self.entry("run2", "Run", start: Self.daysAgo(3))
         let run3 = Self.entry("run3", "Run", start: Self.daysAgo(4))
         let entries = [walk1, run1, walk2, run2, run3]
-        #expect(CoachWorkoutText.plan(type: "Run", count: 2, entries: entries) == .ofType("Run", picked: [run1, run2], total: 3))
+        #expect(CoachWorkoutText.plan(type: "Run", count: 2, entries: entries)
+            == .ofType("Run", picked: [.init(number: 1, entry: run1), .init(number: 2, entry: run2)], total: 3))
         #expect(CoachWorkoutText.plan(type: "all", count: 12, entries: entries) == .everyType(count: 12))
         #expect(CoachWorkoutText.plan(type: nil, count: 4, entries: entries) == .everyType(count: 4))
         #expect(CoachWorkoutText.plan(type: "Yoga", count: 4, entries: entries) == .noneOfType("Yoga"))

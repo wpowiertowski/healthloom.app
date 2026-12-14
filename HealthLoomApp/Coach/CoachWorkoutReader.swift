@@ -65,11 +65,11 @@ final class CoachWorkoutReader {
             return CoachWorkoutText.noneOfType(type, in: entries)
         case .ofType(let type, let picked, let total):
             var listed: [CoachWorkoutText.Compared] = []
-            for (index, entry) in picked.enumerated() {
-                let samples = await details.detail(for: entry, includingRoute: false).samples
+            for pick in picked {
+                let samples = await details.detail(for: pick.entry, includingRoute: false).samples
                 listed.append(.init(
-                    number: index + 1, entry: entry,
-                    series: ActivitySeriesBuilder.series(samples, from: entry.start, to: entry.end, units: units)
+                    number: pick.number, entry: pick.entry,
+                    series: ActivitySeriesBuilder.series(samples, from: pick.entry.start, to: pick.entry.end, units: units)
                 ))
             }
             return CoachWorkoutText.typedList(

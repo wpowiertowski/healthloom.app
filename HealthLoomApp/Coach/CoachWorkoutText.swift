@@ -102,7 +102,6 @@ enum CoachWorkoutText {
         entries.filter { matches($0, words: words) }
     }
 
-
     /// The newest workouts of one type, numbered within it (1 is the most
     /// recent run), each with its own figures, the average of every sampled
     /// measurement per device and, on foot, the cadence each device's steps
@@ -167,7 +166,14 @@ enum CoachWorkoutText {
         /// A named type with no workouts; `noneOfType` says so.
         case noneOfType(String)
         /// The newest of a type, numbered within it, and how many there are.
-        case ofType(String, picked: [ActivityEntry], total: Int)
+        case ofType(String, picked: [Numbered], total: Int)
+    }
+
+    /// A workout with the number the tools give it (review R2-F1: the plan
+    /// numbers a type's picks, so the list and `getWorkoutDetail` agree).
+    struct Numbered: Equatable {
+        let number: Int
+        let entry: ActivityEntry
     }
 
     static func plan(type: String?, count: Int, entries: [ActivityEntry]) -> ListPlan {
@@ -175,7 +181,8 @@ enum CoachWorkoutText {
         guard let type, let words = typeWords(type) else { return .everyType(count: count) }
         let all = ofType(words, in: entries)
         guard !all.isEmpty else { return .noneOfType(type) }
-        return .ofType(type, picked: Array(all.prefix(count)), total: all.count)
+        let picked = all.prefix(count).enumerated().map { Numbered(number: $0.offset + 1, entry: $0.element) }
+        return .ofType(type, picked: picked, total: all.count)
     }
 
     /// What a `getWorkoutDetail` call reads: the workout and its heading

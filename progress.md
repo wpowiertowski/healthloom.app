@@ -8372,3 +8372,13 @@ Mutation-checked: a global pool in a typed plan (the reviewer's M2), the count i
 the typed hint dropped (M15), no types hint for an empty type, and the note without a way to
 the rest each fail a test.
 
+**Review round 2 (ship after R2-F1; taken, with the nits):**
+- **R2-F1:** `ListPlan.ofType` carries numbered picks (`Numbered`), so the plan, not the
+  reader, gives a typed list its numbers. The plan test pins 1 and 2, so numbering a pick by
+  its place among every workout (the reviewer's M2b) fails it.
+- **R2-N1, R2-N2:** labels quote the type ("Looking through your recent "Run" workouts (up to
+  4)"), and the label test covers "all" and "my workouts" as every type.
+- **R2-N3:** `WorkoutType.named` is internal, with a CoachKit `WorkoutTypeTests`.
+- **R2-N4:** the double blank line is gone.
+- **R2-N5:** the consent clause is in parentheses.
+
