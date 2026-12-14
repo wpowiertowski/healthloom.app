@@ -1,13 +1,14 @@
 .PHONY: xcode test stress clean prune-branches check-xcodegen
 
 # Pinned generator (third-party F1): a bare `xcodegen generate` resolves
-# whatever is on PATH (2.45.4 via brew), but the committed project and
-# CI's drift job are pinned to XCODEGEN_VERSION — a version skew here
-# produces bytes the drift gate rejects. Source of truth stays the ci.yml
-# env block (single pin, no duplication). Every target that regenerates
-# the project depends on this check, `test` included: the pre-commit hook
-# runs `make test`, so an unchecked regeneration there would hand the
-# commit a project the drift gate rejects after the next `brew upgrade`.
+# whatever is on PATH (Homebrew's can move ahead of the pin), but the
+# committed project and CI's drift job are pinned to XCODEGEN_VERSION — a
+# version skew here produces bytes the drift gate rejects. Source of truth
+# stays the ci.yml env block (single pin, no duplication). Every target
+# that regenerates the project depends on this check, `test` included: the
+# pre-commit hook runs `make test`, so an unchecked regeneration there
+# would hand the commit a project the drift gate rejects after the next
+# `brew upgrade`.
 check-xcodegen:
 	@pinned=$$(grep '^  XCODEGEN_VERSION:' .github/workflows/ci.yml | awk -F'"' '{print $$2}'); \
 	actual=$$(xcodegen --version | awk '{print $$NF}'); \
