@@ -195,14 +195,14 @@ struct TierSwitcherTests {
         let (viewModel, settings, gates) = fixture.values
         enable(.privateCloudCompute, settings: settings, gates: gates)
         #expect(viewModel.enabledTiers == [.onDevice, .privateCloudCompute])
-        #expect(viewModel.enabledTierNames == "On-device · Apple cloud (PCC)")
+        #expect(viewModel.enabledTierNames == "On-device, Apple cloud (PCC)")
     }
 
     // catches (WP-109): the slot listing every enabled tier, which read as
-    // Claude answering while On-device did; or naming a tier that can't
-    // serve after Settings turned it off.
-    @Test("the tier slot names the tier that will answer")
-    func slotNamesTheAnsweringTier() throws {
+    // Claude answering while On-device did; or (review F3) naming another
+    // tier than the one a send goes to.
+    @Test("the tier slot names the selected tier, the one a send goes to")
+    func slotNamesTheSelectedTier() throws {
         let fixture = try makeViewModel()
         let (viewModel, settings, gates) = fixture.values
         enable(.claude, settings: settings, gates: gates)
@@ -210,7 +210,7 @@ struct TierSwitcherTests {
         #expect(viewModel.selectTier(.claude))
         #expect(viewModel.tierSlotName == ModelTier.claude.displayName)
         settings.setTurnedOn(false, for: .claude)
-        #expect(viewModel.tierSlotName == ModelTier.onDevice.displayName)
+        #expect(viewModel.tierSlotName == viewModel.selectedTier.displayName)
     }
 
     // catches (WP-109): the coach ignoring the tier picked in Settings (the
@@ -220,12 +220,21 @@ struct TierSwitcherTests {
     func chatAdoptsTheSettingsPick() throws {
         let fixture = try makeViewModel()
         let (viewModel, settings, gates) = fixture.values
+        enable(.privateCloudCompute, settings: settings, gates: gates)
+        #expect(viewModel.selectTier(.privateCloudCompute))
+        // Review F5: a pick that can't serve isn't adopted -- nor tried,
+        // which would put up an "isn't enabled" error on every appear.
         settings.setChatTier(.claude)
         viewModel.onAppear()
-        #expect(viewModel.selectedTier == .onDevice)
+        #expect(viewModel.selectedTier == .privateCloudCompute)
+        #expect(viewModel.errorMessage == nil)
         enable(.claude, settings: settings, gates: gates)
+        // Review F2: adopting clears what belonged to the old tier.
+        #expect(!viewModel.selectTier(.gemini))
+        #expect(viewModel.errorMessage != nil)
         viewModel.onAppear()
         #expect(viewModel.selectedTier == .claude)
+        #expect(viewModel.errorMessage == nil)
     }
 
     @Test("selecting a non-enabled tier fails and keeps the selection")

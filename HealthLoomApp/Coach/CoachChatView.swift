@@ -31,9 +31,9 @@ struct CoachChatView: View {
         // `isScrollable: false` leaves scrolling to the transcript's
         // own ScrollView (a chat column must not double-scroll).
         ThemedScreen(title: "Coach", isScrollable: false) {
-            // WP-32 tier switcher: the slot text (unchanged copy +
-            // identifier, so existing tests keep passing) is the menu
-            // label; the menu offers enabled tiers only — a tier that
+            // WP-32 tier switcher, WP-109 label: the slot names the
+            // selected tier (the one a send goes to) and opens the menu;
+            // the menu offers enabled tiers only — a tier that
             // cannot serve never appears, and `selectTier` re-validates
             // stale picks (blocked at dispatch, not just at the menu).
             Menu {
@@ -74,8 +74,8 @@ struct CoachChatView: View {
             .accessibilityValue(viewModel.enabledTiers.count > 1 ? "Available: \(viewModel.enabledTierNames)" : "")
             // Identifier on the Menu (not the label Text): labeling
             // both reports the id twice and every lookup goes
-            // ambiguous — the menu's own label still carries the
-            // slot text the existing tests assert on.
+            // ambiguous. Its accessibility label names the selected
+            // tier and its value lists the enabled ones (WP-109).
             .accessibilityIdentifier("chat.tierSlot")
         } content: {
             VStack(spacing: 0) {

@@ -129,13 +129,18 @@ struct AIModelsView: View {
                     .foregroundStyle(Theme.secondary)
                 Spacer()
                 Button("Not now") { viewModel.dismissCoachSwitchOffer() }
+                    .frame(minWidth: 44, minHeight: 44)
+                    .contentShape(Rectangle())
+                    .accessibilityLabel("Not now, keep the coach's current model")
                     .accessibilityIdentifier("aimodels.coachOffer.dismiss.\(row.tier.rawValue)")
                 Button("Use") { viewModel.useOfferedTierForCoach() }
                     .fontWeight(.semibold)
+                    .frame(minWidth: 44, minHeight: 44)
+                    .contentShape(Rectangle())
+                    .accessibilityLabel("Use \(row.tier.displayName) for the coach")
                     .accessibilityIdentifier("aimodels.coachOffer.use.\(row.tier.rawValue)")
             }
             .padding(.horizontal, 16)
-            .padding(.vertical, 11)
         }
         // PCC quota line (WP-29: "shows quota state and its availability").
         if row.tier == .privateCloudCompute, let quota = row.quota {

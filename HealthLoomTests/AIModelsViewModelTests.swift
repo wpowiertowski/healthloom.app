@@ -291,6 +291,34 @@ struct AIModelsViewModelTests {
         #expect(settings.chatTier == .privateCloudCompute)
     }
 
+    // catches (WP-109 review F1): the offer left up after its tier can't
+    // answer -- key deleted, consent withdrawn -- so Use saves a pick that
+    // can't serve; and an offer for On-device (review M12).
+    @Test("the offer lasts only while its tier can answer")
+    func offerNeedsAServingTier() async throws {
+        let keys = InMemoryCloudKeyStore(values: [.claudeAPIKey: "sk-ant-test"])
+        let ephemeral = try makeSuite()
+        let (viewModel, settings, gates) = makeViewModel(suite: ephemeral.defaults, keys: keys)
+        settings.recordConsent(for: .claude)
+        gates.setConsent(true, for: .claude)
+        await viewModel.refresh()
+        viewModel.setTurnedOn(true, for: .onDevice)
+        #expect(viewModel.coachSwitchOffer == nil)
+
+        viewModel.setTurnedOn(true, for: .claude)
+        #expect(viewModel.coachSwitchOffer == .claude)
+        await viewModel.deleteKey(for: .claude)
+        #expect(viewModel.coachSwitchOffer == nil)
+        viewModel.useOfferedTierForCoach()
+        #expect(settings.chatTier == nil)
+
+        viewModel.setTurnedOn(true, for: .privateCloudCompute)
+        viewModel.acceptConsent()
+        #expect(viewModel.coachSwitchOffer == .privateCloudCompute)
+        viewModel.withdrawConsent(for: .privateCloudCompute)
+        #expect(viewModel.coachSwitchOffer == nil)
+    }
+
     @Test("toggle-off keeps consent and key; re-enable skips both sheets")
     func toggleOffKeepsCredentials() async throws {
         let keys = InMemoryCloudKeyStore(values: [.claudeAPIKey: "sk-ant-test"])

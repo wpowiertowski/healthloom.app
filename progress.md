@@ -8409,3 +8409,26 @@ in the header's menu, and turning a tier on in Settings never switched it.
 
 The owner OK'd the screenshots before the PR (offer row, header, menu).
 
+**Review round 1 (fix, then PR; all taken):**
+- **F1:** the offer shows only while its tier can answer (`coachSwitchOffer` gates a private
+  pending offer on `catalog.isEnabled` and the toggle). Deleting the key or withdrawing
+  consent takes it away, so *Use* can't save a pick that can't serve.
+- **F2:** the chat adopts the Settings pick through `selectTier`, which clears the old tier's
+  Start fresh and error.
+- **F3:** the slot names the selected tier, the one `send` dispatches to, so the header and a
+  send can't disagree. (`onAppear` still clamps a disabled pick on return.)
+- **F4:**
+
+  > Decided: a remembered pick resumes without an offer. The user chose it; the chat falls
+  > back while it can't serve and goes back to it when it can. The comment says so.
+
+- **F5:** the adoption test checks that a pick that can't serve is neither adopted nor tried
+  (no "isn't enabled" error on appear).
+- **F6:** stale comments on the slot and `CloudGateCache` are updated.
+- **F7:** the offer's buttons have 44pt targets and VoiceOver labels ("Use Claude (your key)
+  for the coach"). The slot's available-tiers value is comma-joined.
+- **M12:** an On-device turn-on is tested to make no offer.
+
+Mutation-checked: the offer ungated, the slot falling back to another tier, adoption
+without the enabled check, and adoption by direct assignment each fail a test.
+

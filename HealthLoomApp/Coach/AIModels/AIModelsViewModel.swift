@@ -241,11 +241,19 @@ final class AIModelsViewModel {
     var isValidating = false
     /// Row-level failure with no sheet to host it (key delete, refresh).
     var bannerMessage: String?
-    /// WP-109: a cloud tier just turned on that the coach isn't using yet.
-    /// Its row offers to switch the coach to it -- turning a tier on never
-    /// switches it silently, and a chat left on On-device after enabling
-    /// Claude read as Claude being ignored.
-    private(set) var coachSwitchOffer: ModelTier?
+    /// WP-109: a cloud tier just turned on that isn't the coach's pick.
+    /// Its row offers to switch the coach to it, because a chat left on
+    /// On-device after enabling Claude read as Claude being ignored. A tier
+    /// that is already the coach's pick resumes without an offer (review
+    /// F4: the user chose it before; the chat falls back while it's off
+    /// and goes back to it when it can serve again).
+    private var pendingOffer: ModelTier?
+
+    /// The offer, only while its tier can answer (review F1): deleting the
+    /// key or withdrawing consent two rows down takes it away.
+    var coachSwitchOffer: ModelTier? {
+        pendingOffer.flatMap { deps.catalog.isEnabled($0) && deps.settings.isTurnedOn($0) ? $0 : nil }
+    }
 
     init(deps: Dependencies) {
         self.deps = deps
@@ -330,7 +338,7 @@ final class AIModelsViewModel {
     func setTurnedOn(_ turnedOn: Bool, for tier: ModelTier) {
         guard turnedOn else {
             deps.settings.setTurnedOn(false, for: tier)
-            if coachSwitchOffer == tier { coachSwitchOffer = nil }
+            if pendingOffer == tier { pendingOffer = nil }
             return
         }
         // WP-29 F3, decision (a): non-live rows are ladder documentation —
@@ -354,7 +362,7 @@ final class AIModelsViewModel {
     private func turnOn(_ tier: ModelTier) {
         deps.settings.setTurnedOn(true, for: tier)
         if tier != .onDevice, deps.settings.chatTier != tier {
-            coachSwitchOffer = tier
+            pendingOffer = tier
         }
     }
 
@@ -363,11 +371,11 @@ final class AIModelsViewModel {
     func useOfferedTierForCoach() {
         guard let tier = coachSwitchOffer else { return }
         deps.settings.setChatTier(tier)
-        coachSwitchOffer = nil
+        pendingOffer = nil
     }
 
     func dismissCoachSwitchOffer() {
-        coachSwitchOffer = nil
+        pendingOffer = nil
     }
 
     func acceptConsent() {

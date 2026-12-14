@@ -20,9 +20,9 @@
 //
 // Deliberately NOT `@Observable`: the settings screen observes its view
 // model (which mirrors key presence and re-reads after every mutation)
-// and the shared `TierSettingsStore` mirrors; the chat slot reads the
-// gate through `CoachChatViewModel.enabledTierNames` (its own view model,
-// not the settings one).
+// and the shared `TierSettingsStore` mirrors; the chat reads the gate
+// through `CoachChatViewModel.enabledTiers` (its own view model, not the
+// settings one).
 
 import CoachKit
 import Foundation
