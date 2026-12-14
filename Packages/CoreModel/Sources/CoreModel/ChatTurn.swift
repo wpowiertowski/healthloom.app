@@ -27,6 +27,12 @@ public final class ChatTurn {
     /// none (on-device). Optional with no default migration needed.
     public var servedModelID: String?
 
+    /// What the coach looked up while writing this reply (WP-107), one line
+    /// per tool call as the chat named it ("Looking through your running
+    /// workouts (last 30 days)"); nil for user turns, offers, and replies
+    /// that called no tool. Optional, so no migration is needed.
+    public var toolCalls: [String]?
+
     public var createdAt: Date
 
     public init(
@@ -35,6 +41,7 @@ public final class ChatTurn {
         provider: String = "",
         contextSnapshotID: UUID? = nil,
         servedModelID: String? = nil,
+        toolCalls: [String]? = nil,
         createdAt: Date = .now
     ) {
         self.role = role
@@ -42,6 +49,7 @@ public final class ChatTurn {
         self.provider = provider
         self.contextSnapshotID = contextSnapshotID
         self.servedModelID = servedModelID
+        self.toolCalls = toolCalls
         self.createdAt = createdAt
     }
 }

@@ -8149,3 +8149,87 @@ HealthKit sums one source's overlapping samples, so
 Apple Health's own daily energy and distance may count such a workout twice too: the
 workout-long attachment plus the per-minute samples, both written by HealthLoom. Needs a
 device check of Health's samples for a synced Fitbit workout.
+
+## WP-107 — The coach finds your runs, compares them, and shows what it looked up
+
+Owner's device test: asked on-device for "the details of my last 4 runs" and their technique,
+the coach answered about a walk, then gave only distance and heart rate, then went back to
+walks for ground contact time and vertical oscillation. "What did the coach see?" showed
+only the context fields, never the tools called. Root causes:
+
+- `getWorkouts` listed every workout in the window with no cap: 105 in 30 days is about
+  10 KB, more than the on-device model holds. A window short enough to fit held only walks,
+  so the runs (Dec 1-3) never reached the model.
+- It couldn't filter by type, and analysing several runs took one `getWorkoutDetail` call
+  per run, which the on-device budget can't hold.
+- The trace didn't record tool calls, so a wrong lookup was invisible.
+
+Changes:
+- `getWorkouts` takes an optional type (`WorkoutListArguments`), matched to the entry
+  title by word root (`CoachWorkoutText.matches`: "runs" finds Running and Outdoor Run).
+  Workouts keep their list numbers. The list stops at `CoachWorkoutText.maxListed` (20),
+  newest first, and says how many were left out and how to narrow it. A type with none
+  names the types recorded.
+- New `compareWorkouts(type, count ≤ 6)`: the newest workouts of a type, each with its
+  figures and every sampled measurement's average per device (cadence, stride, ground
+  contact time, vertical oscillation, power, heart rate...). One call for "analyse my last
+  4 runs", sized for on-device. Tool descriptions steer type and technique questions to it.
+- `ChatTurn.toolCalls` (optional, no migration) keeps each reply's tool calls as the chat
+  named them. "What did the coach see?" lists them under "N lookups".
+- `TierConsentCopy.version` 3: the comparison joined `CoachTools.healthDataSent`, so cloud
+  tiers ask for consent again (WP-93's rule).
+- `Clamping`, `KnowledgeStore.workoutsWindowDays` and the tools' window and count constants
+  are nonisolated: the tool labels read them from non-isolated closures.
+
+**Tests:** CoachKit pins six tools in order, list type forwarding (trimmed, blank as none),
+the comparison's clamped count and type, the labels, and exclusion silencing the comparison.
+The app tests pin:
+- a type listing only that kind under its own numbers;
+- no-match naming the types recorded;
+- the cap and its note, with and without a type;
+- word-root matching (11 cases);
+- the comparison picking the newest N of a type with their numbers;
+- per-device averages, with totals left out and an empty workout named;
+- a reply keeping its own tool calls only.
+
+Mutation-checked: type ignored, no cap, no root, first device only, count ignored, the
+turn log not reset, and tool calls not saved each fail a test.
+
+**Review round 1 (changes requested, all mediums and lows taken):**
+- **F1/F2:** matching is by whole word now: each word's root, with synonyms folded
+  (`CoachWorkoutText.synonyms`). The context calls a ride "Cycling" and the Activities tab
+  titles it "Ride", and a model may say bike or jog. Generic words ("all", "my",
+  "workouts"...) are dropped as written, so a type that names nothing lists everything.
+  Before, "all" matched inside Walk and Elliptical, and "running workouts" matched every
+  entry titled Workout. The tests use the app's real titles (Run, Walk, Ride, Workout).
+- **F3:** a type-filtered list cut at the cap says only how many are left out.
+- **F4:** list and comparison lines carry the entry's own figures only (no linked Fitbit
+  figures; `getWorkoutDetail` still has them), and the cap is 12 lines, about 400 estimated
+  tokens. Real-token fit is for the owner's on-device check.
+- **F5:** `chatToolSetID` is "wp107-chat-v4".
+- **F6:** runs record steps, not cadence, so the comparison gives cadence on foot as each
+  device's steps per minute, and the description no longer promises a cadence
+  measurement.
+- **F7:** a turn that fails with nothing to save logs its lookups.
+- **Nits:** N1, a blank or generic comparison type names the types recorded. N2, labels
+  keep the type as written and say "up to". N4, the expander's doc comment is updated.
+  N5, the test is renamed (the days guide text stays duplicated, because `@Guide` needs a
+  literal). N6, `CompareWorkoutsTool` is internal.
+- **N3 declined:** a refused lookup is still a lookup the coach asked for.
+
+Mutation-checked: synonyms dropped, generic words kept, supplement figures kept, the cut
+note's hint kept, cadence for any family, and no cadence each fail a test.
+
+**Review round 2 (ship after XS follow-ups; taken):**
+- **R2-F1:** a type and a title match only when all of one's words are in the other's.
+  Before, "Strength Training" found Core Training through "training", and "interval
+  training" found both and not HIIT.
+- **R2-F2:** recorded types leave out titles that name no type ("Workout", for kinds the
+  app doesn't map). Passed back, it listed everything and the model looped.
+- **R2-F3:** tests pin title roots: Rowing/Rowing, Stair Climbing/climbing.
+- **N9:** the failed-turn log of lookups is `.private`.
+- **N7, N8 noted:** Google's titles for unlinked sessions are unknown, and the no-match
+  answer lists the recorded titles so the model can retry. Cadence counts pauses.
+- **Mutation-checked:** an any-shared-word match, unrooted titles, and "Workout" offered
+  as a type each fail a test.
+

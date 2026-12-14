@@ -20,28 +20,192 @@ enum CoachWorkoutText {
     /// Rows in the overview's time table, when there's no distance to split by.
     static let maxOverviewBuckets = 12
 
+    /// Most workouts one list shows (WP-107): 105 workouts in a month is
+    /// more text than the on-device model holds, so the list stops at the
+    /// newest ones and says how to narrow it. 12 lines of the entry's own
+    /// figures are about 400 estimated tokens (review F4).
+    static let maxListed = 12
+
     static let readAccessNote = "Some measurements (running power, stride length, ground contact time, vertical "
         + "oscillation and others) aren't readable yet: opening any activity in HealthLoom's Activities tab once "
         + "asks for access."
 
     // MARK: - List
 
-    /// One line per workout started in the last `days` days, numbered by
-    /// position in `entries` (newest first) -- the numbers
-    /// `getWorkoutDetail` takes, whatever window is listed.
+    /// One line per workout started in the last `days` days -- only those
+    /// of `type` when it names one -- numbered by position in `entries`
+    /// (newest first): the numbers `getWorkoutDetail` takes, whatever is
+    /// listed. At most `maxListed`, newest first.
     static func list(
-        _ entries: [ActivityEntry], days: Int, now: Date, units: UnitPreferences, calendar: Calendar, locale: Locale
+        _ entries: [ActivityEntry], days: Int, type: String?, now: Date, units: UnitPreferences, calendar: Calendar,
+        locale: Locale
     ) -> String {
         let since = now.addingTimeInterval(-Double(days) * 86_400)
-        let lines = entries.enumerated()
-            .filter { $0.element.start >= since }
-            .map { index, entry in
-                ([heading(entry, number: index + 1, calendar: calendar, locale: locale, withEnd: false)]
-                    + entry.figures(units: units).map(figureText)).joined(separator: " \u{00B7} ")
+        let inWindow = numbered(entries).filter { $0.entry.start >= since }
+        let words = typeWords(type)
+        let listed = words.map { words in inWindow.filter { matches($0.entry, words: words) } } ?? inWindow
+        guard !listed.isEmpty else {
+            guard let type, words != nil, !inWindow.isEmpty else { return "No workouts in the last \(days) days." }
+            return noneOfType(type, days: days, in: inWindow.map(\.entry))
+        }
+        let kind = words == nil ? "Workouts" : "Workouts matching \"\(type ?? "")\""
+        var lines = ["\(kind) in the last \(days) days, newest first. Pass a number to getWorkoutDetail for everything recorded during it."]
+        lines += listed.prefix(maxListed).map { number, entry in
+            line(entry, number: number, units: units, calendar: calendar, locale: locale)
+        }
+        if listed.count > maxListed {
+            // Review F3: a typed list cut at the cap has no way to list the
+            // rest, so it says only how many there are.
+            lines.append("\(listed.count - maxListed) older not listed."
+                + (words == nil ? " Pass a type (for example Run) to list only that kind." : ""))
+        }
+        return lines.joined(separator: "\n")
+    }
+
+    /// A list or comparison line: heading and the entry's own figures.
+    private static func line(_ entry: ActivityEntry, number: Int, units: UnitPreferences, calendar: Calendar, locale: Locale) -> String {
+        ([heading(entry, number: number, calendar: calendar, locale: locale, withEnd: false)]
+            + entry.figures(units: units, includingSupplement: false).map(figureText)).joined(separator: " \u{00B7} ")
+    }
+
+    /// Each entry with its `getWorkouts` number: its position, newest first.
+    static func numbered(_ entries: [ActivityEntry]) -> [(number: Int, entry: ActivityEntry)] {
+        entries.enumerated().map { ($0.offset + 1, $0.element) }
+    }
+
+    /// Words a type names nothing with, as written: "my running workouts"
+    /// is running, and "all" is every type.
+    static let genericWords: Set<String> = [
+        "all", "any", "every", "my", "the", "of", "recent", "last", "type", "types", "kind", "kinds", "workout", "workouts",
+        "session", "sessions", "activity", "activities", "exercise", "exercises",
+    ]
+
+    /// Different words for one kind, by root: the context names a ride
+    /// "Cycling" (`HealthReadStore`) while the Activities tab titles it
+    /// "Ride" (`ActivitiesProvider`), and a model may say "bike" or "jog".
+    static let synonyms: [String: String] = [
+        "cycl": "ride", "cycle": "ride", "bik": "ride", "bike": "ride", "jogg": "run", "jog": "run", "hik": "hike",
+    ]
+
+    /// The words a model's workout `type` matches on -- each word's root,
+    /// synonyms folded, generic words dropped -- or nil when it names no
+    /// type ("", "all", "workouts"), which means every workout.
+    static func typeWords(_ type: String?) -> Set<String>? {
+        let named = words(type ?? "").filter { !genericWords.contains($0) }
+        return named.isEmpty ? nil : Set(named.map(kindWord))
+    }
+
+    /// Whether `entry`'s title and `words` name the same kind: all of one
+    /// side's words in the other's -- "runs" finds Run and Outdoor Run, never
+    /// Rowing, and "Strength Training" never finds Core Training (review
+    /// R2-F1: a shared "training" alone isn't the same kind).
+    static func matches(_ entry: ActivityEntry, words: Set<String>) -> Bool {
+        let title = kindWords(entry.title)
+        return words.isSubset(of: title) || title.isSubset(of: words)
+    }
+
+    private static func kindWords(_ text: String) -> Set<String> {
+        Set(words(text).map(kindWord))
+    }
+
+    private static func words(_ text: String) -> [String] {
+        text.lowercased().split { !$0.isLetter }.map(String.init)
+    }
+
+    /// A word's root with synonyms folded: "Cycling" and "Ride" are "ride".
+    private static func kindWord(_ word: String) -> String {
+        let root = root(word)
+        return synonyms[root] ?? root
+    }
+
+    /// A word's root: "-ing" or a plural "s" off, then a doubled final
+    /// consonant halved ("running" -> "runn" -> "run").
+    static func root(_ word: String) -> String {
+        var root = word
+        if root.hasSuffix("ing"), root.count > 5 {
+            root.removeLast(3)
+        } else if root.hasSuffix("s"), root.count > 3 {
+            root.removeLast()
+        }
+        if let last = root.last, root.dropLast().last == last, !"aeiou".contains(last) { root.removeLast() }
+        return root
+    }
+
+    /// No workout of `type`: what types there are, so the model can ask again.
+    static func noneOfType(_ type: String, days: Int, in entries: [ActivityEntry]) -> String {
+        "No \(type) workouts in the last \(days) days. " + typesRecorded(in: entries)
+    }
+
+    /// "Types recorded: Walk (69), Run (7)." -- the titles to pass as a type.
+    /// A title that names no type ("Workout", for kinds the app doesn't
+    /// map) is left out: passed back, it would list everything (review R2-F2).
+    static func typesRecorded(in entries: [ActivityEntry]) -> String {
+        var counts: [String: Int] = [:]
+        for entry in entries where typeWords(entry.title) != nil { counts[entry.title, default: 0] += 1 }
+        guard !counts.isEmpty else { return "No named types recorded." }
+        let types = counts.sorted { $0.value == $1.value ? $0.key < $1.key : $0.value > $1.value }
+            .map { "\($0.key) (\($0.value))" }
+            .joined(separator: ", ")
+        return "Types recorded: \(types)."
+    }
+
+    // MARK: - Comparison (WP-107)
+
+    /// One workout to compare: its number, entry and series.
+    struct Compared {
+        let number: Int
+        let entry: ActivityEntry
+        let series: [ActivityMetricSeries]
+    }
+
+    /// The most recent workouts of one type side by side: each one's
+    /// heading and own figures, then the average of every sampled
+    /// measurement per device, and on foot the cadence each device's steps
+    /// give -- the measurements technique and form are read from.
+    static func comparison(
+        _ compared: [Compared], type: String, units: UnitPreferences, needsReadAccess: Bool, calendar: Calendar, locale: Locale
+    ) -> String {
+        var lines = ["Your last \(compared.count) workout\(compared.count == 1 ? "" : "s") matching \"\(type)\", newest first: figures, then each "
+            + "measurement's average per device. Pass a number to getWorkoutDetail for one in full."]
+        for workout in compared {
+            lines.append(line(workout.entry, number: workout.number, units: units, calendar: calendar, locale: locale))
+            var averages = workout.series.compactMap { averages(of: $0, locale: locale) }
+            if workout.entry.family == .onFoot, let cadence = cadence(in: workout, locale: locale) {
+                averages.append(cadence)
             }
-        guard !lines.isEmpty else { return "No workouts in the last \(days) days." }
-        return (["Workouts in the last \(days) days, newest first. Pass a number to getWorkoutDetail for everything recorded during it."]
-            + lines).joined(separator: "\n")
+            lines.append("  " + (averages.isEmpty ? "No measurements recorded beyond these figures." : averages.joined(separator: "; ")))
+        }
+        if needsReadAccess { lines.append(readAccessNote) }
+        return lines.joined(separator: "\n")
+    }
+
+    /// The newest `count` workouts of the type `words` name, each with its
+    /// `getWorkouts` number -- what `compareWorkouts` reads.
+    static func newest(_ count: Int, matching words: Set<String>, in entries: [ActivityEntry]) -> [(number: Int, entry: ActivityEntry)] {
+        Array(numbered(entries).filter { matches($0.entry, words: words) }.prefix(count))
+    }
+
+    /// Review F6: a run records steps, not cadence, so cadence is each
+    /// device's steps over the workout's minutes: "Cadence: Apple Watch 168
+    /// steps/min".
+    private static func cadence(in workout: Compared, locale: Locale) -> String? {
+        let minutes = workout.entry.duration / 60
+        guard minutes >= 1, let steps = workout.series.first(where: { $0.metric == .steps }) else { return nil }
+        let values = steps.lines.compactMap { line -> String? in
+            guard case .cumulative(let total) = line.summary, total > 0 else { return nil }
+            return "\(ActivitySource(line.origin).label) \(Int((total / minutes).rounded())) steps/min"
+        }
+        return values.isEmpty ? nil : "Cadence: " + values.joined(separator: ", ")
+    }
+
+    /// "Cadence: Apple Watch 168 spm, Google Health 166 spm" -- sampled
+    /// measurements only: a total (steps, energy) has no average.
+    private static func averages(of series: ActivityMetricSeries, locale: Locale) -> String? {
+        let values = series.lines.compactMap { line -> String? in
+            guard case .sampled(let average, _, _) = line.summary else { return nil }
+            return "\(ActivitySource(line.origin).label) \(series.format(average, locale: locale))"
+        }
+        return values.isEmpty ? nil : "\(series.metric.title): " + values.joined(separator: ", ")
     }
 
     /// The workout a `getWorkouts` number names, if there is one.

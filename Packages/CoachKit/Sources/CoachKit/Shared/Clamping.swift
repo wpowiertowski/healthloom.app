@@ -8,7 +8,7 @@
 // Double case.)
 
 /// Namespace for shared clamping helpers.
-public enum Clamping {
+nonisolated public enum Clamping {
     /// Bounds an asked-for day/night window to `1...maximum`.
     public static func window(_ value: Int, maximum: Int) -> Int {
         min(max(value, 1), maximum)

@@ -24,7 +24,7 @@ private struct WaitTimeout: Error {}
 extension CoachWorkoutQueries {
     /// The chat tests never exercise the workout tools (CoachWorkoutTextTests
     /// covers their answers).
-    static let noWorkouts = CoachWorkoutQueries(list: { _ in "" }, detail: { _, _ in "" })
+    static let noWorkouts = CoachWorkoutQueries(list: { _, _ in "" }, detail: { _, _ in "" }, compare: { _, _ in "" })
 }
 
 /// Structural fixture (round-3 item 12): owns the view model
@@ -299,6 +299,33 @@ struct CoachWarmupTierTests {
 @Suite("Coach stream survival + launch matrix (WP-25 round-2)")
 @MainActor
 struct CoachRoundTwoTests {
+    // catches (WP-107): the reply not keeping what the coach looked up (the
+    // trace can't show a wrong lookup), or one turn's lookups carried into
+    // the next turn's trace.
+    @Test("a reply keeps the tools its turn called, and only those")
+    func replyKeepsItsToolCalls() async throws {
+        let coachFixture = try makeCoachViewModel(
+            session: TestCoachSession(chunks: ["one ", "two."], chunkDelay: .milliseconds(200))
+        )
+        let viewModel = coachFixture.viewModel
+        #expect(viewModel.send("my runs?") == true)
+        try await waitForCondition({ viewModel.isResponding })
+        let activity = viewModel.toolActivityReporter
+        activity.began("Looking through your running workouts (last 30 days)")
+        activity.ended("Looking through your running workouts (last 30 days)")
+        activity.began("Comparing your last 4 running workouts")
+        activity.ended("Comparing your last 4 running workouts")
+        try await waitForCondition({ !viewModel.isResponding })
+        #expect(viewModel.turns.last?.toolCalls == [
+            "Looking through your running workouts (last 30 days)", "Comparing your last 4 running workouts",
+        ])
+
+        #expect(viewModel.send("thanks") == true)
+        try await waitForCondition({ !viewModel.isResponding })
+        #expect(viewModel.turns.count == 4)
+        #expect(viewModel.turns.last?.toolCalls == nil)
+    }
+
     @Test("tab switch mid-stream does not truncate the reply")
     func tabSwitchDoesNotTruncate() async throws {
         // Round-3 item 12: routed through the helper (constant session

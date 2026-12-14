@@ -260,7 +260,10 @@ extension ActivityEntry {
     /// The detail screen's summary: the badges' readings, labelled, then
     /// the linked session's own figures under Google Health's name --
     /// still a supplement (D13.2), never merged into the workout's.
-    func figures(units: UnitPreferences) -> [ActivityFigure] {
+    /// `includingSupplement: false` gives the entry's own figures only --
+    /// the coach's list and comparison, which keep each line short for the
+    /// on-device model (WP-107 review F4).
+    func figures(units: UnitPreferences, includingSupplement: Bool = true) -> [ActivityFigure] {
         var figures = [ActivityFigure(label: "Duration", value: ActivityFormat.totalDuration(duration))]
         if let distanceMeters, distanceMeters > 0 {
             figures.append(ActivityFigure(label: "Distance", value: ActivityFormat.distance(distanceMeters, units: units, inPool: isSwim)))
@@ -271,7 +274,7 @@ extension ActivityEntry {
         if let swimLocation {
             figures.append(ActivityFigure(label: "Location", value: swimLocation.label))
         }
-        if let supplement {
+        if includingSupplement, let supplement {
             if let distance = supplement.distanceMeters, distance > 0 {
                 figures.append(ActivityFigure(
                     label: "\(ActivitySource.googleHealth.label) distance",

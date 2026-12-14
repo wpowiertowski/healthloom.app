@@ -51,8 +51,7 @@ public struct GetWorkoutDetailTool: Tool, Sendable {
     }
 
     public nonisolated func call(arguments: Arguments) async throws -> String {
-        let measurement = arguments.measurement?.trimmingCharacters(in: .whitespacesAndNewlines)
-        return try await answer(arguments.number, measurement?.isEmpty == false ? measurement : nil)
+        try await answer(arguments.number, nonBlank(arguments.measurement))
     }
 
     public static func live(

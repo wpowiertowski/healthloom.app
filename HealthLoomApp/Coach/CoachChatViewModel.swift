@@ -90,7 +90,7 @@ final class CoachChatViewModel {
     /// a new tool set must bust the cached conversation session). Bump when
     /// the registered tools change -- nothing enforces this at compile
     /// time, so review the bump whenever `CoachTools.all(store:workouts:activity:)` changes.
-    static let chatToolSetID = "wp78-chat-v3"
+    static let chatToolSetID = "wp107-chat-v4"
 
     /// Newest turns kept in memory. The read is newest-first with a
     /// display-order reverse (WP-25 review #1): growth past the cap drops
@@ -121,6 +121,9 @@ final class CoachChatViewModel {
     /// Tools running right now, oldest first (WP-78): the typing indicator
     /// names the newest.
     private(set) var toolActivity: [String] = []
+    /// Every tool the current turn has called, in order (WP-107): saved on
+    /// the reply, so "What did the coach see?" shows what it looked up.
+    private(set) var turnToolCalls: [String] = []
     /// Optimistic until the async gate resolves on first appear. `send`
     /// guards on this cached value for instant feedback, then re-queries
     /// the live gate as the stream task's first step (round-2 #4) -- the
@@ -361,6 +364,7 @@ final class CoachChatViewModel {
         warmupTask?.cancel()
         isResponding = true
         draft = ""
+        turnToolCalls = []
         streamTask = Task {
             defer {
                 isResponding = false
@@ -441,7 +445,8 @@ final class CoachChatViewModel {
                                 content: draft,
                                 provider: serving.rawValue,
                                 contextSnapshotID: snapshotID,
-                                servedModelID: modelID
+                                servedModelID: modelID,
+                                toolCalls: turnToolCalls.isEmpty ? nil : turnToolCalls
                             )
                             try persist(reply)
                             turns.append(reply)
@@ -451,10 +456,12 @@ final class CoachChatViewModel {
                         }
                     }
                     if !Task.isCancelled, let streamError {
+                        logLookups(ofFailedTurnWith: streamError)
                         report(streamError, on: serving)
                     }
                 }
             } catch {
+                logLookups(ofFailedTurnWith: error)
                 report(error, on: servingTier)
             }
             draft = ""
@@ -492,6 +499,22 @@ final class CoachChatViewModel {
         }
     }
 
+    /// Review F7: a turn that fails with nothing to save keeps no trace, so
+    /// what it looked up goes to the log -- private: the labels carry the
+    /// model's free text (review N9).
+    private func logLookups(ofFailedTurnWith error: Error) {
+        guard draft.isEmpty, !turnToolCalls.isEmpty else { return }
+        Self.logger.notice(
+            "Coach turn failed (\(String(describing: type(of: error)), privacy: .public)) after: \(self.turnToolCalls.joined(separator: "; "), privacy: .private)"
+        )
+    }
+
+    /// The heading over a reply's tool calls in "What did the coach see?"
+    /// (WP-107).
+    static func toolCallsHeading(count: Int) -> String {
+        count == 1 ? "1 lookup" : "\(count) lookups"
+    }
+
     /// What the typing indicator says: the newest running tool, else
     /// that the model is thinking.
     var activityLabel: String {
@@ -502,7 +525,10 @@ final class CoachChatViewModel {
     /// tools, and with them this closure, past any one turn.
     var toolActivityReporter: CoachToolActivity {
         CoachToolActivity(
-            began: { [weak self] label in self?.toolActivity.append(label) },
+            began: { [weak self] label in
+                self?.toolActivity.append(label)
+                self?.turnToolCalls.append(label)
+            },
             ended: { [weak self] label in
                 guard let self, let index = self.toolActivity.firstIndex(of: label) else { return }
                 self.toolActivity.remove(at: index)

@@ -203,7 +203,7 @@ private struct CoachTurnRow: View {
                     .foregroundStyle(.secondary)
                     .accessibilityIdentifier("chat.context.tier")
             }
-            if !isUser, turn.contextSnapshotID != nil {
+            if !isUser, turn.contextSnapshotID != nil || turn.toolCalls?.isEmpty == false {
                 CoachContextExpander(turn: turn, viewModel: viewModel)
                     // Identifier-carrying parent: `.contain` FIRST keeps the
                     // row identifier from collapsing its children's — the
@@ -321,8 +321,8 @@ private struct CoachTypingDots: View {
     }
 }
 
-/// Per-message "What did the coach see?" expander. Visibility is decided
-/// from `contextSnapshotID != nil` alone; the snapshot fetch + decode runs
+/// Per-message "What did the coach see?" expander. Shown for a linked
+/// context snapshot or saved tool calls (WP-107); the snapshot fetch + decode runs
 /// in the expansion task, never during render (review #5). A linked
 /// snapshot that no longer resolves (pruned) reports itself as such.
 private struct CoachContextExpander: View {
@@ -336,20 +336,36 @@ private struct CoachContextExpander: View {
         DisclosureGroup("What did the coach see?", isExpanded: $isExpanded) {
             // WP-30's trace badge (D15.b — "…and where did it run?") lives
             // under the reply now, always visible (WP-87).
-            if let shared {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text("\(shared.count) fields shared")
+            VStack(alignment: .leading, spacing: 8) {
+                if let shared {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("\(shared.count) fields shared")
+                            .font(.footnote)
+                            .foregroundStyle(.secondary)
+                        ForEach(shared, id: \.self) { field in
+                            Text("• \(field)")
+                                .font(.footnote)
+                        }
+                    }
+                } else if turn.contextSnapshotID != nil {
+                    Text("Context no longer stored.")
                         .font(.footnote)
                         .foregroundStyle(.secondary)
-                    ForEach(shared, id: \.self) { field in
-                        Text("• \(field)")
-                            .font(.footnote)
-                    }
                 }
-            } else {
-                Text("Context no longer stored.")
-                    .font(.footnote)
-                    .foregroundStyle(.secondary)
+                // WP-107: what the coach looked up while answering.
+                if let toolCalls = turn.toolCalls, !toolCalls.isEmpty {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(CoachChatViewModel.toolCallsHeading(count: toolCalls.count))
+                            .font(.footnote)
+                            .foregroundStyle(.secondary)
+                        ForEach(Array(toolCalls.enumerated()), id: \.offset) { _, call in
+                            Text("• \(call)")
+                                .font(.footnote)
+                        }
+                    }
+                    .accessibilityElement(children: .combine)
+                    .accessibilityIdentifier("chat.context.toolCalls")
+                }
             }
         }
         .font(.footnote)
