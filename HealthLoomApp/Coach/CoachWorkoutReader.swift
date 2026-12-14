@@ -45,14 +45,41 @@ final class CoachWorkoutReader {
     /// and the reader holds no closure, so there's no cycle.
     var queries: CoachWorkoutQueries {
         CoachWorkoutQueries(
-            list: { days in await self.list(days: days) },
-            detail: { number, measurement in await self.detail(number: number, measurement: measurement) }
+            list: { days, type in await self.list(days: days, type: type) },
+            detail: { number, measurement in await self.detail(number: number, measurement: measurement) },
+            compare: { type, count in await self.compare(type: type, count: count) }
         )
     }
 
-    func list(days: Int, now: Date = Date()) async -> String {
+    func list(days: Int, type: String?, now: Date = Date()) async -> String {
         CoachWorkoutText.list(
-            await entries(now: now), days: days, now: now, units: units(), calendar: .autoupdatingCurrent, locale: .current
+            await entries(now: now), days: days, type: type, now: now, units: units(), calendar: .autoupdatingCurrent,
+            locale: .current
+        )
+    }
+
+    /// WP-107: the `count` most recent workouts of `type` in the window,
+    /// each read as its detail screen reads it.
+    func compare(type: String, count: Int, now: Date = Date()) async -> String {
+        let entries = await entries(now: now)
+        let matching = CoachWorkoutText.newest(count, ofType: type, in: entries)
+        guard !matching.isEmpty else {
+            return entries.isEmpty
+                ? "No workouts in the last \(GetWorkoutsTool.windowDays) days."
+                : CoachWorkoutText.noneOfType(type, days: GetWorkoutsTool.windowDays, in: entries)
+        }
+        let units = units()
+        var compared: [CoachWorkoutText.Compared] = []
+        for (number, entry) in matching {
+            let samples = await details.detail(for: entry, includingRoute: false).samples
+            compared.append(.init(
+                number: number, entry: entry,
+                series: ActivitySeriesBuilder.series(samples, from: entry.start, to: entry.end, units: units)
+            ))
+        }
+        return CoachWorkoutText.comparison(
+            compared, type: type, units: units, needsReadAccess: await needsReadAccess(),
+            calendar: .autoupdatingCurrent, locale: .current
         )
     }
 

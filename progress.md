@@ -8149,3 +8149,49 @@ HealthKit sums one source's overlapping samples, so
 Apple Health's own daily energy and distance may count such a workout twice too: the
 workout-long attachment plus the per-minute samples, both written by HealthLoom. Needs a
 device check of Health's samples for a synced Fitbit workout.
+
+## WP-107 — The coach finds your runs, compares them, and shows what it looked up
+
+Owner's device test: asked on-device for "the details of my last 4 runs" and their technique,
+the coach answered about a walk, then gave only distance and heart rate, then went back to
+walks for ground contact time and vertical oscillation. "What did the coach see?" showed
+only the context fields, never the tools called. Root causes:
+
+- `getWorkouts` listed every workout in the window with no cap: 105 in 30 days is about
+  10 KB, more than the on-device model holds. A window short enough to fit held only walks,
+  so the runs (Dec 1-3) never reached the model.
+- It couldn't filter by type, and analysing several runs took one `getWorkoutDetail` call
+  per run, which the on-device budget can't hold.
+- The trace didn't record tool calls, so a wrong lookup was invisible.
+
+Changes:
+- `getWorkouts` takes an optional type (`WorkoutListArguments`), matched to the entry
+  title by word root (`CoachWorkoutText.matches`: "runs" finds Running and Outdoor Run).
+  Workouts keep their list numbers. The list stops at `CoachWorkoutText.maxListed` (20),
+  newest first, and says how many were left out and how to narrow it. A type with none
+  names the types recorded.
+- New `compareWorkouts(type, count ≤ 6)`: the newest workouts of a type, each with its
+  figures and every sampled measurement's average per device (cadence, stride, ground
+  contact time, vertical oscillation, power, heart rate...). One call for "analyse my last
+  4 runs", sized for on-device. Tool descriptions steer type and technique questions to it.
+- `ChatTurn.toolCalls` (optional, no migration) keeps each reply's tool calls as the chat
+  named them. "What did the coach see?" lists them under "N lookups".
+- `TierConsentCopy.version` 3: the comparison joined `CoachTools.healthDataSent`, so cloud
+  tiers ask for consent again (WP-93's rule).
+- `Clamping`, `KnowledgeStore.workoutsWindowDays` and the tools' window and count constants
+  are nonisolated: the tool labels read them from non-isolated closures.
+
+**Tests:** CoachKit pins six tools in order, list type forwarding (trimmed, blank as none),
+the comparison's clamped count and type, the labels, and exclusion silencing the comparison.
+The app tests pin:
+- a type listing only that kind under its own numbers;
+- no-match naming the types recorded;
+- the cap and its note, with and without a type;
+- word-root matching (11 cases);
+- the comparison picking the newest N of a type with their numbers;
+- per-device averages, with totals left out and an empty workout named;
+- a reply keeping its own tool calls only.
+
+Mutation-checked: type ignored, no cap, no root, first device only, count ignored, the
+turn log not reset, and tool calls not saved each fail a test.
+

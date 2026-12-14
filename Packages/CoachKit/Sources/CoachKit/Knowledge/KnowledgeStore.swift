@@ -88,7 +88,7 @@ public final class KnowledgeStore {
     // window so the schema the model sees matches what the store caches --
     // one compiler-tied constant, not two numbers to keep in sync.
     static let sleepWindowNights = 14
-    static let workoutsWindowDays = 30
+    nonisolated static let workoutsWindowDays = 30
     // Round-10 fix N2: the shared freshness doctrine (not a second 7)
     // — see `CoreModel.healthFactsFreshDays`.
     private static let localOnlyWindowDays = CoreModel.healthFactsFreshDays

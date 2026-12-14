@@ -68,7 +68,7 @@ struct CoachWorkoutTextTests {
         ]
         let now = Self.start.addingTimeInterval(3600)
 
-        let week = CoachWorkoutText.list(entries, days: 7, now: now, units: .metric, calendar: Self.calendar, locale: Self.locale)
+        let week = CoachWorkoutText.list(entries, days: 7, type: nil, now: now, units: .metric, calendar: Self.calendar, locale: Self.locale)
         let lines = week.split(separator: "\n").map(String.init)
         #expect(lines.count == 3)
         #expect(lines[1].hasPrefix("1. Rowing \u{2014} "))
@@ -80,8 +80,120 @@ struct CoachWorkoutTextTests {
         #expect(CoachWorkoutText.entry(number: 2, in: entries)?.id == "mid")
         #expect(CoachWorkoutText.entry(number: 0, in: entries) == nil)
         #expect(CoachWorkoutText.entry(number: 4, in: entries) == nil)
-        #expect(CoachWorkoutText.list([], days: 7, now: now, units: .metric, calendar: Self.calendar, locale: Self.locale)
+        #expect(CoachWorkoutText.list([], days: 7, type: nil, now: now, units: .metric, calendar: Self.calendar, locale: Self.locale)
             == "No workouts in the last 7 days.")
+    }
+
+    static func list(_ entries: [ActivityEntry], days: Int = 30, type: String?) -> String {
+        CoachWorkoutText.list(
+            entries, days: days, type: type, now: Self.start.addingTimeInterval(3600), units: .metric,
+            calendar: Self.calendar, locale: Self.locale
+        )
+    }
+
+    static func daysAgo(_ days: Double) -> Date { start.addingTimeInterval(-days * 86_400) }
+
+    // catches (WP-107): "my runs" answered with the newest walks -- the
+    // type ignored -- or the runs renumbered, so getWorkoutDetail then
+    // reads a different workout than the one listed.
+    @Test func aTypeListsOnlyThatKindUnderTheirOwnNumbers() {
+        let entries = [
+            Self.entry("walk1", "Walking"), Self.entry("run1", "Running", start: Self.daysAgo(1)),
+            Self.entry("walk2", "Walking", start: Self.daysAgo(2)), Self.entry("run2", "Running", start: Self.daysAgo(3)),
+        ]
+        let lines = Self.list(entries, type: "runs").split(separator: "\n").map(String.init)
+        guard lines.count == 3 else {
+            Issue.record("expected a heading and two runs, got \(lines)")
+            return
+        }
+        #expect(lines[0].hasPrefix("Workouts matching \"runs\" in the last 30 days"))
+        #expect(lines[1].hasPrefix("2. Running \u{2014} "))
+        #expect(lines[2].hasPrefix("4. Running \u{2014} "))
+    }
+
+    // catches (WP-107): a type with no workouts answered as "no workouts"
+    // -- the model gives up -- instead of naming the types there are.
+    @Test func aTypeWithNoWorkoutsNamesTheTypesThereAre() {
+        let entries = [
+            Self.entry("walk1", "Walking"), Self.entry("run1", "Running", start: Self.daysAgo(1)),
+            Self.entry("walk2", "Walking", start: Self.daysAgo(2)),
+        ]
+        #expect(Self.list(entries, type: "Cycling")
+            == "No Cycling workouts in the last 30 days. Types recorded: Walking (2), Running (1).")
+        #expect(Self.list([], type: "Cycling") == "No workouts in the last 30 days.")
+    }
+
+    // catches (WP-107): a month of workouts listed in full -- more than the
+    // on-device model holds, so the runs never reach it -- or the list cut
+    // without saying so and how to narrow it.
+    @Test func theListStopsAtTheCapAndSaysHowToNarrowIt() {
+        let walks = (0..<25).map { Self.entry("walk\($0)", "Walking", start: Self.daysAgo(Double($0) / 2)) }
+        let all = Self.list(walks, type: nil).split(separator: "\n").map(String.init)
+        #expect(all.count == 1 + CoachWorkoutText.maxListed + 1)
+        #expect(all.last == "5 older not listed. Pass a type (for example Running) to list only that kind.")
+        #expect(all.dropLast().last?.hasPrefix("\(CoachWorkoutText.maxListed). Walking") == true)
+
+        let walksOnly = Self.list(walks, type: "Walking").split(separator: "\n").map(String.init)
+        #expect(walksOnly.last == "5 older not listed. Ask for fewer days to see them.")
+        #expect(Self.list(Array(walks.prefix(CoachWorkoutText.maxListed)), type: nil).split(separator: "\n").count
+            == 1 + CoachWorkoutText.maxListed)
+    }
+
+    // catches (WP-107): the type a model writes ("run", "runs", "RUNNING")
+    // missing the workouts it means, or matching another kind.
+    @Test(arguments: [
+        ("Running", "Running", true), ("Running", "run", true), ("Running", "runs", true), ("Running", " RUNNING ", true),
+        ("Walking", "walks", true), ("Swimming", "swims", true), ("Outdoor Run", "running", true), ("Run", "Running", true),
+        ("Running", "Walking", false), ("Rowing", "run", false), ("Running", "!!", false),
+    ])
+    func aTypeMatchesTheWorkoutsItNames(_ title: String, _ type: String, _ expected: Bool) {
+        #expect(CoachWorkoutText.matches(Self.entry("w", title), type: type) == expected)
+    }
+
+    // catches (WP-107): the comparison reading more workouts than asked
+    // (past what fits on-device), other kinds, or the wrong numbers.
+    @Test func theComparisonReadsTheNewestOfTheTypeUnderTheirNumbers() {
+        let entries = [
+            Self.entry("walk1", "Walking"), Self.entry("run1", "Running", start: Self.daysAgo(1)),
+            Self.entry("run2", "Running", start: Self.daysAgo(2)), Self.entry("walk2", "Walking", start: Self.daysAgo(3)),
+            Self.entry("run3", "Running", start: Self.daysAgo(4)),
+        ]
+        let picked = CoachWorkoutText.newest(2, ofType: "runs", in: entries)
+        #expect(picked.map(\.number) == [2, 3])
+        #expect(picked.map(\.entry.id) == ["run1", "run2"])
+        #expect(CoachWorkoutText.newest(6, ofType: "Cycling", in: entries).isEmpty)
+    }
+
+    // catches (WP-107): the comparison dropping a device's line or a running
+    // dynamic, listing totals (steps) as averages, renumbering a workout, or
+    // a workout with nothing recorded left blank.
+    @Test func theComparisonAveragesEachMeasurementPerDevice() {
+        let samples = Self.samples(.heartRate, value: 156, minutes: 15)
+            + Self.samples(.heartRate, value: 154, minutes: 15, origin: .fitbit)
+            + Self.samples(.runningGroundContactTime, value: 245, minutes: 15)
+            + Self.samples(.runningVerticalOscillation, value: 8.9, minutes: 15)
+            + Self.samples(.steps, value: 80, minutes: 15)
+        let compared = [
+            CoachWorkoutText.Compared(number: 3, entry: Self.entry("run1", "Running"), series: Self.series(samples, minutes: 15)),
+            CoachWorkoutText.Compared(number: 7, entry: Self.entry("run2", "Running", start: Self.daysAgo(2)), series: []),
+        ]
+        let text = CoachWorkoutText.comparison(
+            compared, type: "Running", units: .metric, needsReadAccess: false, calendar: Self.calendar, locale: Self.locale
+        )
+        let lines = text.split(separator: "\n").map(String.init)
+        guard lines.count == 5 else {
+            Issue.record("expected a heading and two lines per workout, got \(lines)")
+            return
+        }
+        #expect(lines[0].hasPrefix("Your last 2 workouts matching \"Running\", newest first"))
+        #expect(lines[1].hasPrefix("3. Running \u{2014} "))
+        #expect(lines[2] == "  Heart rate: Apple Watch 156 bpm, Google Health 154 bpm; Vertical oscillation: Apple Watch 8.9 cm; "
+            + "Ground contact time: Apple Watch 245 ms")
+        #expect(lines[3].hasPrefix("7. Running \u{2014} "))
+        #expect(lines[4] == "  No measurements recorded beyond these figures.")
+        #expect(CoachWorkoutText.comparison(
+            compared, type: "Running", units: .metric, needsReadAccess: true, calendar: Self.calendar, locale: Self.locale
+        ).hasSuffix(CoachWorkoutText.readAccessNote))
     }
 
     // catches: a measurement the detail screen reads missing from the

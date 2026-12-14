@@ -121,6 +121,9 @@ final class CoachChatViewModel {
     /// Tools running right now, oldest first (WP-78): the typing indicator
     /// names the newest.
     private(set) var toolActivity: [String] = []
+    /// Every tool the current turn has called, in order (WP-107): saved on
+    /// the reply, so "What did the coach see?" shows what it looked up.
+    private(set) var turnToolCalls: [String] = []
     /// Optimistic until the async gate resolves on first appear. `send`
     /// guards on this cached value for instant feedback, then re-queries
     /// the live gate as the stream task's first step (round-2 #4) -- the
@@ -361,6 +364,7 @@ final class CoachChatViewModel {
         warmupTask?.cancel()
         isResponding = true
         draft = ""
+        turnToolCalls = []
         streamTask = Task {
             defer {
                 isResponding = false
@@ -441,7 +445,8 @@ final class CoachChatViewModel {
                                 content: draft,
                                 provider: serving.rawValue,
                                 contextSnapshotID: snapshotID,
-                                servedModelID: modelID
+                                servedModelID: modelID,
+                                toolCalls: turnToolCalls.isEmpty ? nil : turnToolCalls
                             )
                             try persist(reply)
                             turns.append(reply)
@@ -492,6 +497,12 @@ final class CoachChatViewModel {
         }
     }
 
+    /// The heading over a reply's tool calls in "What did the coach see?"
+    /// (WP-107).
+    static func toolCallsHeading(count: Int) -> String {
+        count == 1 ? "1 lookup" : "\(count) lookups"
+    }
+
     /// What the typing indicator says: the newest running tool, else
     /// that the model is thinking.
     var activityLabel: String {
@@ -502,7 +513,10 @@ final class CoachChatViewModel {
     /// tools, and with them this closure, past any one turn.
     var toolActivityReporter: CoachToolActivity {
         CoachToolActivity(
-            began: { [weak self] label in self?.toolActivity.append(label) },
+            began: { [weak self] label in
+                self?.toolActivity.append(label)
+                self?.turnToolCalls.append(label)
+            },
             ended: { [weak self] label in
                 guard let self, let index = self.toolActivity.firstIndex(of: label) else { return }
                 self.toolActivity.remove(at: index)
