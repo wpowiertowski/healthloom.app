@@ -125,18 +125,25 @@ final class ActivityDetailProvider {
                 sampleType: HKQuantityType(type.identifier), predicate: predicate,
                 limit: HKObjectQueryNoLimit, sortDescriptors: nil
             ) { _, samples, _ in
-                let reduced = (samples ?? []).compactMap { $0 as? HKQuantitySample }.map { sample in
-                    ActivitySample(
-                        metric: metric, start: sample.startDate, end: sample.endDate,
-                        value: sample.quantity.doubleValue(for: type.unit),
-                        origin: SleepSourceSelection.origin(of: sample),
-                        isWorkoutTotal: MappedMetadata.isWorkoutAttachment(sample.metadata)
-                    )
+                let reduced = (samples ?? []).compactMap { $0 as? HKQuantitySample }.map {
+                    activitySample($0, metric: metric, unit: type.unit)
                 }
                 continuation.resume(returning: reduced)
             }
             store.execute(query)
         }
+    }
+
+    /// One HealthKit sample as the screen plots it -- including whether
+    /// it's a synced workout's attached total (WP-106), which decides
+    /// whether the workout is counted once.
+    nonisolated static func activitySample(_ sample: HKQuantitySample, metric: ActivityMetric, unit: HKUnit) -> ActivitySample {
+        ActivitySample(
+            metric: metric, start: sample.startDate, end: sample.endDate,
+            value: sample.quantity.doubleValue(for: unit),
+            origin: SleepSourceSelection.origin(of: sample),
+            isWorkoutTotal: MappedMetadata.isWorkoutAttachment(sample.metadata)
+        )
     }
 
     nonisolated private static func route(workoutUUID: UUID, store: HKHealthStore) async -> ActivityRoute? {

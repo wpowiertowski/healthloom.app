@@ -297,7 +297,7 @@ nonisolated enum ActivitySeriesBuilder {
             // end would otherwise run the line back in time (WP-106).
             var total = 0.0
             var points = [ActivitySeriesPoint(date: start, value: 0)]
-            for sample in oneRecordPerWorkout(samples).sorted(by: { $0.end < $1.end }) {
+            for sample in oneRecordPerWorkout(samples, until: end).sorted(by: { $0.end < $1.end }) {
                 total += metric.displayValue(sample.value, units: units)
                 points.append(ActivitySeriesPoint(date: min(sample.end, end), value: total))
             }
@@ -324,15 +324,17 @@ nonisolated enum ActivitySeriesBuilder {
     /// > or the other is drawn, never both mixed.
     ///
     /// Only stamped totals are considered, so another app's long sample
-    /// with something inside it is never dropped.
-    static func oneRecordPerWorkout(_ samples: [ActivitySample]) -> [ActivitySample] {
+    /// with something inside it is never dropped. Coverage is measured up
+    /// to `end`, the window's: a workout running past it only has its
+    /// window's minutes on the line (review R2-F1).
+    static func oneRecordPerWorkout(_ samples: [ActivitySample], until end: Date) -> [ActivitySample] {
         var dropped = IndexSet()
         for index in samples.indices where samples[index].isWorkoutTotal {
             let total = samples[index]
             let minutes = samples.indices.filter {
                 !samples[$0].isWorkoutTotal && samples[$0].start >= total.start && samples[$0].start < total.end
             }
-            if coverage(of: minutes.map { samples[$0] }, within: total) >= minuteCoverage {
+            if coverage(of: minutes.map { samples[$0] }, from: total.start, to: min(total.end, end)) >= minuteCoverage {
                 dropped.insert(index)
             } else {
                 dropped.formUnion(IndexSet(minutes))
@@ -341,16 +343,16 @@ nonisolated enum ActivitySeriesBuilder {
         return samples.indices.filter { !dropped.contains($0) }.map { samples[$0] }
     }
 
-    /// The share of `total`'s span `parts` cover, counting time two parts
-    /// share once.
-    static func coverage(of parts: [ActivitySample], within total: ActivitySample) -> Double {
-        let span = total.end.timeIntervalSince(total.start)
+    /// The share of `start ..< end` that `parts` cover, counting time two
+    /// parts share once.
+    static func coverage(of parts: [ActivitySample], from start: Date, to end: Date) -> Double {
+        let span = end.timeIntervalSince(start)
         guard span > 0 else { return parts.isEmpty ? 0 : 1 }
         var covered = 0.0
-        var reach = total.start
+        var reach = start
         for part in parts.sorted(by: { $0.start < $1.start }) {
             let from = max(part.start, reach)
-            let to = min(part.end, total.end)
+            let to = min(part.end, end)
             if to > from {
                 covered += to.timeIntervalSince(from)
                 reach = to

@@ -8135,6 +8135,15 @@ the reader together. Mutation-checked: end-order sort, `>=` threshold, union, st
 dropping the partial minutes, and a suffix-only stamp check each fail a test. F7: the
 cumulative case no longer sorts by start for nothing. F8: two doc comments are reworded.
 
+**Review round 2 (ships; two lows and a nit taken):** R2-F1: coverage is measured up to
+the window's end, so a Fitbit workout running past another activity's window draws its
+in-window minutes, not its whole total. R2-F2: the detail's HealthKit-to-sample mapping is
+`ActivityDetailProvider.activitySample`, and a test pins that it marks only a stamped
+attachment. Before this, dropping the flag passed every test. R2-F3: tests pin a minute
+running past the workout's end (clipped at it) and a sample starting as the workout ends
+(not one of its minutes), and drop an assertion that could never fail. Each of the
+reviewer's surviving mutants, plus an unclipped window, now fails a test.
+
 **Follow-up (review F9, plausible, pre-existing; its own WP):**
 HealthKit sums one source's overlapping samples, so
 Apple Health's own daily energy and distance may count such a workout twice too: the

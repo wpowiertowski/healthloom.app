@@ -9,6 +9,7 @@ import CoreLocation
 import CoreModel
 import Foundation
 import GoogleHealthClient
+import HealthKit
 import SwiftData
 import SyncKit
 import Testing
@@ -115,7 +116,6 @@ import Testing
         let samples = [Self.workoutTotal(.activeEnergy, 195)] + Self.minutes(.activeEnergy, 4, 0..<30)
         let line = try #require(ActivitySeriesBuilder.series(samples, from: Self.start, to: Self.end, units: .metric).first?.lines.first)
         #expect(line.summary == .cumulative(total: 120))
-        #expect(line.points.map(\.value) == line.points.map(\.value).sorted())
     }
 
     // catches (WP-106 review F2): a workout the minutes only partly cover
@@ -144,7 +144,54 @@ import Testing
     @Test func coverageCountsSharedTimeOnce() {
         let total = Self.workoutTotal(.steps, 3000)
         let doubled = Self.minutes(.steps, 100, 0..<15) + Self.minutes(.steps, 100, 0..<15)
-        #expect(ActivitySeriesBuilder.coverage(of: doubled, within: total) == 0.5)
+        #expect(ActivitySeriesBuilder.coverage(of: doubled, from: total.start, to: total.end) == 0.5)
+    }
+
+    // catches (review R2-F2): the detail losing the stamp when it reads
+    // Health -- every synced workout then counts twice again -- or marking
+    // a per-minute sample as a workout total.
+    @Test func theDetailMarksOnlyASyncedWorkoutsAttachedTotal() {
+        func read(_ externalUUID: String, externalID: String) -> ActivitySample {
+            let sample = HKQuantitySample(
+                type: HKQuantityType(.activeEnergyBurned),
+                quantity: HKQuantity(unit: .kilocalorie(), doubleValue: 195),
+                start: Self.start, end: Self.start.addingTimeInterval(1800),
+                metadata: [HKMetadataKeyExternalUUID: externalUUID, MappedMetadata.externalIDKey: externalID]
+            )
+            return ActivityDetailProvider.activitySample(sample, metric: .activeEnergy, unit: .kilocalorie())
+        }
+        let attached = MappedMetadata.suffixedUUID(base: "exercise-1", role: MappedMetadata.workoutEnergyRole)
+        #expect(read(attached, externalID: "exercise-1").isWorkoutTotal)
+        #expect(read(attached, externalID: "exercise-1").value == 195)
+        #expect(!read("point-1", externalID: "point-1").isWorkoutTotal)
+    }
+
+    // catches (review R2-F3): a minute running past the workout's end
+    // counted beyond it, so 26.5 minutes of 30 pass for 27.
+    @Test func coverageStopsAtTheWorkoutsEnd() {
+        let total = Self.workoutTotal(.steps, 3000)
+        let parts = Self.minutes(.steps, 100, 0..<26) + [Self.sample(.steps, at: 29.5, 100, .fitbit)]
+        #expect(ActivitySeriesBuilder.coverage(of: parts, from: total.start, to: total.end) == 1590.0 / 1800)
+    }
+
+    // catches (review R2-F3): a sample starting as the workout ends taken
+    // for one of its minutes and dropped with them.
+    @Test func aSampleStartingAsTheWorkoutEndsIsNotOneOfItsMinutes() throws {
+        let after = Self.sample(.distance, at: 30, 250, .fitbit)
+        let samples = [Self.workoutTotal(.distance, 1500), after] + Self.minutes(.distance, 50, 0..<10)
+        let line = try #require(ActivitySeriesBuilder.series(samples, from: Self.start, to: Self.end, units: .metric).first?.lines.first)
+        #expect(line.summary == .cumulative(total: 1.75))
+    }
+
+    // catches (review R2-F1): a Fitbit workout running past another
+    // activity's window measured against its whole span -- its window's
+    // minutes then fall short and the whole workout's total is drawn.
+    @Test func aWorkoutRunningPastTheWindowIsMeasuredInsideIt() throws {
+        var total = Self.sample(.activeEnergy, at: 50, 300, .fitbit, lasting: 60 * 60)
+        total.isWorkoutTotal = true
+        let samples = [total] + Self.minutes(.activeEnergy, 5, 50..<60)
+        let line = try #require(ActivitySeriesBuilder.series(samples, from: Self.start, to: Self.end, units: .metric).first?.lines.first)
+        #expect(line.summary == .cumulative(total: 50))
     }
 
     // catches (WP-106 review F1): another device's samples, or the totals
