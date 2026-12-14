@@ -387,16 +387,18 @@ import Testing
 
     // catches (WP-104 review F1): a refusal on a later page -- after pages
     // that read -- kept as the stream's final, empty answer, so the line
-    // never comes back for the screen's life.
+    // never comes back for the screen's life -- or one that stops every
+    // other stream instead of skipping only this one.
     @Test func aRefusalAfterPagesThatReadIsNotFinal() async {
         let client = PagedClient()
         client.pages[.heartRate] = [
             Page(points: [Self.point(.heartRate, at: 1, ["bpm": 110])], nextPageToken: "1"),
             Page(points: [Self.point(.heartRate, at: 2, ["bpm": 120])], nextPageToken: nil),
         ]
+        client.pages[.steps] = [Page(points: [Self.point(.steps, at: 1, ["count": 40])], nextPageToken: nil)]
         client.failingPage = (.heartRate, "1", .permissionDenied)
-        let result = await read(client, [Self.watchHeartRate])
-        #expect(result.samples.isEmpty)
+        let result = await read(client, [Self.watchHeartRate, Self.watchSteps])
+        #expect(result.samples.map(\.metric) == [.steps])
         #expect(!result.isComplete)
     }
 

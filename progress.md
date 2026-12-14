@@ -8056,5 +8056,9 @@ page is final; one after pages that read is a change mid-read, so the stream is 
 read again next time (`aRefusalAfterPagesThatReadIsNotFinal`). F3: the two Bool predicates
 whose order decided the outcome are one exhaustive `StreamFailure` (final / skip stream /
 stop all), pinned per error in `eachErrorHasOneOutcome`. F2 (every 403 maps to
-`.permissionDenied`, so a quota-style 403 would be kept as final) is logged: Google sends
-quota errors as 429, and a tab switch pops the screen.
+`.permissionDenied`, so a quota-style 403 would be kept as final) is logged: Google's newer
+APIs send quota errors as 429 (not verified for this one), and a tab switch pops the screen.
+
+**Review round 2:** ships; F1, F3 ✅, F2 noted. R2-1: the later-page refusal test also reads
+a steps stream and expects its samples, so a refusal that stops every stream instead of
+skipping one (the reviewer's surviving M6) fails it. R2-2: the 429 claim is marked unverified.
