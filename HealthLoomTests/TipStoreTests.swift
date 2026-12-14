@@ -41,9 +41,10 @@
 // Dropped, deliberately (round-2 item 6): the old `liveCancelNeverCorrupts`
 // probe drove the LIVE `Product.products` from the unit bundle —
 // outcome-free (asserts nothing StoreKit-dependent), network-dependent,
-// and unfixable at this layer: xcodegen 2.46.0 does not emit a TestAction
-// `storeKitConfiguration` (proven by regen byte-check), and hand-editing
-// the generated scheme would trip the project-drift gate. The seam test
+// and unfixable at this layer: xcodegen does not emit a TestAction
+// `storeKitConfiguration` (proven by regen byte-check on 2.46.0, re-proven
+// on 2.49.1), and hand-editing the generated scheme would trip the
+// project-drift gate. The seam test
 // pins OUR cancellation branch deterministically — the only code we own.
 //
 // TODO(SKTestSession) [fast-follow F1]: when `import StoreKitTest`

@@ -8062,3 +8062,24 @@ APIs send quota errors as 429 (not verified for this one), and a tab switch pops
 **Review round 2:** ships; F1, F3 ✅, F2 noted. R2-1: the later-page refusal test also reads
 a steps stream and expects its samples, so a refusal that stops every stream instead of
 skipping one (the reviewer's surviving M6) fails it. R2-2: the 429 claim is marked unverified.
+
+## WP-105 — XcodeGen 2.49.1, matching LumiVault
+
+The owner asked to move HealthLoom to the same XcodeGen as LumiVault (LumiVault #78):
+2.49.1, the current Homebrew release. 2.46.0 left a diff on every regeneration with
+Homebrew's xcodegen. `XCODEGEN_VERSION` and `XCODEGEN_SHA256` in ci.yml move together, and
+the project is regenerated in the same commit. The SHA-256 was computed locally from the
+release's xcodegen.zip and matches GitHub's published asset digest
+(85a9fc41…f63b, 5,801,222 bytes).
+
+Generated-output change: `LastUpgradeCheck` / `LastUpgradeVersion` 1430 → 1600 (project and
+scheme), and the scheme's BuildAction gains `buildArchitectures = "Automatic"`. These are
+metadata only; no build setting changes.
+
+Re-proven on 2.49.1: a test-action `storeKitConfiguration` still emits no TestAction
+reference and lands as a second LaunchAction reference. The project.yml and TipStoreTests
+comments that rely on it now name both versions.
+
+The checksum-verified local copy is at `~/Library/Caches/healthloom-xcodegen-2.49.1/` (the
+Makefile's `check-xcodegen` reads the pin from ci.yml). Homebrew's `xcodegen` is now 2.49.1
+too.

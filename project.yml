@@ -327,9 +327,10 @@ schemes:
       config: Debug
       # NOTE (third-party round-2 item 6 + fix-round F2): a
       # `storeKitConfiguration` key here does NOT emit a TestAction ref
-      # — xcodegen 2.46.0 only honors the run-action key (proven by regen
-      # byte-check; the reviewer's probe additionally found the test key
-      # misrouting as a duplicate LaunchAction ref — either way unusable,
+      # — xcodegen only honors the run-action key (proven by regen
+      # byte-check on 2.46.0, re-proven on 2.49.1; the reviewer's probe
+      # additionally found the test key misrouting as a duplicate
+      # LaunchAction ref — either way unusable,
       # do not re-add). Do not misread this as "the fixture misses test
       # bundles": the .storekit FILE rides in the built .xctest via the
       # `sources:` glob above (the old `resources:` block was dead —
