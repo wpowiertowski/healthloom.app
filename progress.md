@@ -8553,7 +8553,8 @@ already go through `route-macos.yml`.
   jobs do.
 - Review: approved. Its wording fixes are taken, and README's package stage is no longer called
   a matrix (stale since WP-111).
-- It needs only macOS, curl and unzip, not Xcode, so it changes no step.
+- It needs only macOS's own tools (git, curl, unzip, shasum, awk), not a particular Xcode, so it
+  changes no step.
 - The `env` toolchain note in ci.yml and the header of route-macos.yml say the drift job is
   routed too.
 

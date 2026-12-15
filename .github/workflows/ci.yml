@@ -39,11 +39,10 @@ permissions:
 # them back to the regular image once it carries Xcode 27
 # (implementation-plan.md "Toolchain note", WP-38).
 #
-# WP-110: those two macOS jobs, and since WP-114 the project-drift job,
-# can instead run on the owner's self-hosted Mac mini -- one throwaway Tart
-# VM per job (macOS 27, Xcode 27.2, the iPhone 18 Pro simulator), labelled
-# `xcode-27-local` -- when the MAC_RUNNER repository variable is set and
-# the run is trusted. route-macos.yml holds
+# WP-110: those macOS jobs can instead run on the owner's self-hosted Mac
+# mini -- one throwaway Tart VM per job (macOS 27, Xcode 27.2, the iPhone
+# 18 Pro simulator), labelled `xcode-27-local` -- when the MAC_RUNNER
+# repository variable is set and the run is trusted. route-macos.yml holds
 # the rule, and says why it is a default rather than the security boundary
 # (fork-PR approval and the Mac's own job guard are). If the Mac is offline,
 # unset MAC_RUNNER: everything goes back to `xcode-27`.
