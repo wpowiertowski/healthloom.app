@@ -8253,7 +8253,8 @@ The host scripts live on the Mac, not in this repo.
   - The Mac is used only when the repository variable `MAC_RUNNER` is a JSON label list
     (`["self-hosted","xcode-27-local"]`) and the run is this repository's own (a push, or a PR
     from a branch here).
-  - A fork's PR always goes to `xcode-27`, so fork code never runs on the owner's hardware.
+  - A fork's PR is routed to `xcode-27`. That is a default only (see review round 1): a fork
+    runs its own copy of the workflow.
     Unsetting the variable sends everything back to `xcode-27`.
   - A malformed variable falls back to `xcode-27` with a warning.
 - **codeql.yml** (manual only, run by writers): `MAC_RUNNER` or `xcode-27`.
@@ -8268,4 +8269,35 @@ The host scripts live on the Mac, not in this repo.
 - Smoke test on the Mac: clone, boot, `sudo xcode-select`, Xcode 27.2, one iPhone 18 Pro,
   runner 2.339.0 unregistered, then delete.
 - This PR's own CI is the end-to-end test, once `MAC_RUNNER` is set.
+
+**Review round 1 (fix, then PR; all taken):**
+- **F1:** the comments and docs claimed fork code never reaches the Mac. A fork's PR runs its own
+  copy of the workflows and can ask for `xcode-27-local` directly, so the routing is only a default.
+  `route-macos.yml` now says what actually keeps fork code off the Mac:
+  - fork-PR approval for all external contributors (never approve one touching `.github/` unread);
+  - the Mac's job-started guard;
+  - the orchestrator's trusted-run filter.
+- **F2:** done on the Mac (not in this repo). A JIT runner takes any queued job with its label, so
+  checking a job before registering left a gap. The Tart base image now carries an
+  `ACTIONS_RUNNER_HOOK_JOB_STARTED` script that fails every job except a push, a
+  `workflow_dispatch`, or a `pull_request` whose head repo is this repo, before the first step.
+  - Tested in the VM: push, dispatch and own PR are allowed. A fork PR, a PR with no head,
+    `pull_request_target`, `schedule` and empty events are refused.
+  - The orchestrator also boots VMs only for those trusted runs.
+- **F3, F6, F7:** the routing moved to a local reusable workflow, `.github/workflows/route-macos.yml`,
+  that ci.yml and codeql.yml both call, so the rule lives once and CodeQL gets the fork check too.
+  - The trust check is an allowlist: push, `workflow_dispatch`, or a `pull_request` from this repo.
+  - `MAC_RUNNER` must be exactly one non-empty JSON array of strings. `[]`, two values, a string,
+    an object, mixed types, truncated JSON or a bare word fall back to `xcode-27` with a warning.
+    All 11 cases were run.
+- **F4:** `timeout-minutes` is 20 on packages, 60 on app and 90 on CodeQL, so a hang can't hold the
+  one Mac VM for 6 hours.
+- **F5:** cache keys include `runner.environment`, so hosted and Mac builds don't restore each
+  other's `.build`.
+- **F8:** the toolchain notes in ci.yml, codeql.yml, `implementation-plan.md` and the README name
+  the Mac, and an Xcode bump now lists the Tart base image too.
+- **N1 (owner):** both repos' Actions policy was "local only", which blocks GitHub's own actions
+  (checkout, cache, upload-artifact, codeql). The owner is switching it to allow GitHub-created
+  actions.
+- **F9:** this goes at the bottom of stack #126, below #124 and #125.
 

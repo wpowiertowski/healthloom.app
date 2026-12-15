@@ -25,8 +25,11 @@ permissions:
 # which is 27.2) and the one the app ships with. XCODE_VERSION is the one
 # pin: the Xcode path and the package jobs' cache key derive from it, so a
 # bump moves both. codeql.yml mirrors it (a workflow can't read another's
-# env), and Xcode Cloud's workflow is set to the same version in App Store
-# Connect (not in the repo) -- change both in the same bump.
+# env), Xcode Cloud's workflow is set to the same version in App Store
+# Connect, and the Mac mini's Tart base image carries it
+# (ghcr.io/cirruslabs/macos-golden-gate-xcode:<version>) -- none of those
+# are in the repo; change them in the same bump, or jobs routed to the Mac
+# fail at `xcode-select`.
 # GitHub ships Xcode 27 only on the `xcode-27` image
 # (actions/runner-images#14404, still labelled preview); the regular
 # macos-26 image tops out at Xcode 26.6. So both the
@@ -36,12 +39,11 @@ permissions:
 #
 # WP-110: those two macOS jobs can instead run on the owner's self-hosted
 # Mac mini -- one throwaway Tart VM per job (macOS 27, Xcode 27.2, the
-# iPhone 18 Pro simulator), labelled `xcode-27-local`. The `route` job
-# below is the one place that decides: the Mac only when the repository
-# variable MAC_RUNNER is set (to `["self-hosted","xcode-27-local"]`) AND
-# the run is this repository's own (a push, or a PR from a branch here).
-# A fork's PR always goes to GitHub's `xcode-27` pool, so fork code never
-# runs on the owner's hardware; deleting MAC_RUNNER sends everything back.
+# iPhone 18 Pro simulator), labelled `xcode-27-local` -- when the MAC_RUNNER
+# repository variable is set and the run is trusted. route-macos.yml holds
+# the rule, and says why it is a default rather than the security boundary
+# (fork-PR approval and the Mac's own job guard are). If the Mac is offline,
+# unset MAC_RUNNER: everything goes back to `xcode-27`.
 env:
   XCODE_VERSION: "27.2"
   # Pinned so the project-drift job compares against a fixed generator —
@@ -176,36 +178,18 @@ jobs:
           grep -q 'PRODUCT_BUNDLE_IDENTIFIER: app.healthloom' project.yml
           echo "bundle ID consistent"
 
-  # WP-110: picks the runner for the macOS jobs, once (see the toolchain
-  # note at the top). Outputs a JSON runs-on value.
+  # WP-110: the macOS runner, picked once in route-macos.yml (the rule and
+  # what actually keeps fork code off the owner's Mac are explained there).
   route:
-    name: pick the macOS runner
-    runs-on: ubuntu-latest
-    outputs:
-      mac: ${{ steps.pick.outputs.mac }}
-    steps:
-      - id: pick
-        env:
-          MAC_RUNNER: ${{ vars.MAC_RUNNER }}
-          OWN_RUN: ${{ github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository }}
-        run: |
-          set -euo pipefail
-          mac='"xcode-27"'
-          if [ -n "$MAC_RUNNER" ] && [ "$OWN_RUN" = true ]; then
-            # Must be a JSON label list; anything else falls back loudly.
-            if printf '%s' "$MAC_RUNNER" | jq -e 'type == "array" and all(type == "string")' >/dev/null; then
-              mac=$(printf '%s' "$MAC_RUNNER" | jq -c .)
-            else
-              echo "::warning::MAC_RUNNER is not a JSON array of labels; using xcode-27"
-            fi
-          fi
-          echo "macOS jobs run on: $mac (own run: $OWN_RUN)"
-          echo "mac=$mac" >> "$GITHUB_OUTPUT"
+    uses: ./.github/workflows/route-macos.yml
 
   packages:
     name: swift test (${{ matrix.package }})
     needs: route
     runs-on: ${{ fromJSON(needs.route.outputs.mac) }}
+    # WP-110: one Mac VM serves both repos, one job at a time -- a hang must
+    # not hold it for the default 6 hours. Package runs take 1-2 min.
+    timeout-minutes: 20
     strategy:
       fail-fast: false
       matrix:
@@ -224,9 +208,12 @@ jobs:
           # The Xcode version in the key: .build holds compiled modules, so a
           # cache written by another toolchain (26.4.1 before WP-83, 27.0
           # before the 27.2 bump) must never be restored into this one.
-          key: ${{ runner.os }}-xcode${{ env.XCODE_VERSION }}-swiftpm-${{ matrix.package }}-${{ hashFiles(format('Packages/{0}/Package.resolved', matrix.package)) }}
+          # runner.environment (github-hosted / self-hosted) too, WP-110: the
+          # two hosts' workspace paths and macOS versions differ, so a .build
+          # from one must not restore on the other.
+          key: ${{ runner.os }}-${{ runner.environment }}-xcode${{ env.XCODE_VERSION }}-swiftpm-${{ matrix.package }}-${{ hashFiles(format('Packages/{0}/Package.resolved', matrix.package)) }}
           restore-keys: |
-            ${{ runner.os }}-xcode${{ env.XCODE_VERSION }}-swiftpm-${{ matrix.package }}-
+            ${{ runner.os }}-${{ runner.environment }}-xcode${{ env.XCODE_VERSION }}-swiftpm-${{ matrix.package }}-
 
       - name: Select Xcode ${{ env.XCODE_VERSION }}
         run: sudo xcode-select -s "/Applications/Xcode_${XCODE_VERSION}.app"
@@ -330,9 +317,11 @@ jobs:
     # not on macos-26 -- see the toolchain note on `env` above. Once Xcode 27
     # lands on the regular image, move this job and the package jobs back
     # there together (WP-38 toolchain-finalization checklist item). WP-110:
-    # or the owner's Mac mini, as `route` decides.
+    # or the owner's Mac mini, as route-macos.yml decides.
     runs-on: ${{ fromJSON(needs.route.outputs.mac) }}
     needs: [route, packages]
+    # WP-110: as the package jobs; the app job takes about 30 min.
+    timeout-minutes: 60
     steps:
       - name: Checkout
         uses: actions/checkout@v5
@@ -344,9 +333,9 @@ jobs:
             ~/.swiftpm
             ~/Library/Caches/org.swift.swiftpm
             ~/Library/Developer/Xcode/DerivedData/*/SourcePackages
-          key: ${{ runner.os }}-swiftpm-app-${{ hashFiles('**/Package.resolved') }}
+          key: ${{ runner.os }}-${{ runner.environment }}-swiftpm-app-${{ hashFiles('**/Package.resolved') }}
           restore-keys: |
-            ${{ runner.os }}-swiftpm-app-
+            ${{ runner.os }}-${{ runner.environment }}-swiftpm-app-
 
       - name: Select Xcode ${{ env.XCODE_VERSION }}
         # Selected explicitly, never the image default, so a default bump on

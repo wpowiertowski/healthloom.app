@@ -8,7 +8,8 @@
 # CoreModel", manifest minimum-target noise) — not a code finding. This
 # advanced setup pins the same `xcode-27` preview image + explicit
 # xcode-select the app job in ci.yml uses, so analysis builds with the
-# Xcode that can actually target iOS 27.
+# Xcode that can actually target iOS 27 -- or, like ci.yml's macOS jobs,
+# the owner's Mac mini when route-macos.yml picks it (WP-110).
 #
 # Coverage parity with the default setup it replaces: languages
 # swift+actions, default query suite (no `queries:` override), weekly
@@ -35,7 +36,8 @@ name: CodeQL
 #
 # To RESTORE: run this workflow by hand (Actions -> CodeQL -> Run
 # workflow). Once Analyze passes, put back the triggers below and delete
-# this note.
+# this note. Restoring `pull_request` is safe with the Mac: route-macos.yml
+# sends fork PRs to `xcode-27`, and the Mac's job guard refuses them.
 #
 #   push:         branches [main], paths-ignore '**/*.md'
 #   pull_request: branches [main], paths-ignore '**/*.md'
@@ -55,14 +57,18 @@ env:
   XCODE_VERSION: "27.2"
 
 jobs:
+  # WP-110: the same routing as ci.yml's macOS jobs (route-macos.yml).
+  route:
+    uses: ./.github/workflows/route-macos.yml
+
   analyze:
     name: Analyze (swift, actions)
-    # Same preview image as ci.yml's app job: the only image whose Xcode
-    # targets iOS 27. See the toolchain note at the top of this file.
-    # WP-110: or the owner's Mac mini when MAC_RUNNER is set (ci.yml's
-    # `route` job explains it). Manual runs only (workflow_dispatch, by
-    # people with write access), so there's no fork case to route around.
-    runs-on: ${{ vars.MAC_RUNNER && fromJSON(vars.MAC_RUNNER) || 'xcode-27' }}
+    # Same runner as ci.yml's app job: GitHub's `xcode-27` preview image
+    # (the only one whose Xcode targets iOS 27) or the owner's Mac mini, as
+    # route-macos.yml decides. See the toolchain note at the top.
+    needs: route
+    runs-on: ${{ fromJSON(needs.route.outputs.mac) }}
+    timeout-minutes: 90
     steps:
       - name: Checkout
         uses: actions/checkout@v5
