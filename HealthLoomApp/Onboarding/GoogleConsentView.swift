@@ -81,10 +81,9 @@ struct GoogleConsentView: View {
                 onSuccess()
             case .workspaceUnsupported:
                 onWorkspaceUnsupported()
-            case .cancelled:
-                break
-            case .failure(let message):
-                errorMessage = message
+            case .cancelled, .failure:
+                // One redacted wording for every consent screen (WP-115).
+                errorMessage = result.problem
             }
         }
     }

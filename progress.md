@@ -8856,3 +8856,16 @@ Mutation-checked. Each of these fails its test:
 
 The disclosure, scope and SyncPreferences suites (23 tests) pass, and so do the Onboarding and
 Dashboard UI tests. The build has no compiler warnings.
+
+**Review round 2** (ships):
+- **R1:** `beginConsent` turned every web-session error into `.consentCancelled`, so
+  `.consentUnavailable` never reached the app. It now passes through, and the user sees
+  "Google's sign-in didn't open. Try again."
+- **R2:** onboarding showed a consent failure unredacted. It uses
+  `OnboardingConsentResult.problem`, like the Data tab and Settings.
+- **R3 (nit, known gap):** `answer`'s one-answer guard has no unit test, because a test can't
+  make an agreement. The UI test covers Agree.
+- **F9:**
+
+  > Decided (owner): past saved data is irrelevant while the owner is the only tester; only
+  > forward-looking behaviour matters. Readings synced before WP-115 need nothing.

@@ -17,6 +17,7 @@ extension GoogleAuthManager {
     /// Presents the Google consent UI, exchanges the resulting authorization
     /// code for tokens, stores the refresh token, and runs Workspace
     /// detection. Throws `.consentCancelled` if the user dismisses the sheet,
+    /// `.consentUnavailable` if iOS refuses to open it at all, and
     /// `.invalidRedirect` if the callback doesn't carry a matching `code`.
     @MainActor
     public func beginConsent(
@@ -39,6 +40,8 @@ extension GoogleAuthManager {
                 callbackURLScheme: scheme,
                 presentationContextProvider: presentationContextProvider
             )
+        } catch GoogleAuthError.consentUnavailable {
+            throw .consentUnavailable
         } catch {
             throw .consentCancelled
         }
