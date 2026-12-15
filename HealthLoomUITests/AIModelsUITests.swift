@@ -171,20 +171,29 @@ final class AIModelsUITests: XCTestCase {
         anyElement["aimodels.key.cancel"].tap()
         XCTAssertFalse(anyElement["aimodels.key.sheet"].waitForExistence(timeout: 2))
         XCTAssertEqual((toggle.value as? String), "0")
-        // WP-111: re-tap only once the row is hittable again, as a person
-        // can't tap a toggle the closing sheet still covers. On a slow CI VM
-        // (run 49432600765) the re-tap brought no sheet back within 12 s; a
-        // tap landing mid-transition misses the row. If this fails again
-        // WITH the toggle hittable, suspect the app instead: a presentation
-        // requested while the previous sheet was still dismissing, dropped
-        // (progress.md, WP-111).
+        // WP-111: on a slow CI VM (run 49432600765) this re-tap once brought
+        // no sheet back within 12 s, cause unknown. The app is ruled out for
+        // a sheet asked for mid-dismissal (AIModelsSheetRaceTests), and the
+        // 2 s absence check above already lets the dismissal finish; the
+        // hittable wait just states the precondition. If it happens again,
+        // the failure below says whether a second tap brings the sheet (the
+        // first tap was lost) or not (the screen is stuck).
         waitUntilHittable(toggle)
         tapToggle(toggle)
         XCTAssertFalse(anyElement["aimodels.consent.sheet"].waitForExistence(timeout: 2))
-        XCTAssertTrue(
-            anyElement["aimodels.key.sheet"].waitForExistence(timeout: 10),
-            "key sheet did not come back after the re-tap (toggle hittable: \(toggle.isHittable), value: \(String(describing: toggle.value)))"
-        )
+        let keySheet = anyElement["aimodels.key.sheet"]
+        if !keySheet.waitForExistence(timeout: 10) {
+            let hittable = toggle.isHittable
+            let value = String(describing: toggle.value)
+            tapToggle(toggle)
+            let secondTapWorked = keySheet.waitForExistence(timeout: 10)
+            XCTFail(
+                "key sheet did not come back after the re-tap (toggle hittable: \(hittable), value: \(value)); "
+                    + (secondTapWorked
+                        ? "a second tap brought it, so the first tap was lost"
+                        : "a second tap didn't either, so the screen is stuck")
+            )
+        }
 
         // The scenario's validator accepts any key: save stores and enables.
         let field = app.secureTextFields["aimodels.key.field"]

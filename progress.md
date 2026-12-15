@@ -8495,27 +8495,37 @@ because a failing substitution in a `for` list doesn't trip `set -e`.
 > Decided: not taken. The grep in the same step searches `Packages/*/Sources` by glob, so
 > every package is still scanned, and with no `Sources` at all grep exits 2 and fails the step.
 
-### WP-111, part 2 — the AI Models key-sheet UI test waits for the row before re-tapping
+### WP-111, part 2 — the AI Models key-sheet flake: the app ruled out, the test made to explain itself
 
 `testClaudeEnableBlockedWithoutKeyThenSaved` failed once on the Mac
 (run 49432600765, wp-108). After Cancel on the key sheet, the toggle was tapped again, and
 no key sheet came back within 12 s. The same test passed on wp-109 and on every other run.
 
-- **Not reproduced locally.** A test tapping the toggle the instant Cancel lands, with no
-  wait, passed 15 of 15 runs on iPhone 18 Pro / iOS 27.0. XCUITest's wait-for-idle after
-  each action already outlasts the dismissal on this Mac. That test was not kept: it could
-  not fail here.
-- **Two explanations fit the VM failure:**
-  1. The re-tap landed while the row wasn't hittable yet, so it missed.
-  2. The app dropped the presentation. The re-tap sets `sheet = .keyEntry` while the
-     previous sheet is still dismissing, SwiftUI drops that request, and the model is left
-     saying "key sheet" with nothing on screen. `acceptConsent` already avoids
-     nil → `.keyEntry` in one step for this reason. Unconfirmed: it was never seen here,
-     so there is no app change.
-- **The test now waits until the toggle is hittable before re-tapping,** as a person would,
-  which rules out (1). Its final assertion reports the toggle's hittable state and value. If
-  it fails again with the toggle hittable, that points at (2), and the app fix is a
-  `.sheet(item:onDismiss:)` re-present guard.
+- **XCUITest can't reach the race.** A test that taps the toggle the instant Cancel lands
+  passed 15 of 15 runs on iPhone 18 Pro / iOS 27.0, because XCUITest waits for the app to
+  go idle before each action. It wasn't kept.
+- **The app hypothesis is refuted.** The suspicion was that SwiftUI drops a sheet requested
+  while the previous one is still dismissing, leaving the model at `.keyEntry` with nothing
+  on screen. The new `AIModelsSheetRaceTests` hosts the real `AIModelsView` in a window:
+  1. It presents the key sheet, dismisses it, and asks for it again 50, 150 or 300 ms later.
+  2. At 50 and 150 ms it first requires that the old sheet is still on screen, so the
+     request lands mid-dismissal.
+  3. Every time, the new sheet presents and the model stays `.keyEntry`.
 
-**Checks:** the hardened test passed 10 of 10 on iPhone 18 Pro / iOS 27.0, with the
-hittable wait in each run's log. The full `make test` runs in the pre-commit hook.
+  3 of 3 runs passed. A delay of 0 ms is left out: nil then `.keyEntry` in one run-loop
+  turn coalesce, so no dismissal happens. No app change.
+- **The UI test now explains a repeat.** If the sheet doesn't come back, it taps once more
+  before failing. The message then says whether a second tap brought the sheet (the first
+  tap was lost) or not (the screen is stuck), plus the toggle's hittable state and value.
+  - The new hittable wait before the re-tap only states the precondition. The existing 2 s
+    absence check already lets the dismissal finish (review F1).
+  - The `acceptConsent` comment no longer claims the `.consent` → `.keyEntry` swap "keeps one
+    live sheet". SwiftUI swaps the sheet for the new item (review F3).
+
+**Tests:**
+- `AIModelsSheetRaceTests` (3 cases) is a pin. It catches a presentation change, such as moving
+  off `.sheet(item:)`, that loses a sheet requested mid-dismissal. No production mutant
+  reproduces that drop, so it was not mutation-checked. Its mid-dismissal precondition is what
+  keeps it from passing vacuously.
+- The hardened UI test passed 10 of 10 locally (before the second-tap diagnostic). The full
+  `make test` runs in the pre-commit hook.

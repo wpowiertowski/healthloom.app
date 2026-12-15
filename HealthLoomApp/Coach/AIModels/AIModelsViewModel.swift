@@ -383,11 +383,11 @@ final class AIModelsViewModel {
         deps.settings.recordConsent(for: tier)
         deps.gates.setConsent(true, for: tier)
         // Continue the interrupted enable WITHOUT an intermediate nil:
-        // `.consent` -> `nil` -> `.keyEntry` in one transaction morphs the
-        // sheet (dismiss + present in flight), churning the presentation
-        // tree for seconds afterward. A direct item swap keeps one live
-        // sheet whose content changes; a clean dismiss only when no key
-        // step follows.
+        // `.consent` -> `nil` -> `.keyEntry` in one transaction churned the
+        // presentation tree for seconds afterward. One write, `.consent` ->
+        // `.keyEntry`, is a single item change for SwiftUI to transition
+        // (it swaps the sheet for the new item); a clean dismiss only when
+        // no key step follows.
         if tier.requiresAPIKey && !deps.gates.hasKey(tier) {
             keyDraft = ""
             keyError = nil
