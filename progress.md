@@ -8547,38 +8547,86 @@ each became a sample.
 - **`MappedDecision.empty` / `MappedObject.empty`:** a running total that recorded nothing over
   its interval. Steps, distance, active energy and floors return it for a zero reading.
   - Negative values stay `.skip` (bad data).
-  - The page pipeline counts `.empty` points as processed (`emptyCount`), never as skipped. The
-    sync log's "N skipped" means implausible or incomplete data, and still minutes are neither.
+  - The page pipeline counts `.empty` points as nothing: not written, not skipped, not an item,
+    like an already-written point (review F1). The sync log's "N skipped" means implausible or
+    incomplete data, and every run re-pulls 72 h of still minutes.
   - The conflict resolver and the test doubles pass `.empty` through.
 - **WP-106's coverage rule.** With still minutes no longer written, a walk's stops leave gaps.
-  `ActivitySeriesBuilder.coverage` now counts a gap shorter than `bridgedStop` (5 minutes)
-  between two minutes as covered, so a walk with pauses keeps its minute line instead of a ramp
-  to its total.
-  - The gap before the first minute and after the last is never bridged: there the minutes may
-    really be missing.
-  - A gap of 5 minutes or more, such as a stretch another device recorded, stays uncovered.
+  `ActivitySeriesBuilder.coverage` now counts any gap shorter than `bridgedStop` (5 minutes) as
+  covered: between minutes, before the first, or after the last. A walk with pauses, or still
+  minutes at its start or end, keeps its minute line instead of a ramp to its total. A gap of
+  5 minutes or more stays uncovered: a stretch another device recorded, or minutes not uploaded
+  yet.
 
   > Decided (owner): bridge stops under 5 minutes.
+  > Decided (owner, review F3): at the workout's start and end too. If the last minutes haven't
+  > uploaded yet, the line can run a few minutes short until the next sync.
+- **The feed's freshness (review F2).** The zero samples were how the app knew the Fitbit feed
+  was alive.
+  - `SyncState.latestPointEnd` (new, optional, local store) records the end of the newest point
+    each incremental sync received, still minutes included, capped at the run's time.
+    `PagePipeline.processPages` reports it as `newestPointEnd`.
+  - **Today:** the steps, distance and energy rows read 0 when Apple Health has no samples since
+    midnight but the row's feed delivered a point after midnight
+    (`TodayMetricsProvider.cumulativeReading`). Otherwise they read "No data yet".
+  - **Data tab:** "Latest" is the later of HealthLoom's newest sample and the feed's newest
+    point (`DataTrendProvider.latest`).
+
+  > Decided (owner, review F2): fix the app's readers; Apple Health stays free of zeros.
 - **History is unchanged:** zero samples already in Apple Health stay.
+
+**Review round 1** (changes requested; all taken):
+- F1: still minutes counted as items on every re-pull.
+- F2: Today and "Latest" relied on zero samples.
+- F3: the edge gaps.
+- F4: tests now build gaps from `bridgedStop`.
+- F5 (plausible, not taken): the 7- and 30-day averages skip a worn day with no movement at
+  all, now that it has no samples. That is rare; recorded here.
 
 **Tests:**
 - **Mapper:** zero is `.empty` for all four types, and the smallest positive reading still writes.
   `.empty` survives `map(_:)`. The two old "zero is accepted" pins are replaced.
-- **Sync engine:** a zero minute is neither written nor skipped, and the log shows no "skipped".
+- **Sync engine:**
+  - a still minute is neither written, skipped nor counted;
+  - a re-pull of the same page counts 0;
+  - the feed's newest point is recorded even when it is a still minute, and capped at the run's
+    time.
+- **Today and Data tab:**
+  - each running-total row rests on its own feed;
+  - a point ending at midnight isn't today's;
+  - an empty sum reads 0 only on a feed that reached today;
+  - `feedEnds` reads `latestPointEnd`, not the sync cursor;
+  - "Latest" is the later of sample and feed.
 - **Coverage:**
-  - a 4-minute stop counts as covered;
-  - exactly 5 minutes stays uncovered;
-  - the gap before the first minute isn't bridged.
+  - a stop under `bridgedStop` counts as covered, and exactly `bridgedStop` stays a gap;
+  - a short gap at either edge is covered, and a long one isn't.
 
-  The R2-F3 end-clip test now uses a 9.5-minute gap, so it keeps testing the clip.
+  The R2-F3 end-clip test now uses a 9.5-minute gap, and the 90% threshold test uses a 60-minute
+  workout, so both still test what they did.
 - **Mutation-checked:**
   - distance zero written, energy zero written, and steps zero skipped each fail a mapper test;
   - `.empty` also counted as a skip fails the engine test;
   - no bridging, a 5-minute gap bridged, and the leading gap bridged each fail their coverage
     test.
 
-SyncKit: 411 tests pass. ActivitySeriesTests: 28 pass. The full `make test` runs in the
-pre-commit hook.
+- **Mutation-checked in review round 1:**
+  - SyncKit:
+    - a still minute counted as an item;
+    - the feed's newest point not recorded;
+    - recorded uncapped;
+    - taken from all but the newest point.
+  - App:
+    - a point ending at midnight counted as today's;
+    - an empty sum always 0;
+    - the energy row on the distance feed;
+    - "Latest" ignoring the feed;
+    - the trailing edge and the leading edge left unbridged;
+    - `feedEnds` reading the sync cursor.
+
+  Each fails its test.
+
+SyncKit: 412 tests pass. ActivitySeries, Today running totals and Data tab Latest: 34 pass. The
+full `make test` runs in the pre-commit hook.
 
 ## WP-114 — The drift job goes through the route like every other macOS job
 

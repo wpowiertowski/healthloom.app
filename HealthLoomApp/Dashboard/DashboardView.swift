@@ -116,7 +116,9 @@ struct DashboardView: View {
                     if index > 0 { ThemedRowDivider() }
                     SyncTypeRow(
                         type: row.0, state: row.1, trend: trendText(for: row.0),
-                        latestReading: values.latestReadings[row.0]
+                        latestReading: DataTrendProvider.latest(
+                            ownSampleEnd: values.latestReadings[row.0], feedPointEnd: row.1?.latestPointEnd
+                        )
                     )
                 }
             }

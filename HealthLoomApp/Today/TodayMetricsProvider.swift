@@ -50,30 +50,69 @@ final class TodayMetricsProvider {
     }
 
     /// `nightlyHRV` is `nightlyHRV(now:)`'s result, shared with readiness.
+    /// `feedEnds`: each type's `SyncState.latestPointEnd` -- when its Google
+    /// feed last delivered a point, still minutes included (WP-112).
     func readings(
         for kinds: [TodayMetricKind],
         nightlyHRV: NightlyHRV.Snapshot?,
+        feedEnds: [GoogleDataType: Date] = [:],
         now: Date = Date()
     ) async -> [TodayMetricKind: TodayMetricReading] {
         guard HKHealthStore.isHealthDataAvailable() else { return [:] }
+        let reached = Self.feedsReached(since: calendar.startOfDay(for: now), feedEnds: feedEnds)
         var readings: [TodayMetricKind: TodayMetricReading] = [:]
         for kind in kinds {
-            if let reading = await reading(for: kind, nightlyHRV: nightlyHRV, now: now) {
+            if let reading = await reading(for: kind, nightlyHRV: nightlyHRV, feedReachedToday: reached.contains(kind), now: now) {
                 readings[kind] = reading
             }
         }
         return readings
     }
 
-    private func reading(for kind: TodayMetricKind, nightlyHRV: NightlyHRV.Snapshot?, now: Date) async -> TodayMetricReading? {
+    /// The Google feed a running-total row's zero rests on (WP-112).
+    nonisolated static func feedType(for kind: TodayMetricKind) -> GoogleDataType? {
+        switch kind {
+        case .steps: .steps
+        case .distance: .distance
+        case .activeEnergy: .activeEnergyBurned
+        case .heart, .hrv, .bloodOxygen, .weight, .sleep: nil
+        }
+    }
+
+    /// The running-total rows whose feed has delivered a point since
+    /// `startOfDay` (WP-112).
+    nonisolated static func feedsReached(since startOfDay: Date, feedEnds: [GoogleDataType: Date]) -> Set<TodayMetricKind> {
+        Set(TodayMetricKind.allCases.filter { kind in
+            guard let type = feedType(for: kind), let end = feedEnds[type] else { return false }
+            return end > startOfDay
+        })
+    }
+
+    /// A running total's row (WP-112): Apple Health's sum since midnight;
+    /// with none, 0 once the row's feed has delivered today's data, else no
+    /// reading ("No data yet"). Still minutes write nothing to Apple Health,
+    /// so an empty sum alone can't tell a still morning from a stalled feed.
+    nonisolated static func cumulativeReading(
+        sum: TodayMetricReading?, feedReachedToday: Bool, now: Date
+    ) -> TodayMetricReading? {
+        if let sum { return sum }
+        return feedReachedToday ? TodayMetricReading(value: 0, date: now) : nil
+    }
+
+    private func reading(
+        for kind: TodayMetricKind, nightlyHRV: NightlyHRV.Snapshot?, feedReachedToday: Bool, now: Date
+    ) async -> TodayMetricReading? {
         let startOfDay = calendar.startOfDay(for: now)
         switch kind {
         case .steps:
-            return await todaySum(.stepCount, unit: .count(), from: startOfDay, to: now)
+            let sum = await todaySum(.stepCount, unit: .count(), from: startOfDay, to: now)
+            return Self.cumulativeReading(sum: sum, feedReachedToday: feedReachedToday, now: now)
         case .distance:
-            return await todaySum(.distanceWalkingRunning, unit: .meter(), from: startOfDay, to: now)
+            let sum = await todaySum(.distanceWalkingRunning, unit: .meter(), from: startOfDay, to: now)
+            return Self.cumulativeReading(sum: sum, feedReachedToday: feedReachedToday, now: now)
         case .activeEnergy:
-            return await todaySum(.activeEnergyBurned, unit: .kilocalorie(), from: startOfDay, to: now)
+            let sum = await todaySum(.activeEnergyBurned, unit: .kilocalorie(), from: startOfDay, to: now)
+            return Self.cumulativeReading(sum: sum, feedReachedToday: feedReachedToday, now: now)
         case .heart:
             return await latestSample(.heartRate, unit: HKUnit.count().unitDivided(by: .minute()), now: now)
         case .hrv:

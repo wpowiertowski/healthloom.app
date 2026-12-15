@@ -56,6 +56,9 @@ import SwiftData
 ///      `TypeMapper` dropped (WP-07's "counting out-of-range drops is
 ///      explicitly deferred to WP-09's SyncEngine" note -- this is that
 ///      wiring).
+/// A zero running total (`.empty`, WP-112: a still minute of steps,
+/// distance, active energy or floors) contributes 0, like an already-present
+/// point: it is valid but has nothing to write, and every run re-pulls it.
 /// `SyncState.itemCount` is a **running cumulative total across the type's
 /// entire history**, incremented by each span's count when that span
 /// commits (see below) -- never reset, never decremented.
@@ -468,6 +471,14 @@ public actor SyncEngine {
                 syncState.lastStatus = SyncStatus.ok.rawValue
                 syncState.lastError = nil
                 syncState.itemCount += walked.total
+                // WP-112: the feed's freshness, for the Data tab's "Latest"
+                // and Today's zero rows -- still minutes write nothing, so
+                // the newest written sample alone goes quiet overnight.
+                // Capped at `now`: a point can't be fresher than the run.
+                if let end = walked.newestPointEnd {
+                    let capped = min(end, now)
+                    syncState.latestPointEnd = max(syncState.latestPointEnd ?? capped, capped)
+                }
                 do {
                     try context.save()
                 } catch {

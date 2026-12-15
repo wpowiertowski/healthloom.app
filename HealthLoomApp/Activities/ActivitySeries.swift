@@ -343,39 +343,43 @@ nonisolated enum ActivitySeriesBuilder {
         return samples.indices.filter { !dropped.contains($0) }.map { samples[$0] }
     }
 
-    /// A gap shorter than this between two of a workout's minutes counts as
-    /// covered (WP-112). Still minutes aren't written any more (a zero
-    /// running total is `MappedDecision.empty`), so a walk's stops at a
-    /// light or a pause leave gaps that are no movement, not missing data.
-    /// A gap this long or longer -- a stretch another device recorded, say --
-    /// still counts as uncovered.
+    /// A gap shorter than this in a workout's minutes counts as covered
+    /// (WP-112). Still minutes aren't written any more (a zero running total
+    /// is `MappedDecision.empty`), so a walk's stops -- at a light, a pause,
+    /// a still minute as it starts or ends -- leave gaps that are no
+    /// movement, not missing data. A gap this long or longer -- a stretch
+    /// another device recorded, minutes not uploaded yet -- still counts as
+    /// uncovered.
     ///
-    /// > Decided (owner, WP-112): bridge stops under 5 minutes.
+    /// > Decided (owner, WP-112): bridge stops under 5 minutes, between
+    /// > minutes and at the workout's start and end.
     static let bridgedStop: TimeInterval = 5 * 60
 
     /// The share of `start ..< end` that `parts` cover, counting time two
-    /// parts share once, and a gap under `bridgedStop` between two parts as
-    /// covered. A gap before the first part or after the last is never
-    /// bridged: there the minutes may really be missing (a stream still
-    /// catching up, an edge another device recorded).
+    /// parts share once, and any gap under `bridgedStop` as covered:
+    /// between two parts, before the first, or after the last. With no part
+    /// inside the span, nothing is covered.
     static func coverage(of parts: [ActivitySample], from start: Date, to end: Date) -> Double {
         let span = end.timeIntervalSince(start)
         guard span > 0 else { return parts.isEmpty ? 0 : 1 }
         var covered = 0.0
         var reach = start
         var coveredAny = false
+        func bridge(_ gap: TimeInterval) {
+            if gap > 0, gap < bridgedStop { covered += gap }
+        }
         for part in parts.sorted(by: { $0.start < $1.start }) {
             let from = max(part.start, reach)
             let to = min(part.end, end)
             if to > from {
-                let gap = from.timeIntervalSince(reach)
-                if coveredAny, gap > 0, gap < bridgedStop {
-                    covered += gap
-                }
+                bridge(from.timeIntervalSince(reach))
                 covered += to.timeIntervalSince(from)
                 reach = to
                 coveredAny = true
             }
+        }
+        if coveredAny {
+            bridge(end.timeIntervalSince(reach))
         }
         return covered / span
     }

@@ -81,6 +81,20 @@ nonisolated final class DataTrendProvider: Sendable {
         }
     }
 
+    /// The Data tab's "Latest" (WP-112): the later of HealthLoom's newest
+    /// written sample and the newest point its Google feed delivered
+    /// (`SyncState.latestPointEnd`, still minutes included). Still minutes
+    /// write nothing, so the sample alone read "7 hr. ago" after a quiet
+    /// night on a current feed -- what WP-89's "Latest" exists to tell apart.
+    nonisolated static func latest(ownSampleEnd: Date?, feedPointEnd: Date?) -> Date? {
+        switch (ownSampleEnd, feedPointEnd) {
+        case let (sample?, feed?): max(sample, feed)
+        case let (sample?, nil): sample
+        case let (nil, feed?): feed
+        case (nil, nil): nil
+        }
+    }
+
     /// The end of the newest `sampleType` sample this app wrote, or nil.
     private func latestOwnSampleEnd(of sampleType: HKSampleType) async -> Date? {
         await withCheckedContinuation { (continuation: CheckedContinuation<Date?, Never>) in

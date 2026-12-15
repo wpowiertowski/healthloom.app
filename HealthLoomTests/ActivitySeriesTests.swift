@@ -90,6 +90,10 @@ import Testing
         return total
     }
 
+    /// `ActivitySeriesBuilder.bridgedStop` in whole minutes (WP-112): tests
+    /// build their gaps from it, never a re-typed 5.
+    static let stopMinutes = Int(ActivitySeriesBuilder.bridgedStop / 60)
+
     static func minutes(_ metric: ActivityMetric, _ value: Double, _ range: Range<Int>, _ origin: SleepOrigin = .fitbit) -> [ActivitySample] {
         range.map { sample(metric, at: Double($0), value, origin) }
     }
@@ -128,14 +132,16 @@ import Testing
     }
 
     // catches (WP-106 decision): the coverage threshold drifting, or
-    // compared strictly, so a workout with 27 of 30 minutes draws its total.
+    // compared strictly, so a workout with 54 of 60 minutes draws its total.
+    // An hour, so the shortfall (6 and 7 minutes at the end) is past
+    // `bridgedStop` and the threshold alone decides (WP-112).
     @Test func ninetyPercentOfTheMinutesIsEnough() throws {
-        let atThreshold = [Self.workoutTotal(.steps, 3000)] + Self.minutes(.steps, 100, 0..<27)
-        let belowIt = [Self.workoutTotal(.steps, 3000)] + Self.minutes(.steps, 100, 0..<26)
+        let atThreshold = [Self.workoutTotal(.steps, 6000, minutes: 60)] + Self.minutes(.steps, 100, 0..<54)
+        let belowIt = [Self.workoutTotal(.steps, 6000, minutes: 60)] + Self.minutes(.steps, 100, 0..<53)
         let at = try #require(ActivitySeriesBuilder.series(atThreshold, from: Self.start, to: Self.end, units: .metric).first?.lines.first)
         let below = try #require(ActivitySeriesBuilder.series(belowIt, from: Self.start, to: Self.end, units: .metric).first?.lines.first)
-        #expect(at.summary == .cumulative(total: 2700))
-        #expect(below.summary == .cumulative(total: 3000))
+        #expect(at.summary == .cumulative(total: 5400))
+        #expect(below.summary == .cumulative(total: 6000))
     }
 
     // catches: minutes that overlap each other (two copies of the same
@@ -180,7 +186,7 @@ import Testing
     // leaves a gap; under `bridgedStop` it counts as covered and the line
     // keeps the minutes.
     @Test func aShortStopInsideAWorkoutCountsAsCovered() throws {
-        let walk = Self.minutes(.distance, 125, 0..<10) + Self.minutes(.distance, 125, 14..<30)
+        let walk = Self.minutes(.distance, 125, 0..<10) + Self.minutes(.distance, 125, (10 + Self.stopMinutes - 1)..<30)
         let samples = [Self.workoutTotal(.distance, 3500)] + walk
         #expect(ActivitySeriesBuilder.coverage(of: walk, from: Self.start, to: Self.start.addingTimeInterval(1800)) == 1)
         let line = try #require(ActivitySeriesBuilder.series(samples, from: Self.start, to: Self.end, units: .metric).first?.lines.first)
@@ -189,20 +195,44 @@ import Testing
 
     // catches (WP-112): a gap of `bridgedStop` or longer -- a stretch
     // another device recorded -- bridged, so the minutes are drawn and that
-    // stretch's amount goes missing. Exactly 5 minutes stays a gap.
-    @Test func aGapOfFiveMinutesStaysUncovered() throws {
-        let walk = Self.minutes(.distance, 125, 0..<10) + Self.minutes(.distance, 125, 15..<30)
-        #expect(ActivitySeriesBuilder.coverage(of: walk, from: Self.start, to: Self.start.addingTimeInterval(1800)) == 1500.0 / 1800)
+    // stretch's amount goes missing. Exactly `bridgedStop` stays a gap.
+    @Test func aGapOfBridgedStopStaysUncovered() throws {
+        let walk = Self.minutes(.distance, 125, 0..<10) + Self.minutes(.distance, 125, (10 + Self.stopMinutes)..<30)
+        #expect(
+            ActivitySeriesBuilder.coverage(of: walk, from: Self.start, to: Self.start.addingTimeInterval(1800))
+                == Double(30 - Self.stopMinutes) * 60 / 1800
+        )
         let samples = [Self.workoutTotal(.distance, 3500)] + walk
         let line = try #require(ActivitySeriesBuilder.series(samples, from: Self.start, to: Self.end, units: .metric).first?.lines.first)
         #expect(line.summary == .cumulative(total: 3.5))
     }
 
-    // catches (WP-112): the gap before the first minute bridged. There the
-    // minutes may really be missing (another device recorded the start).
-    @Test func theGapBeforeTheFirstMinuteIsNotBridged() {
-        let late = Self.minutes(.distance, 125, 4..<30)
-        #expect(ActivitySeriesBuilder.coverage(of: late, from: Self.start, to: Self.start.addingTimeInterval(1800)) == 1560.0 / 1800)
+    // catches (WP-112 review F3): still minutes as a walk starts or ends
+    // not bridged, so a 30-minute walk ending with 4 still minutes draws a
+    // ramp to its total instead of its minutes.
+    @Test func aShortGapAtEitherEdgeCountsAsCovered() throws {
+        let short = Self.stopMinutes - 1
+        let workout = Self.start.addingTimeInterval(1800)
+        let lateStart = Self.minutes(.distance, 125, short..<30)
+        let earlyEnd = Self.minutes(.distance, 125, 0..<(30 - short))
+        #expect(ActivitySeriesBuilder.coverage(of: lateStart, from: Self.start, to: workout) == 1)
+        #expect(ActivitySeriesBuilder.coverage(of: earlyEnd, from: Self.start, to: workout) == 1)
+        let samples = [Self.workoutTotal(.distance, 3500)] + earlyEnd
+        let line = try #require(ActivitySeriesBuilder.series(samples, from: Self.start, to: Self.end, units: .metric).first?.lines.first)
+        #expect(line.summary == .cumulative(total: Double(30 - short) * 0.125))
+    }
+
+    // catches (WP-112): an edge gap of `bridgedStop` or more bridged -- the
+    // minutes may really be missing there (not uploaded yet, or another
+    // device recorded that end) -- so the walk's total is replaced by too
+    // few minutes.
+    @Test func aLongGapAtAnEdgeStaysUncovered() {
+        let workout = Self.start.addingTimeInterval(1800)
+        let lateStart = Self.minutes(.distance, 125, Self.stopMinutes..<30)
+        let earlyEnd = Self.minutes(.distance, 125, 0..<(30 - Self.stopMinutes))
+        let expected = Double(30 - Self.stopMinutes) * 60 / 1800
+        #expect(ActivitySeriesBuilder.coverage(of: lateStart, from: Self.start, to: workout) == expected)
+        #expect(ActivitySeriesBuilder.coverage(of: earlyEnd, from: Self.start, to: workout) == expected)
     }
 
     // catches (review R2-F3): a sample starting as the workout ends taken
