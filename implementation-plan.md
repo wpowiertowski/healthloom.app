@@ -16,7 +16,7 @@ clients or SSE parsing anywhere in this plan.
 job build with Xcode 27.2 (Swift 6.4.2), and the package manifests are at
 `// swift-tools-version: 6.4`. GitHub ships Xcode 27 only on the `xcode-27` image
 (actions/runner-images#14404, still labelled preview), while the
-regular `macos-26` image tops out at Xcode 26.6. So the package `swift test` jobs and the
+regular `macos-26` image tops out at Xcode 26.6. So the package `swift test` job and the
 app job both run on `xcode-27`, or (WP-110) on the owner's self-hosted Mac mini when the
 `MAC_RUNNER` variable routes them there (`.github/workflows/route-macos.yml`). Until WP-83 the package jobs ran Xcode 26.4.1, a
 different compiler from the one the app ships with. Every build log also goes through
@@ -839,7 +839,7 @@ and the light row-sub text are the known inputs to verify, and the full-audit
       runs on the `xcode-27` preview image, see Toolchain note); ~~package
       manifests bumped to `swift-tools-version: 6.4`, built against the iOS 27 GA SDK~~
       (done in WP-83, which also moved the package jobs onto Xcode 27); still open: app
-      and package jobs moved back to the regular macOS image once Xcode 27 ships there
+      and package job moved back to the regular macOS image once Xcode 27 ships there
       (WP-110: meanwhile they can run on the owner's Mac mini, `route-macos.yml`).
 - [ ] App Review prep: HealthKit usage strings accurate; demo video of Google consent for
       review notes; privacy nutrition label (Health & Fitness data — linked-to-user? no

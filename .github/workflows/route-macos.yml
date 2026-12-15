@@ -28,8 +28,8 @@ on:
         description: JSON runs-on value for the macOS jobs
         value: ${{ jobs.route.outputs.mac }}
 
-permissions:
-  contents: read
+# Reads only `vars` and the event; checks nothing out.
+permissions: {}
 
 jobs:
   route:
@@ -49,9 +49,11 @@ jobs:
           set -euo pipefail
           mac='"xcode-27"'
           if [ -n "$MAC_RUNNER" ] && [ "$TRUSTED" = true ]; then
-            # Exactly one non-empty JSON array of label strings; anything
-            # else ([], two values, a string, an object) falls back loudly.
-            if printf '%s' "$MAC_RUNNER" | jq -e -s 'length == 1 and (.[0] | type == "array" and length > 0 and all(type == "string"))' >/dev/null 2>&1; then
+            # Exactly one non-empty JSON array of label strings that each hold
+            # a non-space character; anything else ([], [""], [" "], two
+            # values, a string, an object) falls back loudly -- a blank label
+            # matches no runner, so jobs would sit queued until cancelled.
+            if printf '%s' "$MAC_RUNNER" | jq -e -s 'length == 1 and (.[0] | type == "array" and length > 0 and all(type == "string" and test("\\S")))' >/dev/null 2>&1; then
               mac=$(printf '%s' "$MAC_RUNNER" | jq -c .)
             else
               echo "::warning::MAC_RUNNER must be one non-empty JSON array of labels; using xcode-27"
