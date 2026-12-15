@@ -863,6 +863,29 @@ nonisolated struct StubWatchPriorityPreference: WatchPriorityPreferenceReading {
         #expect(second.itemCount == 0)
     }
 
+    // catches (WP-112 review F8): the feed's freshness moving backwards --
+    // a run whose newest point is older than the stored one (Google
+    // retracting points, a page cap) overwrote it, and "Latest" aged.
+    @Test func theFeedsNewestPointNeverMovesBackwards() async throws {
+        let harness = try Self.makeHarness(windows: [])
+        let later = TypeMapperFixtures.stepsPoint(
+            id: "steps-later-1", start: Self.at("10:17:00"), end: Self.at("10:18:00"), count: 12
+        )
+        harness.mock.setPage(type: .steps, pageToken: nil, page: Page(points: [later], nextPageToken: nil))
+        _ = await harness.engine.sync(type: .steps)
+
+        let earlier = TypeMapperFixtures.stepsPoint(
+            id: "steps-earlier-1", start: Self.at("09:00:00"), end: Self.at("09:01:00"), count: 0
+        )
+        harness.mock.setPage(type: .steps, pageToken: nil, page: Page(points: [earlier], nextPageToken: nil))
+        _ = await harness.engine.sync(type: .steps)
+
+        let key = GoogleDataType.steps.filterName
+        let state = try ModelContext(harness.container)
+            .fetch(FetchDescriptor<SyncState>(predicate: #Predicate { $0.dataType == key })).first
+        #expect(state?.latestPointEnd == Self.at("10:18:00"))
+    }
+
     // catches (WP-112): the feed's newest point recorded past the run's own
     // time -- a day-keyed point can end at tomorrow's midnight, and "Latest"
     // would then read as later than now.

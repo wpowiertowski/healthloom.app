@@ -528,13 +528,16 @@ struct TodayRunningTotalTests {
     }
 
     // catches: a still morning shown as "No data yet" on a current feed (the
-    // review's F2), a stalled feed shown as 0, or a real sum replaced.
-    @Test func anEmptySumReadsZeroOnlyOnceTheFeedReachedToday() {
+    // review's F2), a stalled feed shown as 0, a real sum replaced, or -- the
+    // review's F6 -- 0 on a type Apple Health won't let HealthLoom read
+    // (a denied read looks empty, while sync still delivers).
+    @Test func anEmptySumReadsZeroOnlyOnACurrentFeedAppleHealthLetsUsRead() {
         let sum = TodayMetricReading(value: 1_240, date: Self.now)
-        #expect(TodayMetricsProvider.cumulativeReading(sum: sum, feedReachedToday: false, now: Self.now) == sum)
-        #expect(TodayMetricsProvider.cumulativeReading(sum: nil, feedReachedToday: true, now: Self.now)
+        #expect(TodayMetricsProvider.cumulativeReading(sum: sum, feedReachedToday: false, healthReadable: false, now: Self.now) == sum)
+        #expect(TodayMetricsProvider.cumulativeReading(sum: nil, feedReachedToday: true, healthReadable: true, now: Self.now)
             == TodayMetricReading(value: 0, date: Self.now))
-        #expect(TodayMetricsProvider.cumulativeReading(sum: nil, feedReachedToday: false, now: Self.now) == nil)
+        #expect(TodayMetricsProvider.cumulativeReading(sum: nil, feedReachedToday: false, healthReadable: true, now: Self.now) == nil)
+        #expect(TodayMetricsProvider.cumulativeReading(sum: nil, feedReachedToday: true, healthReadable: false, now: Self.now) == nil)
     }
 
     // catches: the view reading the wrong field (the sync cursor, which

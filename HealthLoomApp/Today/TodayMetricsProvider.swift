@@ -89,30 +89,43 @@ final class TodayMetricsProvider {
     }
 
     /// A running total's row (WP-112): Apple Health's sum since midnight;
-    /// with none, 0 once the row's feed has delivered today's data, else no
-    /// reading ("No data yet"). Still minutes write nothing to Apple Health,
-    /// so an empty sum alone can't tell a still morning from a stalled feed.
+    /// with none, 0 once the row's feed has delivered today's data AND Apple
+    /// Health returns samples of the type at all, else no reading ("No data
+    /// yet"). Still minutes write nothing to Apple Health, so an empty sum
+    /// alone can't tell a still morning from a stalled feed. And HealthKit
+    /// hides a denied read as an empty one: with write allowed and read
+    /// denied, sync still delivers, and the row would read 0 all day after
+    /// 10,000 real steps (review F6).
     nonisolated static func cumulativeReading(
-        sum: TodayMetricReading?, feedReachedToday: Bool, now: Date
+        sum: TodayMetricReading?, feedReachedToday: Bool, healthReadable: Bool, now: Date
     ) -> TodayMetricReading? {
         if let sum { return sum }
-        return feedReachedToday ? TodayMetricReading(value: 0, date: now) : nil
+        return feedReachedToday && healthReadable ? TodayMetricReading(value: 0, date: now) : nil
+    }
+
+    /// `cumulativeReading` for one running-total type: the readability probe
+    /// runs only when it can change the answer.
+    private func cumulativeReading(
+        _ identifier: HKQuantityTypeIdentifier, unit: HKUnit, feedReachedToday: Bool, now: Date
+    ) async -> TodayMetricReading? {
+        let sum = await todaySum(identifier, unit: unit, from: calendar.startOfDay(for: now), to: now)
+        guard sum == nil, feedReachedToday, let type = HKObjectType.quantityType(forIdentifier: identifier) else {
+            return Self.cumulativeReading(sum: sum, feedReachedToday: feedReachedToday, healthReadable: false, now: now)
+        }
+        let readable = await recentSamplesExist(of: type, now: now) == true
+        return Self.cumulativeReading(sum: nil, feedReachedToday: true, healthReadable: readable, now: now)
     }
 
     private func reading(
         for kind: TodayMetricKind, nightlyHRV: NightlyHRV.Snapshot?, feedReachedToday: Bool, now: Date
     ) async -> TodayMetricReading? {
-        let startOfDay = calendar.startOfDay(for: now)
         switch kind {
         case .steps:
-            let sum = await todaySum(.stepCount, unit: .count(), from: startOfDay, to: now)
-            return Self.cumulativeReading(sum: sum, feedReachedToday: feedReachedToday, now: now)
+            return await cumulativeReading(.stepCount, unit: .count(), feedReachedToday: feedReachedToday, now: now)
         case .distance:
-            let sum = await todaySum(.distanceWalkingRunning, unit: .meter(), from: startOfDay, to: now)
-            return Self.cumulativeReading(sum: sum, feedReachedToday: feedReachedToday, now: now)
+            return await cumulativeReading(.distanceWalkingRunning, unit: .meter(), feedReachedToday: feedReachedToday, now: now)
         case .activeEnergy:
-            let sum = await todaySum(.activeEnergyBurned, unit: .kilocalorie(), from: startOfDay, to: now)
-            return Self.cumulativeReading(sum: sum, feedReachedToday: feedReachedToday, now: now)
+            return await cumulativeReading(.activeEnergyBurned, unit: .kilocalorie(), feedReachedToday: feedReachedToday, now: now)
         case .heart:
             return await latestSample(.heartRate, unit: HKUnit.count().unitDivided(by: .minute()), now: now)
         case .hrv:
@@ -165,24 +178,32 @@ final class TodayMetricsProvider {
         return true
     }
 
+    /// Fails open: an error means "could not establish absence".
     private func hasNoSamples(of type: HKQuantityType, now: Date) async -> Bool {
+        await recentSamplesExist(of: type, now: now) == false
+    }
+
+    /// Whether Apple Health returns any `type` sample in the availability
+    /// window: true or false, or nil when the query failed. Each caller
+    /// decides which way a failure leans -- hiding a row fails open, a
+    /// inferred zero fails closed (WP-112).
+    private func recentSamplesExist(of type: HKQuantityType, now: Date) async -> Bool? {
         guard let start = calendar.date(
             byAdding: .day, value: -TodayMetricKind.availabilityWindowDays, to: now
-        ) else { return false }
+        ) else { return nil }
         let predicate = HKQuery.predicateForSamples(withStart: start, end: now, options: [])
-        return await withCheckedContinuation { (continuation: CheckedContinuation<Bool, Never>) in
+        return await withCheckedContinuation { (continuation: CheckedContinuation<Bool?, Never>) in
             let query = HKSampleQuery(
                 sampleType: type,
                 predicate: predicate,
                 limit: 1,
                 sortDescriptors: nil
             ) { _, samples, error in
-                // Fail open: an error means "could not establish absence".
-                guard error == nil else {
-                    continuation.resume(returning: false)
+                guard error == nil, let samples else {
+                    continuation.resume(returning: nil)
                     return
                 }
-                continuation.resume(returning: samples?.isEmpty ?? false)
+                continuation.resume(returning: !samples.isEmpty)
             }
             healthStore.execute(query)
         }

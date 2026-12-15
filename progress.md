@@ -8625,7 +8625,22 @@ each became a sample.
 
   Each fails its test.
 
-SyncKit: 412 tests pass. ActivitySeries, Today running totals and Data tab Latest: 34 pass. The
+**Review round 2** (approve once F6 is fixed):
+- **F6:** HealthKit reports a denied read as an empty one. With write allowed and read denied,
+  sync still delivers and Today would read 0 all day. The zero now also needs Apple Health to
+  return a sample of the type in the availability window. That probe fails closed;
+  `recentSamplesExist` is shared with the row-hiding probe, which fails open.
+- **F7:** edge bridging lets a very short workout, or one whose last minutes are still
+  uploading, count as fully covered by a few minutes.
+
+  > Decided (owner): no coverage guard. Fitbit walks under 10 minutes are dropped altogether
+  > (WP-113). A walk still uploading may draw a few minutes short until the next sync.
+- **F8:** a test now pins that `latestPointEnd` never moves backwards.
+
+Mutation-checked: an inferred zero without readability, and freshness without `max`, each fail
+their test.
+
+SyncKit: 413 tests pass. ActivitySeries, Today running totals and Data tab Latest: 34 pass. The
 full `make test` runs in the pre-commit hook.
 
 ## WP-114 — The drift job goes through the route like every other macOS job
