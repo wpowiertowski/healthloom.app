@@ -49,6 +49,20 @@ final class AIModelsUITests: XCTestCase {
         )
     }
 
+    /// Waits until the element is hittable -- e.g. a row control again
+    /// after a sheet over it finished dismissing.
+    @MainActor
+    private func waitUntilHittable(_ element: XCUIElement, timeout: TimeInterval = 10) {
+        let expectation = XCTNSPredicateExpectation(
+            predicate: NSPredicate(format: "hittable == true"),
+            object: element
+        )
+        XCTAssertEqual(
+            XCTWaiter.wait(for: [expectation], timeout: timeout), .completed,
+            "waiting for \(element) to become hittable"
+        )
+    }
+
     /// Scrolls until the element is hittable (exists + visible +
     /// enabled), not merely existing: row controls near the screen bottom
     /// exist while still tucked under the tab bar, and taps there hit the
@@ -157,9 +171,20 @@ final class AIModelsUITests: XCTestCase {
         anyElement["aimodels.key.cancel"].tap()
         XCTAssertFalse(anyElement["aimodels.key.sheet"].waitForExistence(timeout: 2))
         XCTAssertEqual((toggle.value as? String), "0")
+        // WP-111: re-tap only once the row is hittable again, as a person
+        // can't tap a toggle the closing sheet still covers. On a slow CI VM
+        // (run 49432600765) the re-tap brought no sheet back within 12 s; a
+        // tap landing mid-transition misses the row. If this fails again
+        // WITH the toggle hittable, suspect the app instead: a presentation
+        // requested while the previous sheet was still dismissing, dropped
+        // (progress.md, WP-111).
+        waitUntilHittable(toggle)
         tapToggle(toggle)
         XCTAssertFalse(anyElement["aimodels.consent.sheet"].waitForExistence(timeout: 2))
-        XCTAssertTrue(anyElement["aimodels.key.sheet"].waitForExistence(timeout: 10))
+        XCTAssertTrue(
+            anyElement["aimodels.key.sheet"].waitForExistence(timeout: 10),
+            "key sheet did not come back after the re-tap (toggle hittable: \(toggle.isHittable), value: \(String(describing: toggle.value)))"
+        )
 
         // The scenario's validator accepts any key: save stores and enables.
         let field = app.secureTextFields["aimodels.key.field"]

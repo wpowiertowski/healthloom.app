@@ -8488,3 +8488,34 @@ Mac on 2026-12-14.
 
 Checks: the workflows parse; the label check falls back for `[" "]` and a tab label and
 for the earlier classes; the guards' folder list resolves to the five existing `Sources`.
+
+**Review round 2 (approve):** F1–F6 are fixed. N1 (nit) is about the guards' folder check:
+if `swift-test-packages.sh --list` ever failed, the check would cover only `HealthLoomApp`,
+because a failing substitution in a `for` list doesn't trip `set -e`.
+> Decided: not taken. The grep in the same step searches `Packages/*/Sources` by glob, so
+> every package is still scanned, and with no `Sources` at all grep exits 2 and fails the step.
+
+### WP-111, part 2 — the AI Models key-sheet UI test waits for the row before re-tapping
+
+`testClaudeEnableBlockedWithoutKeyThenSaved` failed once on the Mac
+(run 49432600765, wp-108). After Cancel on the key sheet, the toggle was tapped again, and
+no key sheet came back within 12 s. The same test passed on wp-109 and on every other run.
+
+- **Not reproduced locally.** A test tapping the toggle the instant Cancel lands, with no
+  wait, passed 15 of 15 runs on iPhone 18 Pro / iOS 27.0. XCUITest's wait-for-idle after
+  each action already outlasts the dismissal on this Mac. That test was not kept: it could
+  not fail here.
+- **Two explanations fit the VM failure:**
+  1. The re-tap landed while the row wasn't hittable yet, so it missed.
+  2. The app dropped the presentation. The re-tap sets `sheet = .keyEntry` while the
+     previous sheet is still dismissing, SwiftUI drops that request, and the model is left
+     saying "key sheet" with nothing on screen. `acceptConsent` already avoids
+     nil → `.keyEntry` in one step for this reason. Unconfirmed: it was never seen here,
+     so there is no app change.
+- **The test now waits until the toggle is hittable before re-tapping,** as a person would,
+  which rules out (1). Its final assertion reports the toggle's hittable state and value. If
+  it fails again with the toggle hittable, that points at (2), and the app fix is a
+  `.sheet(item:onDismiss:)` re-present guard.
+
+**Checks:** the hardened test passed 10 of 10 on iPhone 18 Pro / iOS 27.0, with the
+hittable wait in each run's log. The full `make test` runs in the pre-commit hook.
