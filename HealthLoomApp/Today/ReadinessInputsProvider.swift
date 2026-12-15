@@ -226,7 +226,16 @@ final class ReadinessInputsProvider {
                     return
                 }
                 let energyType = HKQuantityType(.activeEnergyBurned)
-                let workouts = (samples ?? []).compactMap { $0 as? HKWorkout }.map { workout in
+                // WP-113: a short Fitbit walk HealthLoom imported before the
+                // rule is hidden everywhere, strain included (review F1).
+                // Thin HealthKit adapter; the rule is tested in SyncKit.
+                let workouts = (samples ?? []).compactMap { $0 as? HKWorkout }.filter { workout in
+                    !ShortFitbitWalk.isDroppedImport(
+                        externalID: MappedMetadata.externalID(in: workout.metadata),
+                        walking: workout.workoutActivityType == .walking,
+                        start: workout.startDate, end: workout.endDate
+                    )
+                }.map { workout in
                     (start: workout.startDate,
                      kcal: workout.statistics(for: energyType)?.sumQuantity()?.doubleValue(for: .kilocalorie()) ?? 0)
                 }

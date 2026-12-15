@@ -19,6 +19,7 @@
 
 import CoreModel
 import Foundation
+import SyncKit
 
 /// A `.exercise`-type `LocalSample`'s decoded Fitbit fields -- a session
 /// WP-12b's resolver deferred to a linked Apple Watch workout (architecture.md
@@ -44,6 +45,13 @@ nonisolated public struct ExerciseSupplement: Sendable {
     public let activityName: String?
     public let distanceMeters: Double?
     public let energyKilocalories: Double?
+    /// The raw Google `Exercise.ExerciseType` value (WP-113's short-walk rule).
+    public let exerciseType: String?
+
+    /// A Fitbit walk under 10 minutes (WP-113, `ShortFitbitWalk`): not counted.
+    var isDroppedShortWalk: Bool {
+        ShortFitbitWalk.isDropped(googleExerciseType: exerciseType, start: start, end: end)
+    }
 
     /// Direct memberwise construction -- used by pure-derivation tests
     /// (`KnowledgeDerivation.workoutsField`'s "Tests" line: synthetic arrays,
@@ -57,7 +65,8 @@ nonisolated public struct ExerciseSupplement: Sendable {
         source: String,
         activityName: String?,
         distanceMeters: Double?,
-        energyKilocalories: Double?
+        energyKilocalories: Double?,
+        exerciseType: String?
     ) {
         self.externalID = externalID
         self.linkedWatchWorkoutUUID = linkedWatchWorkoutUUID
@@ -67,6 +76,7 @@ nonisolated public struct ExerciseSupplement: Sendable {
         self.activityName = activityName
         self.distanceMeters = distanceMeters
         self.energyKilocalories = energyKilocalories
+        self.exerciseType = exerciseType
     }
 
     /// Decodes `sample.payloadJSON` via the shared `decodedExercisePayload`
@@ -81,7 +91,8 @@ nonisolated public struct ExerciseSupplement: Sendable {
             source: sample.source,
             activityName: fields.activityName,
             distanceMeters: fields.distanceMeters,
-            energyKilocalories: fields.energyKilocalories
+            energyKilocalories: fields.energyKilocalories,
+            exerciseType: fields.exerciseType
         )
     }
 }

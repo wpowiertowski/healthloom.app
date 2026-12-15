@@ -589,7 +589,7 @@ public enum TypeMapper {
     /// later -- maps to `.other`, per WP-12's default bucket. The pre-WP-51
     /// keys (`run`, `bike`, ...) were an invented set that no real response
     /// uses.
-    static let googleExerciseActivityTypes: [String: MappedWorkoutActivityType] = {
+    nonisolated static let googleExerciseActivityTypes: [String: MappedWorkoutActivityType] = {
         let buckets: [MappedWorkoutActivityType: [String]] = [
             .running: ["RUNNING", "TRAIL_RUN", "TREADMILL", "INCLINE_RUN"],
             .walking: [
@@ -623,7 +623,7 @@ public enum TypeMapper {
     /// The workout bucket for a Google `Exercise.ExerciseType` value -- the
     /// one place that enum is classified. The app's Activities view derives
     /// its activity families from this too, so a new mapping lands once.
-    public static func workoutActivityType(forGoogleExerciseType type: String?) -> MappedWorkoutActivityType {
+    nonisolated public static func workoutActivityType(forGoogleExerciseType type: String?) -> MappedWorkoutActivityType {
         type.flatMap { googleExerciseActivityTypes[$0] } ?? .other
     }
 
@@ -651,6 +651,11 @@ public enum TypeMapper {
         else { return .skip }
 
         let activityType = workoutActivityType(forGoogleExerciseType: wire.activityType)
+        // WP-113: a Fitbit walk under 10 minutes is dropped altogether (owner
+        // decision) -- nothing to write, not bad data.
+        if ShortFitbitWalk.isDropped(activityType, start: point.start, end: point.end) {
+            return .empty
+        }
         let distanceMeters = wire.distanceMeters.flatMap { $0 >= 0 ? $0 : nil }
         let energyKilocalories = wire.energyKilocalories.flatMap { $0 >= 0 ? $0 : nil }
 

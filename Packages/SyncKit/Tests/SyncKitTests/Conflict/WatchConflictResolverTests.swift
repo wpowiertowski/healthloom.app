@@ -863,6 +863,44 @@ nonisolated struct StubWatchPriorityPreference: WatchPriorityPreferenceReading {
         #expect(second.itemCount == 0)
     }
 
+    // catches (WP-113 review F2): a short Fitbit walk inside a watch
+    // workout still stored as that workout's linked supplement (D13.2's
+    // deferral). It is dropped before conflict resolution: no session, no
+    // link, nothing suppressed or counted -- the watch workout's row loses
+    // the short walk's Fitbit figures, as "dropped altogether" means.
+    @Test func aShortFitbitWalkInsideAWatchWorkoutIsNotDeferredEither() async throws {
+        let harness = try Self.makeHarness(windows: [Self.morningRunWindow()])
+        let shortWalk = TypeMapperFixtures.exercisePoint(
+            id: "walk-short-in-watch-1", start: Self.at("10:05:00"), end: Self.at("10:11:00"), wireActivityType: "WALKING"
+        )
+        harness.mock.setPage(type: .exercise, pageToken: nil, page: Page(points: [shortWalk], nextPageToken: nil))
+
+        let outcome = await harness.engine.sync(type: .exercise)
+
+        #expect(outcome.status == .ok)
+        #expect(outcome.itemCount == 0)
+        #expect(outcome.suppressedCount == 0)
+        #expect(harness.builderFactory.requestedActivityTypes.isEmpty)
+        #expect(try Self.localSamples(harness.container).isEmpty)
+    }
+
+    // catches (WP-113): a short Fitbit walk reaching Apple Health as a
+    // workout through the real pipeline, or counted as a skip.
+    @Test func aShortFitbitWalkIsNeverWrittenAsAWorkout() async throws {
+        let harness = try Self.makeHarness(windows: [])
+        let shortWalk = TypeMapperFixtures.exercisePoint(
+            id: "walk-short-1", start: Self.at("10:00:00"), end: Self.at("10:06:00"), wireActivityType: "WALKING"
+        )
+        harness.mock.setPage(type: .exercise, pageToken: nil, page: Page(points: [shortWalk], nextPageToken: nil))
+
+        let outcome = await harness.engine.sync(type: .exercise)
+
+        #expect(outcome.status == .ok)
+        #expect(outcome.skippedCount == 0)
+        #expect(harness.builderFactory.requestedActivityTypes.isEmpty)
+        #expect(try Self.localSamples(harness.container).isEmpty)
+    }
+
     // catches (WP-112 review F8): the feed's freshness moving backwards --
     // a run whose newest point is older than the stored one (Google
     // retracting points, a page cap) overwrote it, and "Latest" aged.

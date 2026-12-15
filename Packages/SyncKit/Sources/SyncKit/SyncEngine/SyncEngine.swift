@@ -56,9 +56,9 @@ import SwiftData
 ///      `TypeMapper` dropped (WP-07's "counting out-of-range drops is
 ///      explicitly deferred to WP-09's SyncEngine" note -- this is that
 ///      wiring).
-/// A zero running total (`.empty`, WP-112: a still minute of steps,
-/// distance, active energy or floors) contributes 0, like an already-present
-/// point: it is valid but has nothing to write, and every run re-pulls it.
+/// An `.empty` point (`MappedDecision.empty`: a still minute, a short walk)
+/// contributes 0, like an already-present point: it is valid but has
+/// nothing to write, and every run re-pulls it.
 /// `SyncState.itemCount` is a **running cumulative total across the type's
 /// entire history**, incremented by each span's count when that span
 /// commits (see below) -- never reset, never decremented.

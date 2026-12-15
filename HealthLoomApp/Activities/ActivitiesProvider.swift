@@ -73,7 +73,8 @@ final class ActivitiesProvider {
                 averageHeartRate: workout.statistics(for: HKQuantityType(.heartRate))?
                     .averageQuantity()?
                     .doubleValue(for: .count().unitDivided(by: .minute())),
-                swimLocation: Self.swimLocation(workout)
+                swimLocation: Self.swimLocation(workout),
+                isWalk: workout.workoutActivityType == .walking
             )
         }
     }
