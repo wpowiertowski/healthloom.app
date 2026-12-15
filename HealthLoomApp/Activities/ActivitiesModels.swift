@@ -127,12 +127,21 @@ struct WorkoutSummary: Identifiable, Hashable {
     var distanceMeters: Double? = nil
     var averageHeartRate: Double? = nil
     var swimLocation: SwimLocation? = nil
+    /// HealthKit's type is `.walking` (WP-113's short-walk rule).
+    var isWalk: Bool = false
 
     var id: UUID { uuid }
 
     /// This app wrote it ⇒ an imported Fitbit-only activity, not a watch
     /// recording. Derived from `externalID`, so the two can't disagree.
     var isHealthLoomImport: Bool { externalID != nil }
+
+    /// A Fitbit walk under 10 minutes HealthLoom imported before WP-113
+    /// dropped them: hidden (`ShortFitbitWalk`). A watch or another app's
+    /// short walk is never touched.
+    var isDroppedShortWalk: Bool {
+        isHealthLoomImport && ShortFitbitWalk.isDropped(walking: isWalk, start: start, end: end)
+    }
 
     /// A HealthLoom import is a Google session; otherwise the watch or the
     /// app that saved it.
@@ -166,6 +175,11 @@ struct FitbitActivitySupplement: Identifiable, Hashable {
     let energyKilocalories: Double?
 
     var id: String { externalID }
+
+    /// A Fitbit walk under 10 minutes (WP-113, `ShortFitbitWalk`): hidden.
+    var isDroppedShortWalk: Bool {
+        ShortFitbitWalk.isDropped(googleExerciseType: exerciseType, start: start, end: end)
+    }
 
     /// Google Health, plus the device when the session names one.
     var sourceLabel: String { ActivitySource.googleHealth.label(detail: source) }
@@ -374,11 +388,17 @@ enum ActivityConsolidator {
     /// by, so the two never disagree about a second activity.
     /// `foldsByCoverage` is the watch-priority setting (see the matcher).
     static func consolidate(
-        workouts: [WorkoutSummary],
-        supplements: [FitbitActivitySupplement],
+        workouts allWorkouts: [WorkoutSummary],
+        supplements allSupplements: [FitbitActivitySupplement],
         policy: WatchConflictPolicy = .default,
         foldsByCoverage: Bool
     ) -> [ActivityEntry] {
+        // WP-113: a Fitbit walk under 10 minutes is dropped altogether -- the
+        // workout HealthLoom imported before the rule, and its stored
+        // session alike (dropping only the workout would bring the session
+        // back as a standalone entry).
+        let workouts = allWorkouts.filter { !$0.isDroppedShortWalk }
+        let supplements = allSupplements.filter { !$0.isDroppedShortWalk }
         let matcher = SessionWorkoutMatcher(
             workouts: workouts.map {
                 SessionWorkoutMatcher.Workout(uuid: $0.uuid, start: $0.start, end: $0.end, externalID: $0.externalID)

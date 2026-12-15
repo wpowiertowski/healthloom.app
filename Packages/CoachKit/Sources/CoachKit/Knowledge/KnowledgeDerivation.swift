@@ -247,13 +247,18 @@ nonisolated public enum KnowledgeDerivation {
     /// describe the same activity twice. `foldsByCoverage` is the
     /// watch-priority setting (see the matcher).
     public static func workoutsField(
-        workouts: [WorkoutRecord],
-        exerciseSupplements: [ExerciseSupplement],
+        workouts allWorkouts: [WorkoutRecord],
+        exerciseSupplements allSupplements: [ExerciseSupplement],
         windowDays: Int,
         asOf: Date,
         source: String,
         foldsByCoverage: Bool
     ) -> ProfileField? {
+        // WP-113: a Fitbit walk under 10 minutes is dropped altogether, the
+        // imported workout and its stored session alike -- the same rule the
+        // Activities list applies.
+        let workouts = allWorkouts.filter { !$0.isDroppedShortWalk }
+        let exerciseSupplements = allSupplements.filter { !$0.isDroppedShortWalk }
         let matcher = SessionWorkoutMatcher(
             workouts: workouts.map {
                 SessionWorkoutMatcher.Workout(uuid: $0.id, start: $0.start, end: $0.end, externalID: $0.externalID)

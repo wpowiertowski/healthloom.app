@@ -186,6 +186,38 @@ struct WorkoutsFieldTests {
         )
     }
 
+    // catches (WP-113): a Fitbit walk under 10 minutes still counted for the
+    // coach -- the workout HealthLoom imported before the rule, or its stored
+    // session standing alone -- or a watch's short walk dropped with them.
+    @Test("a short Fitbit walk is not counted, a watch's short walk is")
+    func shortFitbitWalksAreNotCounted() {
+        let short = ShortFitbitWalk.minimumDuration - 60
+        let workouts = [
+            WorkoutRecord(
+                id: UUID(), start: day(0), end: day(0).addingTimeInterval(short),
+                activityName: "Walking", totalEnergyKilocalories: 30, totalDistanceMeters: 600,
+                externalID: "fitbit-walk-1", isWalk: true
+            ),
+            WorkoutRecord(
+                id: UUID(), start: day(1), end: day(1).addingTimeInterval(short),
+                activityName: "Walking", totalEnergyKilocalories: 30, totalDistanceMeters: 600,
+                externalID: nil, isWalk: true
+            ),
+        ]
+        let supplements = [
+            ExerciseSupplement(
+                externalID: "fitbit-walk-2", linkedWatchWorkoutUUID: nil, start: day(2),
+                end: day(2).addingTimeInterval(short), source: "Fitbit Air",
+                activityName: "Walk", distanceMeters: 500, energyKilocalories: 25, exerciseType: "WALKING"
+            ),
+        ]
+        let field = KnowledgeDerivation.workoutsField(
+            workouts: workouts, exerciseSupplements: supplements, windowDays: 30, asOf: .now, source: "HealthKit",
+            foldsByCoverage: true
+        )
+        #expect(field?.displayText == "1 workout in the last 30 days: 1\u{00D7} Walking.")
+    }
+
     @Test("a supplement linked to a counted workout is never described as a second activity")
     func linkedSupplementNotDoubleCounted() {
         let workoutID = UUID()

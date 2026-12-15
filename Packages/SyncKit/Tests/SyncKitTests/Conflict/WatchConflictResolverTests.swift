@@ -863,6 +863,23 @@ nonisolated struct StubWatchPriorityPreference: WatchPriorityPreferenceReading {
         #expect(second.itemCount == 0)
     }
 
+    // catches (WP-113): a short Fitbit walk reaching Apple Health as a
+    // workout through the real pipeline, or counted as a skip.
+    @Test func aShortFitbitWalkIsNeverWrittenAsAWorkout() async throws {
+        let harness = try Self.makeHarness(windows: [])
+        let shortWalk = TypeMapperFixtures.exercisePoint(
+            id: "walk-short-1", start: Self.at("10:00:00"), end: Self.at("10:06:00"), wireActivityType: "WALKING"
+        )
+        harness.mock.setPage(type: .exercise, pageToken: nil, page: Page(points: [shortWalk], nextPageToken: nil))
+
+        let outcome = await harness.engine.sync(type: .exercise)
+
+        #expect(outcome.status == .ok)
+        #expect(outcome.skippedCount == 0)
+        #expect(harness.builderFactory.requestedActivityTypes.isEmpty)
+        #expect(try Self.localSamples(harness.container).isEmpty)
+    }
+
     // catches (WP-112 review F8): the feed's freshness moving backwards --
     // a run whose newest point is older than the stored one (Google
     // retracting points, a page cap) overwrote it, and "Latest" aged.

@@ -17,6 +17,7 @@
 // HealthReadStore.swift.
 
 import Foundation
+import SyncKit
 
 /// One day's cumulative total for a quantity type (e.g. steps), bucketed to
 /// the reading calendar's start-of-day.
@@ -86,6 +87,8 @@ nonisolated public struct WorkoutRecord: Sendable, Hashable, Identifiable {
     /// app recorded. `SessionWorkoutMatcher` needs it: an imported
     /// session's LocalSample row is this workout, not a second activity.
     public let externalID: String?
+    /// HealthKit's type is `.walking` (WP-113's short-walk rule).
+    public let isWalk: Bool
 
     public init(
         id: UUID,
@@ -94,7 +97,8 @@ nonisolated public struct WorkoutRecord: Sendable, Hashable, Identifiable {
         activityName: String,
         totalEnergyKilocalories: Double?,
         totalDistanceMeters: Double?,
-        externalID: String?
+        externalID: String?,
+        isWalk: Bool = false
     ) {
         self.id = id
         self.start = start
@@ -103,7 +107,15 @@ nonisolated public struct WorkoutRecord: Sendable, Hashable, Identifiable {
         self.totalEnergyKilocalories = totalEnergyKilocalories
         self.totalDistanceMeters = totalDistanceMeters
         self.externalID = externalID
+        self.isWalk = isWalk
     }
 
     public var duration: TimeInterval { end.timeIntervalSince(start) }
+
+    /// A Fitbit walk under 10 minutes HealthLoom imported before WP-113
+    /// dropped them: not counted (`ShortFitbitWalk`). A watch or another
+    /// app's short walk is never touched.
+    public var isDroppedShortWalk: Bool {
+        externalID != nil && ShortFitbitWalk.isDropped(walking: isWalk, start: start, end: end)
+    }
 }

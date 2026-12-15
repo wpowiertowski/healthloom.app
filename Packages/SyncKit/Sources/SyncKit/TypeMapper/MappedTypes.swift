@@ -470,10 +470,11 @@ nonisolated public enum MappedDecision: Sendable, Hashable {
     /// sentinel, WP-13), or a data point this package's rules decided to
     /// drop (WP-07 step 5; out-of-range values -- see TypeMapper.swift).
     case skip
-    /// A running total that recorded nothing over its interval: zero steps,
-    /// distance, active energy or floors (WP-112). Valid, but there is
-    /// nothing to write -- the Fitbit sends one such point for every still
-    /// minute, and each became a "0 cm" entry in Apple Health. Not a
-    /// `skip`: the sync log reports skips as implausible or incomplete data.
+    /// Valid data HealthLoom deliberately writes nothing for (not a `skip`,
+    /// which the sync log reports as implausible or incomplete data):
+    /// - a running total that recorded nothing over its interval: zero steps,
+    ///   distance, active energy or floors (WP-112). The Fitbit sends one
+    ///   for every still minute, and each became a "0 cm" entry;
+    /// - a Fitbit walk under 10 minutes (WP-113, `ShortFitbitWalk`).
     case empty
 }

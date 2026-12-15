@@ -71,6 +71,49 @@ struct ActivityConsolidatorTests {
         )
     }
 
+    /// A stored Fitbit walk session (WP-113), shaped like `deferredSession`.
+    static func walkSession(externalID: String, start: Date, end: Date) -> LocalSample {
+        let session = Data(#"{"exerciseType":"WALKING","displayName":"Walk","metricsSummary":{"distanceMillimeters":500000.0}}"#.utf8)
+        return LocalSample(
+            externalID: externalID,
+            dataType: GoogleDataType.exercise.rawValue,
+            payloadJSON: Data(#"{"sessionPayload":"\#(session.base64EncodedString())"}"#.utf8),
+            start: start,
+            end: end,
+            source: "Fitbit Air",
+            linkedWatchWorkoutUUID: nil
+        )
+    }
+
+    // catches (WP-113): a Fitbit walk under 10 minutes still listed -- the
+    // workout HealthLoom imported before the rule, or its stored session
+    // coming back as a standalone entry once the workout is hidden -- or a
+    // watch's short walk, an imported short run or a 10-minute walk hidden
+    // with them.
+    @Test func aShortFitbitWalkIsHiddenAndNothingElse() {
+        let short = ShortFitbitWalk.minimumDuration / 3600 - 1.0 / 60
+        let limit = ShortFitbitWalk.minimumDuration / 3600
+        var importedShortWalk = Self.fitbitImportedWorkout(externalID: "walk-short", start: Self.at(7), end: Self.at(7 + short))
+        importedShortWalk.isWalk = true
+        let shortWalkSession = FitbitActivitySupplement(sample: Self.walkSession(externalID: "walk-short", start: Self.at(7), end: Self.at(7 + short)))
+        let standaloneShortWalk = FitbitActivitySupplement(sample: Self.walkSession(externalID: "walk-alone", start: Self.at(12), end: Self.at(12 + short)))
+        var watchShortWalk = Self.watchWorkout(uuid: UUID(), start: Self.at(9), end: Self.at(9 + short))
+        watchShortWalk.isWalk = true
+        let importedShortRun = Self.fitbitImportedWorkout(externalID: "run-short", start: Self.at(14), end: Self.at(14 + short))
+        var importedFullWalk = Self.fitbitImportedWorkout(externalID: "walk-full", start: Self.at(16), end: Self.at(16 + limit))
+        importedFullWalk.isWalk = true
+
+        let entries = ActivityConsolidator.consolidate(
+            workouts: [importedShortWalk, watchShortWalk, importedShortRun, importedFullWalk],
+            supplements: [shortWalkSession, standaloneShortWalk],
+            foldsByCoverage: true
+        )
+
+        let kept = Set(entries.map(\.start))
+        #expect(entries.count == 3)
+        #expect(kept == [Self.at(9), Self.at(14), Self.at(16)])
+    }
+
     @Test func supplementLinkedToNonAppleWatchWorkoutStillAttachesInline() {
         // The link is ground truth (resolver matched by coverage); the
         // `isAppleWatch` heuristic disagreeing must not drop the detail
