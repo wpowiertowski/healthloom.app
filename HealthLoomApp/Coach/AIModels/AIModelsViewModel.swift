@@ -241,6 +241,19 @@ final class AIModelsViewModel {
     var isValidating = false
     /// Row-level failure with no sheet to host it (key delete, refresh).
     var bannerMessage: String?
+    /// WP-109: a cloud tier just turned on that isn't the coach's pick.
+    /// Its row offers to switch the coach to it, because a chat left on
+    /// On-device after enabling Claude read as Claude being ignored. A tier
+    /// that is already the coach's pick resumes without an offer (review
+    /// F4: the user chose it before; the chat falls back while it's off
+    /// and goes back to it when it can serve again).
+    private var pendingOffer: ModelTier?
+
+    /// The offer, only while its tier can answer (review F1): deleting the
+    /// key or withdrawing consent two rows down takes it away.
+    var coachSwitchOffer: ModelTier? {
+        pendingOffer.flatMap { deps.catalog.isEnabled($0) && deps.settings.isTurnedOn($0) ? $0 : nil }
+    }
 
     init(deps: Dependencies) {
         self.deps = deps
@@ -325,6 +338,7 @@ final class AIModelsViewModel {
     func setTurnedOn(_ turnedOn: Bool, for tier: ModelTier) {
         guard turnedOn else {
             deps.settings.setTurnedOn(false, for: tier)
+            if pendingOffer == tier { pendingOffer = nil }
             return
         }
         // WP-29 F3, decision (a): non-live rows are ladder documentation —
@@ -340,7 +354,28 @@ final class AIModelsViewModel {
             beginKeyEntry(for: tier)
             return
         }
+        turnOn(tier)
+    }
+
+    /// The one way a tier turns on -- directly, after consent, or after a
+    /// key is saved -- so each path offers it to the coach (WP-109).
+    private func turnOn(_ tier: ModelTier) {
         deps.settings.setTurnedOn(true, for: tier)
+        if tier != .onDevice, deps.settings.chatTier != tier {
+            pendingOffer = tier
+        }
+    }
+
+    /// The offer accepted: the coach answers with the offered tier from its
+    /// next appearance (`CoachChatViewModel.onAppear` reads the pick).
+    func useOfferedTierForCoach() {
+        guard let tier = coachSwitchOffer else { return }
+        deps.settings.setChatTier(tier)
+        pendingOffer = nil
+    }
+
+    func dismissCoachSwitchOffer() {
+        pendingOffer = nil
     }
 
     func acceptConsent() {
@@ -359,7 +394,7 @@ final class AIModelsViewModel {
             sheet = .keyEntry(tier)
         } else {
             sheet = nil
-            deps.settings.setTurnedOn(true, for: tier)
+            turnOn(tier)
         }
     }
 
@@ -420,7 +455,7 @@ final class AIModelsViewModel {
             sheet = nil
             keyDraft = ""
             keyError = nil
-            deps.settings.setTurnedOn(true, for: tier)
+            turnOn(tier)
         case .invalidKey:
             keyError = KeyCheckCopy.invalidKey(provider)
         case .refused(let refusal):

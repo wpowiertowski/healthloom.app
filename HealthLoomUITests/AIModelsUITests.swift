@@ -111,6 +111,31 @@ final class AIModelsUITests: XCTestCase {
         XCTAssertTrue(anyElement["aimodels.quota.pcc"].label.contains("included"))
     }
 
+    // WP-109: turning a cloud tier on offers it to the coach; taking the
+    // offer makes it the tier the coach header names.
+    @MainActor
+    func testTurningOnATierOffersItToTheCoach() throws {
+        let app = XCUIApplication()
+        app.launchArguments = ["-UITestAIModels"]
+        app.launch()
+        let anyElement = openAIModels(app)
+
+        let toggle = anyElement["aimodels.toggle.privateCloudCompute"]
+        XCTAssertTrue(toggle.waitForExistence(timeout: 10))
+        tapToggle(toggle)
+        XCTAssertTrue(anyElement["aimodels.consent.sheet"].waitForExistence(timeout: 10))
+        anyElement["aimodels.consent.accept"].tap()
+        let use = anyElement["aimodels.coachOffer.use.privateCloudCompute"]
+        XCTAssertTrue(use.waitForExistence(timeout: 10))
+        use.tap()
+        XCTAssertFalse(use.waitForExistence(timeout: 2))
+
+        anyElement["tabbar.coach"].tap()
+        let slot = anyElement["chat.tierSlot"]
+        XCTAssertTrue(slot.waitForExistence(timeout: 10))
+        XCTAssertTrue(slot.label.contains("Apple cloud (PCC)"), slot.label)
+    }
+
     @MainActor
     func testClaudeEnableBlockedWithoutKeyThenSaved() throws {
         let app = XCUIApplication()
@@ -222,10 +247,13 @@ final class AIModelsUITests: XCTestCase {
         anyElement["tabbar.coach"].tap()
         let slot = anyElement["chat.tierSlot"]
         XCTAssertTrue(slot.waitForExistence(timeout: 10))
+        // WP-109: the slot names the answering tier; the enabled ones are
+        // its value.
         XCTAssertTrue(slot.label.contains("On-device"))
-        XCTAssertTrue(slot.label.contains("Apple cloud (PCC)"))
-        XCTAssertFalse(slot.label.contains("Claude"))
-        XCTAssertFalse(slot.label.contains("Gemini"))
+        let available = slot.value as? String ?? ""
+        XCTAssertTrue(available.contains("Apple cloud (PCC)"))
+        XCTAssertFalse(available.contains("Claude"))
+        XCTAssertFalse(available.contains("Gemini"))
         // WP-37: no hit-region audit here — returning to Settings
         // lands on toggle rows whose native 28pt AX frames the beta
         // audit flags immutably (see InsightUITests' note).

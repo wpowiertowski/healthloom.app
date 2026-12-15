@@ -8382,3 +8382,53 @@ the rest each fail a test.
 - **R2-N4:** the double blank line is gone.
 - **R2-N5:** the consent clause is in parentheses.
 
+## WP-109 — The coach header names the tier that answers, and Settings offers a new tier
+
+The owner turned Claude on in Settings, but the coach kept answering on-device. The header
+read "On-device · Claude (your key)", the list of enabled tiers, which looked like Claude
+answering. The chat stays on its picked tier (On-device by default) until a tier is chosen
+in the header's menu, and turning a tier on in Settings never switched it.
+
+- **Header:** names the tier that will answer (`CoachChatViewModel.tierSlotName`), with a
+  chevron when there is another to pick. Its accessibility label is "Coach model: X", and
+  its value lists the available tiers.
+- **Settings:** each path that turns a cloud tier on (toggle, accepted consent, saved key)
+  goes through `AIModelsViewModel.turnOn`. When the coach isn't already on that tier, its
+  row offers "Use X for the coach?" with *Not now* and *Use*. *Use* saves it as the
+  chat's tier. Turning the tier off clears the offer.
+- **Chat:** `onAppear` adopts a tier picked in Settings when it can serve.
+
+**Tests:**
+- Unit: the offer on the toggle, consent and key paths, none when the coach already uses
+  the tier, *Use* saving it, and off or *Not now* clearing it; the slot naming the answering
+  tier and falling back when it turns off; the chat adopting the Settings pick only when
+  enabled.
+- UI: `testTurningOnATierOffersItToTheCoach` (consent → *Use* → the Coach header names
+  PCC). `testChatSlotShowsOnlyEnabledTiers` reads the enabled tiers from the slot's
+  value.
+
+The owner OK'd the screenshots before the PR (offer row, header, menu).
+
+**Review round 1 (fix, then PR; all taken):**
+- **F1:** the offer shows only while its tier can answer (`coachSwitchOffer` gates a private
+  pending offer on `catalog.isEnabled` and the toggle). Deleting the key or withdrawing
+  consent takes it away, so *Use* can't save a pick that can't serve.
+- **F2:** the chat adopts the Settings pick through `selectTier`, which clears the old tier's
+  Start fresh and error.
+- **F3:** the slot names the selected tier, the one `send` dispatches to, so the header and a
+  send can't disagree. (`onAppear` still clamps a disabled pick on return.)
+- **F4:**
+
+  > Decided: a remembered pick resumes without an offer. The user chose it; the chat falls
+  > back while it can't serve and goes back to it when it can. The comment says so.
+
+- **F5:** the adoption test checks that a pick that can't serve is neither adopted nor tried
+  (no "isn't enabled" error on appear).
+- **F6:** stale comments on the slot and `CloudGateCache` are updated.
+- **F7:** the offer's buttons have 44pt targets and VoiceOver labels ("Use Claude (your key)
+  for the coach"). The slot's available-tiers value is comma-joined.
+- **M12:** an On-device turn-on is tested to make no offer.
+
+Mutation-checked: the offer ungated, the slot falling back to another tier, adoption
+without the enabled check, and adoption by direct assignment each fail a test.
+

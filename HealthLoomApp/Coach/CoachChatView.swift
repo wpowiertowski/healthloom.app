@@ -31,9 +31,9 @@ struct CoachChatView: View {
         // `isScrollable: false` leaves scrolling to the transcript's
         // own ScrollView (a chat column must not double-scroll).
         ThemedScreen(title: "Coach", isScrollable: false) {
-            // WP-32 tier switcher: the slot text (unchanged copy +
-            // identifier, so existing tests keep passing) is the menu
-            // label; the menu offers enabled tiers only — a tier that
+            // WP-32 tier switcher, WP-109 label: the slot names the
+            // selected tier (the one a send goes to) and opens the menu;
+            // the menu offers enabled tiers only — a tier that
             // cannot serve never appears, and `selectTier` re-validates
             // stale picks (blocked at dispatch, not just at the menu).
             Menu {
@@ -54,17 +54,28 @@ struct CoachChatView: View {
                     }
                 }
             } label: {
-                Text(viewModel.enabledTierNames.isEmpty ? "Off" : viewModel.enabledTierNames)
-                    .font(Theme.font(Theme.Step.caption, .medium, relativeTo: .caption))
-                    .foregroundStyle(Theme.secondary)
-                    // WP-37: 44pt target for the menu label (audit-small).
-                    .frame(minWidth: 44, minHeight: 44)
-                    .contentShape(Rectangle())
+                // WP-109: the tier that will answer, with a chevron when
+                // there's another to pick.
+                HStack(spacing: 4) {
+                    Text(viewModel.tierSlotName)
+                    if viewModel.enabledTiers.count > 1 {
+                        Image(systemName: "chevron.down")
+                            .imageScale(.small)
+                            .accessibilityHidden(true)
+                    }
+                }
+                .font(Theme.font(Theme.Step.caption, .medium, relativeTo: .caption))
+                .foregroundStyle(Theme.secondary)
+                // WP-37: 44pt target for the menu label (audit-small).
+                .frame(minWidth: 44, minHeight: 44)
+                .contentShape(Rectangle())
             }
+            .accessibilityLabel("Coach model: \(viewModel.tierSlotName)")
+            .accessibilityValue(viewModel.enabledTiers.count > 1 ? "Available: \(viewModel.enabledTierNames)" : "")
             // Identifier on the Menu (not the label Text): labeling
             // both reports the id twice and every lookup goes
-            // ambiguous — the menu's own label still carries the
-            // slot text the existing tests assert on.
+            // ambiguous. Its accessibility label names the selected
+            // tier and its value lists the enabled ones (WP-109).
             .accessibilityIdentifier("chat.tierSlot")
         } content: {
             VStack(spacing: 0) {
