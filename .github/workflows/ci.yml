@@ -26,10 +26,11 @@ permissions:
 # pin: the Xcode path and the package jobs' cache key derive from it, so a
 # bump moves both. codeql.yml mirrors it (a workflow can't read another's
 # env), Xcode Cloud's workflow is set to the same version in App Store
-# Connect, and the Mac mini's Tart base image carries it
-# (ghcr.io/cirruslabs/macos-golden-gate-xcode:<version>) -- none of those
-# are in the repo; change them in the same bump, or jobs routed to the Mac
-# fail at `xcode-select`.
+# Connect, and the Mac mini's Tart base image carries it (pinned with the
+# iOS simulator runtime in the owner's mac-runner repo, `versions.env`, and
+# rebuilt there with `make image`) -- none of those are in this repo;
+# change them in the same bump, or jobs routed to the Mac fail at
+# `xcode-select` (or at scripts/pinned-simulator-udid.sh, for the runtime).
 # GitHub ships Xcode 27 only on the `xcode-27` image
 # (actions/runner-images#14404, still labelled preview); the regular
 # macos-26 image tops out at Xcode 26.6. So both the
@@ -183,37 +184,39 @@ jobs:
   route:
     uses: ./.github/workflows/route-macos.yml
 
+  # WP-111: one job for all five packages, not a five-job matrix. On the Mac
+  # each job pays a VM boot, a runner registration, checkout and setup for
+  # about a minute of tests; on GitHub's runners each pays macOS minutes.
+  # The list and the test command live in scripts/swift-test-packages.sh,
+  # shared with `make test`; it runs every package even after one fails (as
+  # the old fail-fast: false matrix did) and fails the job if any did.
   packages:
-    name: swift test (${{ matrix.package }})
+    name: swift test (packages)
     needs: route
     runs-on: ${{ fromJSON(needs.route.outputs.mac) }}
     # WP-110: one Mac VM serves both repos, one job at a time -- a hang must
-    # not hold it for the default 6 hours. Package runs take 1-2 min.
-    timeout-minutes: 20
-    strategy:
-      fail-fast: false
-      matrix:
-        package: [CoreModel, Secrets, GoogleHealthClient, SyncKit, CoachKit]
+    # not hold it for the default 6 hours. The five packages take 5-10 min.
+    timeout-minutes: 30
     steps:
       - name: Checkout
         uses: actions/checkout@v5
 
-      - name: Cache SwiftPM and SourcePackages
+      - name: Cache SwiftPM and the packages' builds
         uses: actions/cache@v5
         with:
           path: |
             ~/.swiftpm
             ~/Library/Caches/org.swift.swiftpm
-            Packages/${{ matrix.package }}/.build
+            Packages/*/.build
           # The Xcode version in the key: .build holds compiled modules, so a
           # cache written by another toolchain (26.4.1 before WP-83, 27.0
           # before the 27.2 bump) must never be restored into this one.
           # runner.environment (github-hosted / self-hosted) too, WP-110: the
           # two hosts' workspace paths and macOS versions differ, so a .build
           # from one must not restore on the other.
-          key: ${{ runner.os }}-${{ runner.environment }}-xcode${{ env.XCODE_VERSION }}-swiftpm-${{ matrix.package }}-${{ hashFiles(format('Packages/{0}/Package.resolved', matrix.package)) }}
+          key: ${{ runner.os }}-${{ runner.environment }}-xcode${{ env.XCODE_VERSION }}-swiftpm-packages-${{ hashFiles('Packages/*/Package.resolved') }}
           restore-keys: |
-            ${{ runner.os }}-${{ runner.environment }}-xcode${{ env.XCODE_VERSION }}-swiftpm-${{ matrix.package }}-
+            ${{ runner.os }}-${{ runner.environment }}-xcode${{ env.XCODE_VERSION }}-swiftpm-packages-
 
       - name: Select Xcode ${{ env.XCODE_VERSION }}
         run: sudo xcode-select -s "/Applications/Xcode_${XCODE_VERSION}.app"
@@ -221,15 +224,11 @@ jobs:
       - name: Show Xcode version
         run: xcodebuild -version
 
-      - name: swift test
-        working-directory: Packages/${{ matrix.package }}
+      - name: swift test, every package
         # Warnings fail the build: -warnings-as-errors promotes what it can,
         # and the log check fails on any warning the flag lets through
         # (scripts/no-compiler-warnings.sh has the case that needed it).
-        run: |
-          set -euo pipefail
-          swift test -Xswiftc -warnings-as-errors 2>&1 | tee "$RUNNER_TEMP/swift-test.log"
-          "$GITHUB_WORKSPACE/scripts/no-compiler-warnings.sh" "$RUNNER_TEMP/swift-test.log"
+        run: scripts/swift-test-packages.sh "$RUNNER_TEMP/swift-test"
 
   # Xcode Cloud repo-prep (LumiVault pattern): Xcode Cloud builds from the
   # committed project and has no XcodeGen step, so the .xcodeproj must be
@@ -350,41 +349,16 @@ jobs:
         id: sim
         run: |
           set -euo pipefail
-          # Prefer the largest iPhone model available, deterministically,
-          # instead of `head -n1` of whatever simctl lists first: the UI
-          # tests' scroll-into-view assertions depend on what fits above the
-          # fold, so an arbitrary (possibly small) device made CI diverge
-          # from local runs. Whichever iOS runtime the runner's Xcode ships
-          # is fine as long as it satisfies the deploymentTarget (27.0).
-          # Exact model match, not a substring. `grep -F "iPhone 17"` also
-          # matches "iPhone 17e", and that is precisely how this broke: the
-          # xcode-27 image dropped both 17 Pro models, the list fell through
-          # to "iPhone 17", an iPhone 17e was selected, and all six welcome
-          # snapshots failed on a PR that touched no view code.
-          #
-          # Snapshot references are recorded on ONE model (see
-          # HealthLoomTests/SnapshotAssert.swift), so the model is part of
-          # the contract -- match it exactly, or fail loudly with the list
-          # instead of quietly rendering on a different device. iPhone 18
-          # Pro leads because it is also what `make test` picks locally, so
-          # CI and the pre-commit hook agree by construction.
-          avail=$(xcrun simctl list devices available)
-          udid=""
-          for name in "iPhone 18 Pro" "iPhone 18 Pro Max" "iPhone 17 Pro" "iPhone 17 Pro Max"; do
-            udid=$(printf '%s\n' "$avail" \
-              | grep -E "^[[:space:]]*${name} \(" \
-              | grep -oE '[0-9A-F]{8}-([0-9A-F]{4}-){3}[0-9A-F]{12}' \
-              | head -n1 || true)
-            if [ -n "$udid" ]; then
-              echo "Matched pinned model: $name"
-              break
-            fi
-          done
-          if [ -z "$udid" ]; then
-            echo "::error::No pinned iPhone model on this runner -- snapshot references are model-specific, so CI must not substitute another device. Add the new model to this list and re-record." >&2
-            printf '%s\n' "$avail" >&2
-            exit 1
-          fi
+          # The same device `make test` uses, picked by the same script
+          # (WP-111; CI kept its own copy before, without the runtime):
+          # a pinned iPhone model ON the iOS 27.0 runtime, or a loud failure
+          # with what is available -- never whatever simctl lists first.
+          # The model matters for the UI tests' scroll-into-view layout (an
+          # iPhone 17e once slipped in through a substring match and failed
+          # all six welcome snapshots); the runtime matters for rendering
+          # (the iOS 27.2 runtime draws Swift Charts differently from the
+          # 27.0 runtime the snapshot references were recorded on).
+          udid=$(scripts/pinned-simulator-udid.sh)
           echo "Selected simulator: $(xcrun simctl list devices available | grep -F "$udid")"
           # Kick off the boot now, without waiting, so springboard warms up
           # while the ~5 min build below runs. Launching the

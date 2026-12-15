@@ -35,12 +35,7 @@ test: check-xcodegen
 		exit 1; \
 	}
 	@mkdir -p "$(TEST_LOGS)"
-	@set -o pipefail; for pkg in CoreModel Secrets GoogleHealthClient SyncKit CoachKit; do \
-		echo "==> swift test ($$pkg)"; \
-		(cd Packages/$$pkg && DEVELOPER_DIR="$(XCODE_BETA)" swift test -Xswiftc -warnings-as-errors) 2>&1 \
-			| tee "$(TEST_LOGS)/swift-test-$$pkg.log" || exit 1; \
-		scripts/no-compiler-warnings.sh "$(TEST_LOGS)/swift-test-$$pkg.log" || exit 1; \
-	done
+	@DEVELOPER_DIR="$(XCODE_BETA)" scripts/swift-test-packages.sh "$(TEST_LOGS)"
 	xcodegen generate
 	@set -o pipefail; udid=$$(DEVELOPER_DIR="$(XCODE_BETA)" scripts/pinned-simulator-udid.sh) || exit 1; \
 	echo "==> xcodebuild build test (destination iOS Simulator $$udid)"; \
@@ -94,7 +89,7 @@ stress: check-xcodegen
 clean:
 	rm -rf ~/Library/Developer/Xcode/DerivedData/HealthLoom-*
 	rm -rf "$(TEST_LOGS)"
-	@for pkg in CoreModel Secrets GoogleHealthClient SyncKit CoachKit; do \
+	@for pkg in $$(scripts/swift-test-packages.sh --list); do \
 		(cd Packages/$$pkg && swift package clean); \
 	done
 	xcrun simctl uninstall booted app.healthloom 2>/dev/null || true

@@ -8246,9 +8246,9 @@ mini M4 (16 GB):
   `xcode-27-local` jobs. It takes a one-time JIT registration, clones the base, runs that one
   job, then deletes the clone and the registration.
 
-The host scripts live on the Mac, not in this repo.
+The host scripts live on the Mac, not in this repo. (Since 2026-12-14 they are code in the owner's private repo `mac-runner`, deployed to the Mac from its `main`; see WP-111.)
 
-- **ci.yml:** a `route` job on ubuntu-latest decides the macOS runner once. Both macOS jobs
+- **ci.yml** (as first written; round 1 moved the rule into the reusable `route-macos.yml`, which ci.yml and codeql.yml both call): a `route` job on ubuntu-latest decides the macOS runner once. Both macOS jobs
   read it (`runs-on: ${{ fromJSON(needs.route.outputs.mac) }}`).
   - The Mac is used only when the repository variable `MAC_RUNNER` is a JSON label list
     (`["self-hosted","xcode-27-local"]`) and the run is this repository's own (a push, or a PR
@@ -8257,7 +8257,7 @@ The host scripts live on the Mac, not in this repo.
     runs its own copy of the workflow.
     Unsetting the variable sends everything back to `xcode-27`.
   - A malformed variable falls back to `xcode-27` with a warning.
-- **codeql.yml** (manual only, run by writers): `MAC_RUNNER` or `xcode-27`.
+- **codeql.yml** (manual only, run by writers): `MAC_RUNNER` or `xcode-27` (since round 1, through `route-macos.yml`).
 - **README:** names both runners.
 - Both repos already require approval for fork PR runs from all external contributors.
 
@@ -8297,8 +8297,8 @@ The host scripts live on the Mac, not in this repo.
 - **F8:** the toolchain notes in ci.yml, codeql.yml, `implementation-plan.md` and the README name
   the Mac, and an Xcode bump now lists the Tart base image too.
 - **N1 (owner):** both repos' Actions policy was "local only", which blocks GitHub's own actions
-  (checkout, cache, upload-artifact, codeql). The owner is switching it to allow GitHub-created
-  actions.
+  (checkout, cache, upload-artifact, codeql). The owner switched it to allow GitHub-created
+  actions (verified through the API).
 - **F9:** this goes at the bottom of stack #126, below #124 and #125.
 
 ## WP-108 — Workout tools a small model gets right in one call
@@ -8432,3 +8432,40 @@ The owner OK'd the screenshots before the PR (offer row, header, menu).
 Mutation-checked: the offer ungated, the slot falling back to another tier, adoption
 without the enabled check, and adoption by direct assignment each fail a test.
 
+
+## WP-111 — One package job, one simulator pin, and the WP-110 review's leftovers
+
+The Mac mini runs one VM at a time. HealthLoom's five package jobs each paid a VM boot,
+a runner registration, checkout and setup for about a minute of tests. Meanwhile CI picked
+its simulator with its own copy of the model list, with no runtime pin. That is how an
+iOS 27.2 runtime could re-render Swift Charts and fail the snapshot tests, as it did on the
+Mac on 2026-12-14.
+
+- **`scripts/swift-test-packages.sh`:** the one package list and the one way packages are
+  tested (`-warnings-as-errors`, plus `no-compiler-warnings.sh` on each log). It runs every
+  package even after one fails, and exits 1 if any did. `make test`, `make clean` (`--list`)
+  and CI's single `swift test (packages)` job all use it. That job replaces the five-job
+  matrix: one cache across `Packages/*/.build`, keyed on every `Package.resolved`, and a
+  30-minute timeout.
+- **The app job picks its simulator with `scripts/pinned-simulator-udid.sh`,** the script
+  `make test` uses. The result is a pinned iPhone model on the iOS 27.0 runtime, or a loud
+  failure listing what is available. CI's own list (no runtime) is gone.
+- **The WP-110 review leftovers:**
+  - **R1:** the WP-110 design lines above point at `route-macos.yml`, and the Actions
+    policy line records the owner's switch.
+  - **R2:** `MAC_RUNNER` must contain no empty labels, so `[""]` falls back to `xcode-27`.
+  - **R3:** `route-macos.yml` runs with `permissions: {}`.
+  - **R4:** the CodeQL restore note credits the approval gate and the Mac's guard, and says
+    scheduled runs stay on `xcode-27`.
+- **Docs:** the toolchain note and the README name the owner's `mac-runner` repo. It holds the
+  Mac's scripts and `versions.env`, including the image's Xcode and simulator runtime.
+
+**Checks:**
+- All three workflows parse.
+- The `MAC_RUNNER` validation: the real label list is accepted; `[""]`, `["a",""]`, `[]`, a
+  string, an object, two values and a non-JSON value fall back.
+- The package script with a stub `swift`:
+  - one failing package: all five run, the failing one is named, exit 1;
+  - a compiler warning in one package's log: that package fails, the rest run.
+- `scripts/pinned-simulator-udid.sh` picks iPhone 18 Pro on iOS 27.0 locally.
+- The full `make test` runs in the pre-commit hook.

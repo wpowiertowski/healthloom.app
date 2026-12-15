@@ -36,8 +36,11 @@ name: CodeQL
 #
 # To RESTORE: run this workflow by hand (Actions -> CodeQL -> Run
 # workflow). Once Analyze passes, put back the triggers below and delete
-# this note. Restoring `pull_request` is safe with the Mac: route-macos.yml
-# sends fork PRs to `xcode-27`, and the Mac's job guard refuses them.
+# this note. Restoring `pull_request` is safe with the Mac: a fork's run
+# waits for a maintainer's approval, and the Mac's job guard refuses fork
+# jobs before their first step (route-macos.yml lists the controls; its
+# routing is only a default). Restored `schedule` runs stay on `xcode-27`
+# by design: schedule is outside route-macos.yml's trusted events.
 #
 #   push:         branches [main], paths-ignore '**/*.md'
 #   pull_request: branches [main], paths-ignore '**/*.md'
