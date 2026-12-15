@@ -5,10 +5,10 @@
 // triggers `ensure(scopes:)` incremental consent; disabling stops sync but
 // keeps written data (deletion is WP-35's wipe)."
 //
-// Grouping: one `List` section per `GoogleDataType.Scope`
-// (`.activityAndFitness`/`.healthMetrics`/`.sleep`/`.nutrition`/`.ecg`/`.irn`,
-// CoreModel), over `SyncPreferences.syncableTypes` -- every non-`.skip`
-// `GoogleDataType`, per that file's header note.
+// Grouping: one `List` section per `GoogleDataType.Scope` (CoreModel) among
+// `SyncPreferences.syncableTypes` -- the syncable types under the scopes
+// HealthLoom requests (`.activityAndFitness`/`.healthMetrics`/`.sleep`/
+// `.nutrition` since WP-115), per that file's header note.
 //
 // **`ensure(scopes:)` already existed** -- this WP did not need to add
 // anything to `GoogleAuthManager` (GoogleHealthClient, WP-04): read
@@ -17,9 +17,12 @@
 // async throws(GoogleAuthError) -> Bool`, which already computes the missing
 // subset via `missingHealthScopes(from:)` and only presents consent for that
 // subset (returns `true`/no UI if nothing was missing) -- exactly WP-17's
-// "incremental consent" ask, word for word. `IncrementalConsentPresenter`
-// (this folder) supplies the one thing `ensure` needs beyond scopes: an
-// `ASWebAuthenticationPresentationContextProviding`.
+// "incremental consent" ask, word for word.
+//
+// WP-115: every request here goes through
+// `GoogleDisclosurePresenter.requestAccess(to:via:)`, which shows Google's
+// required data disclosure for exactly the missing scopes before
+// `GoogleConsentCoordinating.ensure` asks Google (GoogleDataDisclosure.swift).
 //
 // Toggling a type OFF does not touch HealthKit/`LocalSample` data already
 // written (WP-35's wipe flow is separate, out of scope here) -- it only
@@ -59,7 +62,6 @@ struct SettingsView: View {
     @State private var exportURL: URL?
     @State private var isExporting = false
     @State private var exportError: String?
-    private let consentPresenter = IncrementalConsentPresenter()
 
     @State private var pendingTypes: Set<GoogleDataType> = []
     @State private var scopeErrors: [GoogleDataType: String] = [:]
@@ -582,7 +584,7 @@ struct SettingsView: View {
             AppIconPickerPanel()
 
             ForEach(groupedByScope, id: \.scope) { group in
-                ThemedSectionHeader(title: scopeDisplayName(group.scope))
+                ThemedSectionHeader(title: group.scope.displayName)
                 ThemedPanel {
                     ForEach(Array(group.types.enumerated()), id: \.element) { index, type in
                         if index > 0 { ThemedRowDivider() }
@@ -763,11 +765,10 @@ struct SettingsView: View {
         pendingTypes.insert(type)
         Task {
             defer { pendingTypes.remove(type) }
-            do {
-                try await appEnvironment.googleAuthManager.ensure(
-                    scopes: scopes,
-                    presentationContextProvider: consentPresenter
-                )
+            let result = await appEnvironment.googleDisclosure.requestAccess(
+                to: scopes, via: appEnvironment.consentCoordinator
+            )
+            if result == .success {
                 // Success clears only its own token (a newer flip already
                 // replaced it, and must not be disturbed).
                 if consentAttempts[type] == attempt {
@@ -777,16 +778,18 @@ struct SettingsView: View {
                 // skip no longer describes this device (single source: the flag
                 // only ever means "skipped AND never since consented").
                 GoogleConnectionSetting().clearSkipped()
-            } catch {
-                // Revert the optimistic toggle ONLY if no newer flip
-                // superseded this attempt: otherwise a stalled first attempt
-                // failing late would turn OFF a type a second attempt just
-                // enabled (with a granted scope and an error banner).
-                guard consentAttempts[type] == attempt else { return }
-                consentAttempts[type] = nil
-                preferences.setEnabled(false, for: type)
-                scopeErrors[type] = "Couldn't confirm Google access for \(displayName(type)): \(SyncLogRedactor.redact(String(describing: error)))"
+                return
             }
+            // Revert the optimistic toggle ONLY if no newer flip
+            // superseded this attempt: otherwise a stalled first attempt
+            // failing late would turn OFF a type a second attempt just
+            // enabled (with a granted scope and an error banner).
+            guard consentAttempts[type] == attempt else { return }
+            consentAttempts[type] = nil
+            preferences.setEnabled(false, for: type)
+            // Not agreeing to the disclosure (or cancelling Google's sheet)
+            // is the user's answer, not an error.
+            scopeErrors[type] = result.problem.map { "Couldn't confirm Google access for \(displayName(type)): \($0)" }
         }
     }
 
@@ -800,37 +803,34 @@ struct SettingsView: View {
         let scopes = SyncPreferences.consentScopes()
         Task {
             defer { isConnectingGoogle = false }
-            do {
-                try await appEnvironment.googleAuthManager.ensure(
-                    scopes: scopes,
-                    presentationContextProvider: consentPresenter
-                )
+            let result = await appEnvironment.googleDisclosure.requestAccess(
+                to: scopes, via: appEnvironment.consentCoordinator
+            )
+            if result == .success {
                 GoogleConnectionSetting().clearSkipped()
-            } catch {
-                googleConnectMessage = "Couldn't connect Google: \(SyncLogRedactor.redact(String(describing: error)))"
+            } else {
+                googleConnectMessage = result.problem.map { "Couldn't connect Google: \($0)" }
             }
         }
     }
 
     /// Asks Google for whichever of `SyncPreferences.consentScopes()` the
     /// account hasn't granted (WP-52). Exists for installs connected while
-    /// consent covered only the P0 types' scopes -- their ECG, irregular-
-    /// rhythm, and nutrition reads fail with "permissionDenied", and they
-    /// never see onboarding again. `ensure` shows no UI when nothing is
-    /// missing.
+    /// consent covered only the P0 types' scopes -- their nutrition reads
+    /// fail with "permissionDenied", and they never see onboarding again.
+    /// Nothing missing shows no UI, not even the disclosure (WP-115).
     private func refreshGoogleAccess() {
         isRefreshingGoogleAccess = true
         googleAccessMessage = nil
         Task {
             defer { isRefreshingGoogleAccess = false }
-            do {
-                try await appEnvironment.googleAuthManager.ensure(
-                    scopes: SyncPreferences.consentScopes(),
-                    presentationContextProvider: consentPresenter
-                )
+            let result = await appEnvironment.googleDisclosure.requestAccess(
+                to: SyncPreferences.consentScopes(), via: appEnvironment.consentCoordinator
+            )
+            if result == .success {
                 googleAccessMessage = "Google access is up to date."
-            } catch {
-                googleAccessMessage = "Couldn't update Google access: \(SyncLogRedactor.redact(String(describing: error)))"
+            } else {
+                googleAccessMessage = result.problem.map { "Couldn't update Google access: \($0)" }
             }
         }
     }
@@ -870,16 +870,6 @@ struct SettingsView: View {
         type.displayName
     }
 
-    private func scopeDisplayName(_ scope: GoogleDataType.Scope) -> String {
-        switch scope {
-        case .activityAndFitness: return "Activity & Fitness"
-        case .healthMetrics: return "Health Metrics"
-        case .sleep: return "Sleep"
-        case .nutrition: return "Nutrition"
-        case .ecg: return "ECG"
-        case .irn: return "Irregular Rhythm Notifications"
-        }
-    }
 
     /// iCloud status line. Every state names what it means for the user's
     /// data — especially local-only (not an error) and pending (nothing

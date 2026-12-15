@@ -80,11 +80,13 @@ struct SyncPreferencesPureFunctionTests {
     }
 
     // catches: connect asking for fewer scopes than Sync Now reads -- the
-    // P0-only request left ECG, irregular-rhythm, and nutrition reads 403ing
-    // (WP-52) -- and a scope order that shifts between calls.
+    // P0-only request left nutrition reads 403ing (WP-52) -- or for a scope
+    // HealthLoom no longer requests (WP-115), and a scope order that shifts
+    // between calls.
     @Test func consentScopesCoverEverySyncableTypeInAStableOrder() {
         let scopes = SyncPreferences.consentScopes(for: SyncPreferences.syncableTypes)
-        #expect(scopes == GoogleDataType.Scope.allCases)
+        #expect(scopes == GoogleDataType.Scope.allCases.filter(SyncPreferences.requestedScopes.contains))
+        #expect(scopes == [.activityAndFitness, .healthMetrics, .sleep, .nutrition])
         #expect(SyncPreferences.consentScopes(for: [.sleep, .steps]) == [.activityAndFitness, .sleep])
     }
 
@@ -111,8 +113,11 @@ struct SyncPreferencesPureFunctionTests {
         #expect(!skipTypes.isEmpty)
     }
 
+    // catches: a type HealthLoom can sync, under a scope it requests, left
+    // out of the one list (no toggle, never synced).
     @Test func syncableTypesIncludesEveryHealthKitAndLocalOnlyType() async throws {
-        for type in GoogleDataType.allCases where type.writability != .skip && type.isReadableFromGoogle {
+        for type in GoogleDataType.allCases
+        where type.writability != .skip && type.isReadableFromGoogle && SyncPreferences.requestedScopes.contains(type.scope) {
             #expect(SyncPreferences.syncableTypes.contains(type))
         }
     }

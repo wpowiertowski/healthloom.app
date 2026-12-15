@@ -60,9 +60,21 @@ final class AppEnvironment {
     /// table-driven/derived, per its own doc comment -- the clinical-vs-not
     /// split within this fixed four-type list is exactly the kind of fact
     /// that should never be hand-duplicated.
+    ///
+    /// WP-115: only the ones HealthLoom still syncs -- ECG and irregular
+    /// rhythm notifications left with their scopes
+    /// (`SyncPreferences.requestedScopes`), and a row for data the app no
+    /// longer fetches would sit at "No data" for good.
     static let p1LocalOnlyTypes: [GoogleDataType] = [
         .electrocardiogram, .activeZoneMinutes, .activeMinutes, .irregularRhythmNotification,
-    ]
+    ].filter(SyncPreferences.syncableTypes.contains)
+
+    /// The coach tiers live in a production build. WP-85: Claude is live
+    /// (BYO key, consent-gated like every off-device tier); PCC waits on its
+    /// entitlement. WP-115: Google's data disclosure names every off-device
+    /// tier that can receive Google-derived data (`GoogleDataDisclosure.uses`),
+    /// so a tier added here must be added there -- a test pins the pair.
+    static let productionLiveTiers: Set<ModelTier> = [.onDevice, .claude]
 
     /// WP-15 (implementation-plan.md): every type the historical-backfill
     /// walk covers -- deliberately the broad P1 set, not just `p0Types`:
@@ -154,6 +166,9 @@ final class AppEnvironment {
     /// outlives the Data tab's view rebuilds (see ForegroundSync.swift).
     let foregroundSync: ForegroundSync
     let consentCoordinator: any GoogleConsentCoordinating
+    /// WP-115: Google's required data disclosure, asked for by every consent
+    /// path outside onboarding and shown by RootView as a sheet.
+    let googleDisclosure = GoogleDisclosurePresenter()
     /// WP-99: reads the Fitbit lines kept out of Apple Health for the
     /// activity detail's comparison plot, through the same client sync uses.
     let googleActivityReader: GoogleActivityReader
@@ -530,12 +545,10 @@ final class AppEnvironment {
             for tier in ModelTier.allCases {
                 gates.setConsent(tierSettings.hasConsent(for: tier), for: tier)
             }
-            // WP-85: Claude is live (BYO key, consent-gated like every
-            // off-device tier). PCC waits on its entitlement.
             modelCatalog = ModelCatalog.live(
                 hasConsent: { gates.hasConsent($0) },
                 hasKey: { gates.hasKey($0) },
-                liveTiers: [.onDevice, .claude]
+                liveTiers: Self.productionLiveTiers
             )
             // Fill Keychain presence for readers that never visit the
             // settings screen (the chat tier slot).
@@ -799,27 +812,11 @@ final class AppEnvironment {
             itemCount: 12
         ))
 
-        // WP-14: one seeded `LocalSample` per P1 local-only type -- ECG/IRN
-        // (clinical) and Active Zone Minutes/Active Minutes (not) -- so
-        // `DashboardUITests` can assert both the "Not in Apple Health" badge
-        // (all four) and the clinical indicator (ECG/IRN only) render
-        // correctly off a real `@Query` over `LocalSample`, not a mock.
-        context.insert(LocalSample(
-            externalID: "seed-ecg-1",
-            dataType: GoogleDataType.electrocardiogram.rawValue,
-            payloadJSON: Data("{}".utf8),
-            start: Date().addingTimeInterval(-3600 - 30),
-            end: Date().addingTimeInterval(-3600),
-            source: "Apple Watch"
-        ))
-        context.insert(LocalSample(
-            externalID: "seed-irn-1",
-            dataType: GoogleDataType.irregularRhythmNotification.rawValue,
-            payloadJSON: Data("{}".utf8),
-            start: Date().addingTimeInterval(-7200 - 5),
-            end: Date().addingTimeInterval(-7200),
-            source: "Apple Watch"
-        ))
+        // WP-14: one seeded `LocalSample` per local-only type HealthLoom
+        // syncs -- Active Zone Minutes and Active Minutes (WP-115: ECG and
+        // irregular rhythm are no longer requested) -- so `DashboardUITests`
+        // can assert the "Not in Apple Health" rows render off a real
+        // `@Query` over `LocalSample`, not a mock.
         context.insert(LocalSample(
             externalID: "seed-azm-1",
             dataType: GoogleDataType.activeZoneMinutes.rawValue,

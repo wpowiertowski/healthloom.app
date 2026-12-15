@@ -9,11 +9,11 @@
 // no real HealthKit or Google call happens in this test at all.
 //
 // WP-14 (implementation-plan.md): the same seeding function also inserts
-// `LocalSample` rows for the four P1 local-only types (ECG, Active Zone
-// Minutes, Active Minutes, Irregular Rhythm Notification); `testDashboard
-// RendersNotInAppleHealthBadgesForLocalOnlyTypes` below asserts the "Not in
-// Apple Health" section renders off that seeded data, including that only
-// the two clinical types (ECG/IRN) show the additional clinical indicator.
+// `LocalSample` rows for the local-only types HealthLoom syncs (Active Zone
+// Minutes, Active Minutes); `testDashboardRendersNotInAppleHealthBadgesFor
+// LocalOnlyTypes` below asserts the "Not in Apple Health" section renders off
+// that seeded data. WP-115: ECG and irregular rhythm notifications are no
+// longer requested from Google, so they have no rows.
 
 import XCTest
 
@@ -100,23 +100,8 @@ final class DashboardUITests: XCTestCase {
         // The "Not in Apple Health" section sits below the four P0 rows --
         // scroll until each row is materialized (same virtualized-List
         // reasoning as the P0 test above).
-        scrollUntilExists(anyElement["dashboard.localRow.electrocardiogram.name"], in: app)
-
         // WP-56: "Not in Apple Health" is said once, by the section heading;
-        // rows carry no copy of it. Only the clinical types carry a badge.
-
-        // ECG: clinical badge, and its one seeded recording counted over
-        // the last 30 days (an event count, not an average).
-        XCTAssertTrue(anyElement["dashboard.localRow.electrocardiogram.name"].exists)
-        XCTAssertFalse(anyElement["dashboard.localRow.electrocardiogram.badge"].exists)
-        XCTAssertTrue(anyElement["dashboard.localRow.electrocardiogram.clinicalBadge"].exists)
-        XCTAssertEqual(anyElement["dashboard.localRow.electrocardiogram.trend"].label, "1 recording")
-        XCTAssertEqual(anyElement["dashboard.localRow.electrocardiogram.trendComparison"].label, "last 30 days")
-
-        // Irregular Rhythm Notification: clinical badge.
-        scrollUntilExists(anyElement["dashboard.localRow.irregular_rhythm_notification.name"], in: app)
-        XCTAssertTrue(anyElement["dashboard.localRow.irregular_rhythm_notification.name"].exists)
-        XCTAssertTrue(anyElement["dashboard.localRow.irregular_rhythm_notification.clinicalBadge"].exists)
+        // rows carry no copy of it.
 
         // Active Zone Minutes: not clinical -- no badge. Its one seeded
         // sample is from today (not a completed day), so no trend yet.
@@ -133,6 +118,10 @@ final class DashboardUITests: XCTestCase {
         XCTAssertTrue(anyElement["dashboard.localRow.active_minutes.name"].exists)
         XCTAssertFalse(anyElement["dashboard.localRow.active_minutes.badge"].exists)
         XCTAssertFalse(anyElement["dashboard.localRow.active_minutes.clinicalBadge"].exists)
+
+        // WP-115: no row for data HealthLoom no longer requests.
+        XCTAssertFalse(anyElement["dashboard.localRow.electrocardiogram.name"].exists)
+        XCTAssertFalse(anyElement["dashboard.localRow.irregular_rhythm_notification.name"].exists)
     }
 
 

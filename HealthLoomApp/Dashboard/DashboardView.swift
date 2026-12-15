@@ -23,8 +23,8 @@
 // `LocalOnlyTypeRow`, not `SyncTypeRow`. `syncNow()` walks every syncable
 // type (round-6 item 9), local-only ones included, and every connect path
 // asks for `SyncPreferences.consentScopes()` -- the scopes of exactly those
-// types, ECG/IRN included (WP-52; asking only for P0's scopes left them
-// 403ing against a real account).
+// types (WP-52; asking only for P0's scopes left the rest 403ing against a
+// real account), after Google's data disclosure for them (WP-115).
 
 import CoachKit
 import CoreModel
@@ -305,6 +305,9 @@ struct DashboardView: View {
                 .padding(.vertical, 14)
             }
             .padding(.top, 18)
+            // A container, so the panel's identifier doesn't replace its
+            // Connect Google button's (WP-115's UI test taps that button).
+            .accessibilityElement(children: .contain)
             .accessibilityIdentifier("dashboard.googleConnectPanel")
         }
     }
@@ -314,18 +317,17 @@ struct DashboardView: View {
         connectError = nil
         let scopes = SyncPreferences.consentScopes()
         Task {
-            let result = await appEnvironment.consentCoordinator.beginConsent(scopes: scopes)
+            // WP-115: Google's data disclosure first, then Google's full
+            // consent for the same scopes.
+            let result = await appEnvironment.googleDisclosure.requestFullConsent(
+                to: scopes, via: appEnvironment.consentCoordinator
+            )
             isConnectingGoogle = false
-            switch result {
-            case .success:
+            if result == .success {
                 GoogleConnectionSetting().clearSkipped()
                 syncNow()
-            case .workspaceUnsupported:
-                connectError = "Google Workspace (work or school) accounts aren't supported — try a personal account."
-            case .cancelled:
-                break
-            case .failure(let message):
-                connectError = message
+            } else {
+                connectError = result.problem
             }
         }
     }

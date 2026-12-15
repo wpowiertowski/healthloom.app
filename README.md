@@ -42,7 +42,8 @@ Shipped (P0–P5, then WP-52–WP-82 from real-device use; per-package build log
 - **Incremental sync with lookback** — each run reaches back 72 h (24 h for heart rate, 7 d for sleep) so late device uploads still land; three types sync at once
 - **Historical backfill** — chunked, checkpointed, resumable walk-back (30 d / 90 d / 1 y / all)
 - **Background sync** — `BGAppRefreshTask`-driven; Sync Now holds background time and retries a dropped connection once; Sync Log with per-type diagnostics
-- **Non-writable types surfaced in-app** — ECG, Active Zone Minutes, Irregular Rhythm Notifications stored locally and badged "not in Apple Health"
+- **Non-writable types surfaced in-app** — Active Minutes and Active Zone Minutes stored locally and shown as "not in Apple Health" (ECG and irregular rhythm notifications are not requested from Google)
+- **Google's data disclosure** — what HealthLoom reads and how it's used, shown before every Google consent, with the Health API Limited Use statement
 - **Conflict resolution (D13)** — workouts other apps saved to Apple Health, Apple Watch included, win the session; Fitbit stream samples inside them are deferred; sleep source preference (Fitbit by default)
 
 **Screens**

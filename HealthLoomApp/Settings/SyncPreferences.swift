@@ -54,12 +54,27 @@ final class SyncPreferences {
     /// CoreModel's writability table (WP-17 deliverable 1: "every syncable
     /// type, not `.skip` ones") that Google actually returns (WP-62:
     /// `food` and `total_calories` failed with "notAvailableFromGoogle" on
-    /// every run). A toggle for anything else would control nothing, so
-    /// none is offered. The one list: background sync and the history
-    /// import use it too.
+    /// every run), under a scope family HealthLoom asks Google for
+    /// (`requestedScopes`, WP-115). A toggle for anything else would
+    /// control nothing, so none is offered. The one list: background sync,
+    /// the history import, Settings and every consent request use it.
     static let syncableTypes: [GoogleDataType] = GoogleDataType.allCases
-        .filter { $0.writability != .skip && $0.isReadableFromGoogle }
+        .filter { $0.writability != .skip && $0.isReadableFromGoogle && requestedScopes.contains($0.scope) }
         .sorted { $0.rawValue < $1.rawValue }
+
+    /// The Google scope families HealthLoom asks for (WP-115). ECG and
+    /// irregular rhythm notifications are left out:
+    ///
+    /// > Decided (owner, 2026-12-15): drop both for v1. They are among
+    /// > Google's most sensitive data, HealthLoom could only keep them in the
+    /// > app (Apple Health has no place for them), and each needs its own
+    /// > justification in Google's verification review. They can come back
+    /// > later as a separate scope review.
+    ///
+    /// Every consent derives from `syncableTypes`, so neither scope is ever
+    /// requested; readings already synced stay in the app's store until
+    /// Disconnect & wipe.
+    static let requestedScopes: Set<GoogleDataType.Scope> = [.activityAndFitness, .healthMetrics, .sleep, .nutrition]
 
     private let defaults: UserDefaults
 

@@ -80,7 +80,11 @@ extension GoogleAuthManager {
             }
             session.presentationContextProvider = presentationContextProvider
             session.prefersEphemeralWebBrowserSession = true
-            session.start()
+            // A refused start never calls the completion handler: without
+            // this the consent would wait forever (WP-115 review F2).
+            if !session.start() {
+                continuation.resume(throwing: GoogleAuthError.consentUnavailable)
+            }
         }
     }
 }

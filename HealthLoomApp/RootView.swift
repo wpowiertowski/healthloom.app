@@ -42,6 +42,17 @@ struct RootView: View {
         if isOnboarded {
             HomeView(initialTab: initialRoute.homeTab)
                 .task { await catchUpHealthSharing() }
+                // WP-115: Google's data disclosure, before any consent a
+                // tab asks for (Dashboard's Connect Google, Settings').
+                // Swiping it away is a "Not now".
+                .sheet(item: Binding(
+                    get: { appEnvironment.googleDisclosure.request },
+                    set: { if $0 == nil { appEnvironment.googleDisclosure.answer(nil) } }
+                ), onDismiss: {
+                    appEnvironment.googleDisclosure.sheetDidClose()
+                }) { request in
+                    GoogleDisclosureSheet(request: request, presenter: appEnvironment.googleDisclosure)
+                }
         } else if let startStep = initialRoute.onboardingStep {
             OnboardingFlowView(initialStep: startStep, onFinished: finishOnboarding)
         } else {

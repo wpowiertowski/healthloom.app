@@ -16,6 +16,7 @@
 		0662DA34D3EC8DCB3641BED6 /* InsightUITests.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA89693D81AB7314BCB9E27F /* InsightUITests.swift */; };
 		079958850E9C4341E915B5FF /* HealthKitPermissionView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0E4B4ADD9559FAE4AF8FC030 /* HealthKitPermissionView.swift */; };
 		09103A1E33371150AD5F13C2 /* sleepSourceRow-light-AXXXL.png in Resources */ = {isa = PBXBuildFile; fileRef = C0287897F336D956E5EDBCE2 /* sleepSourceRow-light-AXXXL.png */; };
+		09211EFA16F5F6432E958F16 /* GoogleDataDisclosure.swift in Sources */ = {isa = PBXBuildFile; fileRef = 85AD5ABE2B359395E012FBF1 /* GoogleDataDisclosure.swift */; };
 		09D6C2BAC69F7DC1BC9059E0 /* PromptEditorView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2B322C46D38152457304B3A0 /* PromptEditorView.swift */; };
 		0D008BFE1FFB2D51C0C976A5 /* ClaudeTier.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5158B656DDE5B66C05D721F0 /* ClaudeTier.swift */; };
 		0D70ADC2EF2853001988CAEA /* pendingHero-light-XS.png in Resources */ = {isa = PBXBuildFile; fileRef = 7DCF9C17D685952B245A6692 /* pendingHero-light-XS.png */; };
@@ -38,7 +39,6 @@
 		242C7897686494C62D500D3E /* partialHero-light-XS.png in Resources */ = {isa = PBXBuildFile; fileRef = 30AAA632D5A289D1207D9F65 /* partialHero-light-XS.png */; };
 		24BF1DA9A8827911C5D208AA /* firstScoreHero-light-AXXXL.png in Resources */ = {isa = PBXBuildFile; fileRef = 9EF17EA63843B91DDD68835B /* firstScoreHero-light-AXXXL.png */; };
 		250709DBAFEAB24E7497B296 /* SyncLogRow.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2C20223920D2E1C8ABDD339C /* SyncLogRow.swift */; };
-		2680FC0F0AFAC0642C3623C7 /* IncrementalConsentPresenter.swift in Sources */ = {isa = PBXBuildFile; fileRef = CBAA1E7DA64850E3A734C4DA /* IncrementalConsentPresenter.swift */; };
 		26A45FF6C1261F7087033CFD /* TodayView.swift in Sources */ = {isa = PBXBuildFile; fileRef = EEC2B77B57DEAB44ECA35881 /* TodayView.swift */; };
 		26BCAEA64CE04C06D9EF857B /* ThemedChrome.swift in Sources */ = {isa = PBXBuildFile; fileRef = EAEBB2ED3F0DBC079C134BF3 /* ThemedChrome.swift */; };
 		2ACA1E5E98ADDE76C39785F2 /* ReadinessInputsProvider.swift in Sources */ = {isa = PBXBuildFile; fileRef = 82307F3DCDEC63D97FCCD8A8 /* ReadinessInputsProvider.swift */; };
@@ -262,6 +262,7 @@
 		F94EF4B9D99741D6351F8F4F /* ThemedHeaderLayoutTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9E36FBA184B5FAAE1009174A /* ThemedHeaderLayoutTests.swift */; };
 		FA50039999C357D67DA8F195 /* firstScoreHero-light-XL.png in Resources */ = {isa = PBXBuildFile; fileRef = CBC00FA872457B549B0C8CE8 /* firstScoreHero-light-XL.png */; };
 		FAAB82ED0CD0CD63CD4CFD6A /* SyncLogView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4C550F4E92C3575964B896C7 /* SyncLogView.swift */; };
+		FBB677DB199FECDABADFEB31 /* GoogleDataDisclosureTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 749C0472C72522D3E8EF35CA /* GoogleDataDisclosureTests.swift */; };
 		FCD752F0D92075F064ED5A21 /* CoachChatViewModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7864808117705B414497C116 /* CoachChatViewModel.swift */; };
 		FDC0CDF44CDAC6961BBCECC9 /* AppIcon-Classic.icon in Resources */ = {isa = PBXBuildFile; fileRef = 4BA54406AD4FECF71A76C656 /* AppIcon-Classic.icon */; };
 		FDED5422AE892E2E92915FB6 /* CloudSyncEngine.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6721EEA16D9146CE4948718E /* CloudSyncEngine.swift */; };
@@ -400,6 +401,7 @@
 		70E89DEA32920154C9D5200C /* AppIconPickerTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppIconPickerTests.swift; sourceTree = "<group>"; };
 		73E51D2070EE5D69EFF42264 /* syncRow-trend-light-AXXXL.png */ = {isa = PBXFileReference; lastKnownFileType = image.png; path = "syncRow-trend-light-AXXXL.png"; sourceTree = "<group>"; };
 		743FE285F8BC5AF3F996B40B /* partialHero-dark-XS.png */ = {isa = PBXFileReference; lastKnownFileType = image.png; path = "partialHero-dark-XS.png"; sourceTree = "<group>"; };
+		749C0472C72522D3E8EF35CA /* GoogleDataDisclosureTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GoogleDataDisclosureTests.swift; sourceTree = "<group>"; };
 		74ED9A848AEA31EABCD21494 /* CoachWorkoutReader.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CoachWorkoutReader.swift; sourceTree = "<group>"; };
 		755F461766380A79B2F297E1 /* scoredHero-dark-XL.png */ = {isa = PBXFileReference; lastKnownFileType = image.png; path = "scoredHero-dark-XL.png"; sourceTree = "<group>"; };
 		75C8CD68416660AFEA0254A5 /* HRVRMSSDRepairTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HRVRMSSDRepairTests.swift; sourceTree = "<group>"; };
@@ -429,6 +431,7 @@
 		8445896136C40F1B5F57839F /* TodayMetricsTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TodayMetricsTests.swift; sourceTree = "<group>"; };
 		8460C28AB30A18A1B7E2C510 /* MorningInsightRunner.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MorningInsightRunner.swift; sourceTree = "<group>"; };
 		84ACB9D9D593C3B9A193E498 /* sleepSourceRow-dark-XS.png */ = {isa = PBXFileReference; lastKnownFileType = image.png; path = "sleepSourceRow-dark-XS.png"; sourceTree = "<group>"; };
+		85AD5ABE2B359395E012FBF1 /* GoogleDataDisclosure.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GoogleDataDisclosure.swift; sourceTree = "<group>"; };
 		86CD8BFAD0971DF362990C41 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
 		87BA9419984D396EEF0A4D89 /* PrivacyManifestTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PrivacyManifestTests.swift; sourceTree = "<group>"; };
 		89253009FF69315BB768A3F9 /* CloudSyncTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CloudSyncTests.swift; sourceTree = "<group>"; };
@@ -500,7 +503,6 @@
 		C83E93C713C1B749F6BECD63 /* activity-light-XL.png */ = {isa = PBXFileReference; lastKnownFileType = image.png; path = "activity-light-XL.png"; sourceTree = "<group>"; };
 		CB36BE1648B0A4F7E4ECAA76 /* list-light-AXXXL.png */ = {isa = PBXFileReference; lastKnownFileType = image.png; path = "list-light-AXXXL.png"; sourceTree = "<group>"; };
 		CB5ACEEAC1F61359E87CEAF6 /* scoredHero-light-XL.png */ = {isa = PBXFileReference; lastKnownFileType = image.png; path = "scoredHero-light-XL.png"; sourceTree = "<group>"; };
-		CBAA1E7DA64850E3A734C4DA /* IncrementalConsentPresenter.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = IncrementalConsentPresenter.swift; sourceTree = "<group>"; };
 		CBC00FA872457B549B0C8CE8 /* firstScoreHero-light-XL.png */ = {isa = PBXFileReference; lastKnownFileType = image.png; path = "firstScoreHero-light-XL.png"; sourceTree = "<group>"; };
 		CCE5D76CBD6CBC6BC6E32392 /* coachPlaceholder-dark-AXXXL.png */ = {isa = PBXFileReference; lastKnownFileType = image.png; path = "coachPlaceholder-dark-AXXXL.png"; sourceTree = "<group>"; };
 		CE1F8F5B23F4DBB672A2811B /* HRVHealthKitMigration.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HRVHealthKitMigration.swift; sourceTree = "<group>"; };
@@ -584,6 +586,14 @@
 				FEC9086118C3847CC40732CD /* YouTabUITests.swift */,
 			);
 			path = HealthLoomUITests;
+			sourceTree = "<group>";
+		};
+		04D36EEACB70FAA622F007FA /* Google */ = {
+			isa = PBXGroup;
+			children = (
+				85AD5ABE2B359395E012FBF1 /* GoogleDataDisclosure.swift */,
+			);
+			path = Google;
 			sourceTree = "<group>";
 		};
 		05368FD2B998392537D04B0C /* Packages */ = {
@@ -742,6 +752,7 @@
 				388FE2C1E2F6C6A848DF5F4A /* DataManagement */,
 				99E22E385753CEDB3D0D8910 /* DI */,
 				5015348D1462AA73853BD307 /* Diagnostics */,
+				04D36EEACB70FAA622F007FA /* Google */,
 				96F81E0C34DAC98B70AE6D69 /* iCloud */,
 				6DB2CFC7B244A8222FB29A2E /* Insights */,
 				98F2051F6C87CAEB609F8396 /* Onboarding */,
@@ -1054,6 +1065,7 @@
 				5266926787993176221E35AE /* DuplicateWriteRepairTests.swift */,
 				F03C2B48B04337062E5A9937 /* ExportBuilderTests.swift */,
 				8B7E32F7B8E5228E277224A4 /* ForegroundSyncTests.swift */,
+				749C0472C72522D3E8EF35CA /* GoogleDataDisclosureTests.swift */,
 				772335E3E0B2C5B9BDB106A3 /* GoogleOAuthClientTests.swift */,
 				9C757C1A9219A4BB6DA975B7 /* HealthLoomTests.swift */,
 				1B04AFDF0E24742BF85E7A73 /* HRVHealthKitMigrationTests.swift */,
@@ -1093,7 +1105,6 @@
 			children = (
 				8A67841DA684104965089F20 /* AppIconPicker.swift */,
 				23510BBAB3D1FEF1A1074200 /* GoogleConnectionSetting.swift */,
-				CBAA1E7DA64850E3A734C4DA /* IncrementalConsentPresenter.swift */,
 				352DEBD107C79BE367ADD1D8 /* SettingsView.swift */,
 				1AEDE64BD24E3404034E10C4 /* SleepSourcePreferences.swift */,
 				6178D14A5880F164881EA242 /* SyncPreferences.swift */,
@@ -1402,6 +1413,7 @@
 				E5660E22E6F4F7B03E7170CF /* GoogleConnectionSetting.swift in Sources */,
 				DDB979A0F2F469D4E7A7FF4B /* GoogleConsentCoordinator.swift in Sources */,
 				7E466D111EF897B1C83D736E /* GoogleConsentView.swift in Sources */,
+				09211EFA16F5F6432E958F16 /* GoogleDataDisclosure.swift in Sources */,
 				79E3ECD0EE2C95CA9CD0EB79 /* HRVHealthKitMigration.swift in Sources */,
 				0313E6620CCE894F151DE94B /* HRVRMSSDRepair.swift in Sources */,
 				079958850E9C4341E915B5FF /* HealthKitPermissionView.swift in Sources */,
@@ -1409,7 +1421,6 @@
 				B872591DE8EF49EDB52221FD /* HealthKitUnavailableView.swift in Sources */,
 				C9E65E21615387E55942D720 /* HealthLoomApp.swift in Sources */,
 				45CB0941013E0E3556A536FB /* HomeView.swift in Sources */,
-				2680FC0F0AFAC0642C3623C7 /* IncrementalConsentPresenter.swift in Sources */,
 				20A485CD83CFCF49478E495E /* InsightNotificationContent.swift in Sources */,
 				23547BB1A459FBBD35FBA783 /* InsightNotifier.swift in Sources */,
 				DA217F22F5006D45A1378700 /* InsightPreferences.swift in Sources */,
@@ -1486,6 +1497,7 @@
 				832A9C56ED33B7F2AFC4CE16 /* DuplicateWriteRepairTests.swift in Sources */,
 				675771FDB666B124CCD20A68 /* ExportBuilderTests.swift in Sources */,
 				C521C44AF4FCFB96EBCA50A5 /* ForegroundSyncTests.swift in Sources */,
+				FBB677DB199FECDABADFEB31 /* GoogleDataDisclosureTests.swift in Sources */,
 				2E4D72E46BAD7149794F107A /* GoogleOAuthClientTests.swift in Sources */,
 				0E63FF3E395F8AE3FB60E229 /* HRVHealthKitMigrationTests.swift in Sources */,
 				B5B93D9FAE4AE47F3C133B95 /* HRVRMSSDRepairTests.swift in Sources */,

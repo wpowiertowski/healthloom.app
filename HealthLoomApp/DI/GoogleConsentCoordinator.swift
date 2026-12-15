@@ -20,15 +20,29 @@
 import AuthenticationServices
 import CoreModel
 import GoogleHealthClient
+import SyncKit
 import UIKit
 
 /// Onboarding's narrow view of "sign in with Google" -- framed around the
 /// exact states architecture.md §6 and implementation-plan.md WP-10 call
 /// out: success, Workspace-account-unsupported, user-cancelled, or a generic
 /// failure to render inline.
+///
+/// WP-115: every request takes a `GoogleDataAgreement` -- proof the user saw
+/// Google's required data disclosure for exactly those scopes and tapped
+/// Agree (`GoogleDataDisclosure.swift`). Nothing else can make one, so no
+/// path can ask Google for a scope the user wasn't told about.
 @MainActor
 protocol GoogleConsentCoordinating: AnyObject {
-    func beginConsent(scopes: [GoogleDataType.Scope]) async -> OnboardingConsentResult
+    /// Full consent for the agreement's scopes (onboarding, Dashboard).
+    func beginConsent(_ agreement: GoogleDataAgreement) async -> OnboardingConsentResult
+    /// Consent only for whichever of the agreement's scopes the account
+    /// hasn't granted; `.success` with no UI when nothing is missing.
+    func ensure(_ agreement: GoogleDataAgreement) async -> OnboardingConsentResult
+    /// The scopes in `requested` the account hasn't granted, in
+    /// `GoogleDataType.Scope.allCases` order -- what a disclosure must list
+    /// before `ensure`. Empty means no consent, and no disclosure, needed.
+    func missingScopes(_ requested: [GoogleDataType.Scope]) async -> [GoogleDataType.Scope]
 }
 
 enum OnboardingConsentResult: Equatable, Sendable {
@@ -36,6 +50,21 @@ enum OnboardingConsentResult: Equatable, Sendable {
     case workspaceUnsupported
     case cancelled
     case failure(String)
+
+    /// What went wrong, for an inline message where the user asked to
+    /// connect (Data tab, Settings); `nil` when nothing did, or when the
+    /// user declined (their answer, not an error). Redacted: a failure can
+    /// carry text from Google's responses.
+    var problem: String? {
+        switch self {
+        case .success, .cancelled:
+            return nil
+        case .workspaceUnsupported:
+            return "Google Workspace (work or school) accounts aren't supported — use a personal account."
+        case .failure(let message):
+            return SyncLogRedactor.redact(message)
+        }
+    }
 }
 
 /// Real implementation: presents the actual `ASWebAuthenticationSession` via
@@ -49,18 +78,37 @@ final class LiveGoogleConsentCoordinator: NSObject, GoogleConsentCoordinating {
         self.authManager = authManager
     }
 
-    func beginConsent(scopes: [GoogleDataType.Scope]) async -> OnboardingConsentResult {
+    func beginConsent(_ agreement: GoogleDataAgreement) async -> OnboardingConsentResult {
         do {
-            try await authManager.beginConsent(scopes: scopes, presentationContextProvider: self)
+            try await authManager.beginConsent(scopes: agreement.scopes, presentationContextProvider: self)
             return .success
         } catch {
-            // `beginConsent` is `throws(GoogleAuthError)` (typed throws), so
-            // `error` here is already `GoogleAuthError` -- no `as` cast needed.
-            switch error {
-            case .workspaceAccountUnsupported: return .workspaceUnsupported
-            case .consentCancelled: return .cancelled
-            default: return .failure(error.description)
-            }
+            return Self.result(for: error)
+        }
+    }
+
+    func ensure(_ agreement: GoogleDataAgreement) async -> OnboardingConsentResult {
+        do {
+            try await authManager.ensure(scopes: agreement.scopes, presentationContextProvider: self)
+            return .success
+        } catch {
+            return Self.result(for: error)
+        }
+    }
+
+    func missingScopes(_ requested: [GoogleDataType.Scope]) async -> [GoogleDataType.Scope] {
+        let missing = await authManager.missingHealthScopesAfterLoadingGrants(from: requested)
+        return GoogleDataType.Scope.allCases.filter(missing.contains)
+    }
+
+    /// `GoogleAuthManager`'s consent calls are `throws(GoogleAuthError)`, so
+    /// `error` is already typed -- no `as` cast needed.
+    private static func result(for error: GoogleAuthError) -> OnboardingConsentResult {
+        switch error {
+        case .workspaceAccountUnsupported: return .workspaceUnsupported
+        case .consentCancelled: return .cancelled
+        case .consentUnavailable: return .failure("Google's sign-in didn't open. Try again.")
+        default: return .failure(error.description)
         }
     }
 }
@@ -98,10 +146,24 @@ extension LiveGoogleConsentCoordinator: ASWebAuthenticationPresentationContextPr
 /// always succeeds after a short, deterministic delay, never presents a web
 /// view, never touches the network -- keeps the onboarding happy-path UI
 /// test fast and hermetic (test-plan.md §5's explicit "stub layers" design).
+/// It remembers what it "granted", as Google does, so `missingScopes` and
+/// `ensure` behave like the real account: a granted scope isn't asked again.
 @MainActor
 final class StubGoogleConsentCoordinator: GoogleConsentCoordinating {
-    func beginConsent(scopes: [GoogleDataType.Scope]) async -> OnboardingConsentResult {
+    private(set) var grantedScopes: Set<GoogleDataType.Scope> = []
+
+    func beginConsent(_ agreement: GoogleDataAgreement) async -> OnboardingConsentResult {
         try? await Task.sleep(for: .milliseconds(200))
+        grantedScopes.formUnion(agreement.scopes)
         return .success
+    }
+
+    func ensure(_ agreement: GoogleDataAgreement) async -> OnboardingConsentResult {
+        guard !(await missingScopes(agreement.scopes)).isEmpty else { return .success }
+        return await beginConsent(agreement)
+    }
+
+    func missingScopes(_ requested: [GoogleDataType.Scope]) async -> [GoogleDataType.Scope] {
+        GoogleDataType.Scope.allCases.filter { requested.contains($0) && !grantedScopes.contains($0) }
     }
 }

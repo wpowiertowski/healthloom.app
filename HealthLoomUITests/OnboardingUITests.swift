@@ -83,6 +83,60 @@ final class OnboardingUITests: XCTestCase {
         XCTAssertFalse(reseeded["dashboard.googleConnectPanel"].exists)
     }
 
+    /// WP-115: Google's data disclosure comes before every consent -- inline
+    /// on onboarding's Connect Google step, and as a sheet before the Data
+    /// tab's Connect Google. Not now asks Google nothing and leaves the
+    /// button usable; Agree goes on to the (stubbed) consent. Ends with the
+    /// same reset relaunch as the skip-path test, so no later suite inherits
+    /// the skip flag.
+    @MainActor
+    func testGoogleDisclosurePrecedesEveryConsent() throws {
+        let app = XCUIApplication()
+        app.launchArguments = ["-UITestStubGoogle", "-UITestOnboardingGoogle"]
+        app.launch()
+        let anyElement = app.descendants(matching: .any)
+
+        let skip = app.buttons["onboarding.google.skip"]
+        XCTAssertTrue(skip.waitForExistence(timeout: 10), "Google consent screen never appeared")
+        XCTAssertTrue(anyElement["google.disclosure.reads"].exists, "no data disclosure before onboarding's consent")
+        XCTAssertTrue(anyElement["google.disclosure.uses"].exists)
+        XCTAssertTrue(app.buttons["onboarding.google.signIn"].exists)
+        skip.tap()
+
+        let cont = app.buttons["onboarding.firstSync.continue"]
+        XCTAssertTrue(cont.waitForExistence(timeout: 10))
+        cont.tap()
+        let dataTab = anyElement["tabbar.data"]
+        XCTAssertTrue(dataTab.waitForExistence(timeout: 10))
+        dataTab.tap()
+
+        let connect = app.buttons["dashboard.connectGoogle"]
+        XCTAssertTrue(connect.waitForExistence(timeout: 10))
+        connect.tap()
+        let sheet = anyElement["google.disclosure.sheet"]
+        XCTAssertTrue(sheet.waitForExistence(timeout: 10), "no data disclosure before the Data tab's consent")
+        XCTAssertTrue(anyElement["google.disclosure.reads"].exists)
+        app.buttons["google.disclosure.decline"].tap()
+        XCTAssertTrue(sheet.waitForNonExistence(timeout: 10))
+        XCTAssertTrue(connect.isEnabled, "declining left Connect Google stuck")
+
+        connect.tap()
+        XCTAssertTrue(sheet.waitForExistence(timeout: 10))
+        app.buttons["google.disclosure.agree"].tap()
+        XCTAssertTrue(sheet.waitForNonExistence(timeout: 10))
+        // The (stubbed) consent ran: the connect panel goes once the skip
+        // is cleared.
+        XCTAssertTrue(
+            anyElement["dashboard.googleConnectPanel"].waitForNonExistence(timeout: 10),
+            "Agree didn't go on to Google's consent"
+        )
+
+        app.terminate()
+        app.launchArguments = ["-UITestResetGoogleSkip", "-UITestSeedData"]
+        app.launch()
+        XCTAssertTrue(app.descendants(matching: .any)["dashboard.syncNow"].waitForExistence(timeout: 10))
+    }
+
     @MainActor
     func testOnboardingHappyPathWithStubbedGoogle() throws {
         // QUARANTINED (2026-07), not deleted: this test drives HealthKit's

@@ -1,17 +1,19 @@
 // GoogleConsentView.swift
 //
 // WP-10 (implementation-plan.md): onboarding step 3 of 4 -- calls
-// `AppEnvironment.consentCoordinator.beginConsent(scopes:)`
+// `AppEnvironment.consentCoordinator.beginConsent(_:)`
 // (`GoogleConsentCoordinator.swift`), which is either the real
 // `LiveGoogleConsentCoordinator` (presents `ASWebAuthenticationSession` via
 // `GoogleAuthManager.beginConsent`) or, under `-UITestStubGoogle`, the
 // hermetic `StubGoogleConsentCoordinator` -- this view has no idea which one
 // it's talking to, by design.
 //
-// Scopes requested: the union of every P0 type's `GoogleDataType.Scope`
-// (steps/heartRate -> activityAndFitness/healthMetrics, weight ->
-// healthMetrics, sleep -> sleep), matching `HealthKitAuth.p0WriteTypes`'s
-// data-type set rather than hand-duplicating it.
+// Scopes requested: `SyncPreferences.consentScopes()`, the scope families of
+// every type Sync Now walks (WP-52).
+//
+// WP-115: the step shows Google's required data disclosure for exactly
+// those scopes, and its Agree button is the consent request -- the
+// agreement it makes is what `beginConsent(_:)` takes.
 
 import CoreModel
 import SwiftUI
@@ -33,8 +35,10 @@ struct GoogleConsentView: View {
             step: .google,
             symbol: "person.badge.key",
             title: "Connect Google",
-            message: "Sign in with the personal Google account linked to your Fitbit or Pixel Watch. Google Workspace (work or school) accounts aren't supported."
+            message: "Use the personal Google account linked to your Fitbit or Pixel Watch. Google Workspace (work or school) accounts aren't supported."
         ) {
+            disclosure.text
+                .padding(.top, 20)
             if let errorMessage {
                 OnboardingErrorPanel(
                     message: errorMessage,
@@ -43,11 +47,11 @@ struct GoogleConsentView: View {
                 .padding(.top, 20)
             }
         } actions: {
-            OnboardingPrimaryButton(
-                title: "Sign in with Google",
+            disclosure.agreeButton(
+                style: .onboarding,
                 isLoading: isConsenting,
                 accessibilityIdentifier: "onboarding.google.signIn",
-                action: beginConsent
+                onAgree: beginConsent
             )
             .disabled(isConsenting)
             OnboardingSecondaryButton(
@@ -63,12 +67,14 @@ struct GoogleConsentView: View {
         // above and applied directly to their own leaf views.
     }
 
-    private func beginConsent() {
+    /// The disclosure for the scopes this step asks for.
+    private var disclosure: GoogleDisclosure { GoogleDisclosure(scopes: SyncPreferences.consentScopes()) }
+
+    private func beginConsent(_ agreement: GoogleDataAgreement) {
         isConsenting = true
         errorMessage = nil
-        let scopes = SyncPreferences.consentScopes()
         Task {
-            let result = await appEnvironment.consentCoordinator.beginConsent(scopes: scopes)
+            let result = await appEnvironment.consentCoordinator.beginConsent(agreement)
             isConsenting = false
             switch result {
             case .success:
