@@ -43,8 +43,9 @@ struct TierConsentCopy: Sendable, Equatable {
     /// version as no consent -- so changing what this copy says the user
     /// shares asks everyone again before the next send. Bump it whenever
     /// the copy changes what it says leaves the device. 3 (WP-107): the
-    /// comparison tool's averages across workouts joined the list.
-    static let version = 3
+    /// comparison tool's averages across workouts joined the list. 4
+    /// (WP-108): those averages moved into the workout list's entry.
+    static let version = 4
 
     /// What a cloud tier receives, for every cloud tier: messages; the
     /// coach profile -- what the user entered and the summaries

@@ -45,58 +45,56 @@ final class CoachWorkoutReader {
     /// and the reader holds no closure, so there's no cycle.
     var queries: CoachWorkoutQueries {
         CoachWorkoutQueries(
-            list: { days, type in await self.list(days: days, type: type) },
-            detail: { number, measurement in await self.detail(number: number, measurement: measurement) },
-            compare: { type, count in await self.compare(type: type, count: count) }
+            list: { type, count in await self.list(type: type, count: count) },
+            detail: { type, number, measurement in await self.detail(type: type, number: number, measurement: measurement) }
         )
     }
 
-    func list(days: Int, type: String?, now: Date = Date()) async -> String {
-        CoachWorkoutText.list(
-            await entries(now: now), days: days, type: type, now: now, units: units(), calendar: .autoupdatingCurrent,
-            locale: .current
-        )
-    }
-
-    /// WP-107: the `count` most recent workouts of `type` in the window,
-    /// each read as its detail screen reads it.
-    func compare(type: String, count: Int, now: Date = Date()) async -> String {
+    /// The `count` most recent workouts -- with a type, only those, each
+    /// read as its detail screen reads it for its measurements (WP-108).
+    /// What's listed is `CoachWorkoutText.plan`'s choice; this only reads.
+    func list(type: String?, count: Int, now: Date = Date()) async -> String {
         let entries = await entries(now: now)
-        guard !entries.isEmpty else { return "No workouts in the last \(GetWorkoutsTool.windowDays) days." }
-        guard let words = CoachWorkoutText.typeWords(type) else {
-            return "Name a type of workout to compare. " + CoachWorkoutText.typesRecorded(in: entries)
-        }
-        let matching = CoachWorkoutText.newest(count, matching: words, in: entries)
-        guard !matching.isEmpty else {
-            return CoachWorkoutText.noneOfType(type, days: GetWorkoutsTool.windowDays, in: entries)
-        }
         let units = units()
-        var compared: [CoachWorkoutText.Compared] = []
-        for (number, entry) in matching {
+        switch CoachWorkoutText.plan(type: type, count: count, entries: entries) {
+        case .noWorkouts:
+            return CoachWorkoutText.noWorkouts
+        case .everyType(let count):
+            return CoachWorkoutText.list(entries, count: count, units: units, calendar: .autoupdatingCurrent, locale: .current)
+        case .noneOfType(let type):
+            return CoachWorkoutText.noneOfType(type, in: entries)
+        case .ofType(let type, let picked, let total):
+            var listed: [CoachWorkoutText.Compared] = []
+            for pick in picked {
+                let samples = await details.detail(for: pick.entry, includingRoute: false).samples
+                listed.append(.init(
+                    number: pick.number, entry: pick.entry,
+                    series: ActivitySeriesBuilder.series(samples, from: pick.entry.start, to: pick.entry.end, units: units)
+                ))
+            }
+            return CoachWorkoutText.typedList(
+                listed, type: type, total: total, units: units, needsReadAccess: await needsReadAccess(),
+                calendar: .autoupdatingCurrent, locale: .current
+            )
+        }
+    }
+
+    /// One workout by number, within `type` when it names one
+    /// (`CoachWorkoutText.detailPlan`).
+    func detail(type: String?, number: Int, measurement: String?, now: Date = Date()) async -> String {
+        let entries = await entries(now: now)
+        switch CoachWorkoutText.detailPlan(type: type, number: number, entries: entries) {
+        case .missing(let text):
+            return text
+        case .workout(let entry, let name):
             let samples = await details.detail(for: entry, includingRoute: false).samples
-            compared.append(.init(
-                number: number, entry: entry,
-                series: ActivitySeriesBuilder.series(samples, from: entry.start, to: entry.end, units: units)
-            ))
+            let units = units()
+            let series = ActivitySeriesBuilder.series(samples, from: entry.start, to: entry.end, units: units)
+            return CoachWorkoutText.detail(
+                entry, name: name, series: series, units: units, measurement: measurement,
+                needsReadAccess: await needsReadAccess(), calendar: .autoupdatingCurrent, locale: .current
+            )
         }
-        return CoachWorkoutText.comparison(
-            compared, type: type, units: units, needsReadAccess: await needsReadAccess(),
-            calendar: .autoupdatingCurrent, locale: .current
-        )
-    }
-
-    func detail(number: Int, measurement: String?, now: Date = Date()) async -> String {
-        let entries = await entries(now: now)
-        guard let entry = CoachWorkoutText.entry(number: number, in: entries) else {
-            return CoachWorkoutText.noWorkout(number: number, count: entries.count, days: GetWorkoutsTool.windowDays)
-        }
-        let samples = await details.detail(for: entry, includingRoute: false).samples
-        let units = units()
-        let series = ActivitySeriesBuilder.series(samples, from: entry.start, to: entry.end, units: units)
-        return CoachWorkoutText.detail(
-            entry, number: number, series: series, units: units, measurement: measurement,
-            needsReadAccess: await needsReadAccess(), calendar: .autoupdatingCurrent, locale: .current
-        )
     }
 
     /// The Activities tab's list for the coach's window: HealthKit workouts

@@ -22,9 +22,9 @@ import FoundationModels
 /// Namespace for building the coach tool set.
 @MainActor
 public enum CoachTools {
-    /// All six live tools for one store: steps, sleep, the workout list,
-    /// one workout in detail (WP-77) and several of one type side by side
-    /// (WP-107) -- the three read by the app through `workouts` -- and
+    /// All five live tools for one store: steps, sleep, the workout list
+    /// (one type's with measurement averages, WP-108) and one workout in
+    /// detail (WP-77) -- both read by the app through `workouts` -- and
     /// vitals. Pass the result as `tools:` when creating the
     /// session -- WP-25 does this for chat conversations; one-shot insight
     /// sessions (WP-23) stay tool-free unless a later WP says otherwise.
@@ -36,16 +36,13 @@ public enum CoachTools {
             ReportingTool(GetStepsTool.live(store: store), activity: activity) { _ in "Checking your steps" },
             ReportingTool(GetRecentSleepTool.live(store: store), activity: activity) { _ in "Reviewing your sleep" },
             ReportingTool(GetWorkoutsTool.live(store: store, list: workouts.list), activity: activity) { arguments in
-                let type = nonBlank(arguments.type).map { "\($0) " } ?? ""
-                return "Looking through your \(type)workouts (last \(Clamping.window(arguments.days, maximum: GetWorkoutsTool.windowDays)) days)"
+                let type = WorkoutType.named(arguments.type)
+                let count = GetWorkoutsTool.clampedCount(arguments.count, type: type)
+                return "Looking through your recent " + (type.map { "\"\($0)\" " } ?? "") + "workouts (up to \(count))"
             },
             ReportingTool(GetWorkoutDetailTool.live(store: store, detail: workouts.detail), activity: activity) { arguments in
-                "Reading workout \(arguments.number)" + (nonBlank(arguments.measurement).map { " (\($0.lowercased()))" } ?? "")
-            },
-            ReportingTool(CompareWorkoutsTool.live(store: store, compare: workouts.compare), activity: activity) { arguments in
-                let count = Clamping.window(arguments.count, maximum: CompareWorkoutsTool.maxCount)
-                let type = nonBlank(arguments.type).map { "\($0) " } ?? ""
-                return "Comparing up to \(count) of your \(type)workouts"
+                let workout = WorkoutType.named(arguments.type).map { "\($0) \(arguments.number)" } ?? "workout \(arguments.number)"
+                return "Reading \(workout)" + (nonBlank(arguments.measurement).map { " (\($0.lowercased()))" } ?? "")
             },
             ReportingTool(GetVitalsTool.live(store: store), activity: activity) { _ in "Checking your heart rate and HRV" },
         ]
@@ -58,9 +55,8 @@ public enum CoachTools {
     public static let healthDataSent: [(tool: String, data: String)] = [
         ("getSteps", "daily steps"),
         ("getRecentSleep", "sleep times and stages"),
-        ("getWorkouts", "your workout list"),
+        ("getWorkouts", "your workout list (for one type of workout, each one's measurement averages such as heart rate, pace and cadence)"),
         ("getWorkoutDetail", "workout details such as heart rate, pace and distance"),
-        ("compareWorkouts", "the average of each such detail across your recent workouts of one type"),
         ("getVitals", "resting heart rate and heart rate variability"),
     ]
 

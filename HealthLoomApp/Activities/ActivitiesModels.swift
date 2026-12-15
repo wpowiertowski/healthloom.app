@@ -261,7 +261,7 @@ extension ActivityEntry {
     /// the linked session's own figures under Google Health's name --
     /// still a supplement (D13.2), never merged into the workout's.
     /// `includingSupplement: false` gives the entry's own figures only --
-    /// the coach's list and comparison, which keep each line short for the
+    /// the coach's workout lists, which keep each line short for the
     /// on-device model (WP-107 review F4).
     func figures(units: UnitPreferences, includingSupplement: Bool = true) -> [ActivityFigure] {
         var figures = [ActivityFigure(label: "Duration", value: ActivityFormat.totalDuration(duration))]
