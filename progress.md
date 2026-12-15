@@ -8696,6 +8696,31 @@ streams.
 SyncKit: 417 tests pass. CoachKit: 231 + 29 pass. ActivityConsolidator and ActivitySeries: 45
 pass. The full `make test` runs in the pre-commit hook.
 
+**Review round 1** (approve; all taken):
+- **F1:** readiness summed every workout's energy into yesterday's strain, an imported short walk
+  included. `yesterdayWorkoutKcal` now filters with `ShortFitbitWalk.isDroppedImport`. That
+  filter is a thin HealthKit adapter, and the rule is tested in SyncKit. A user whose only
+  workouts in 30 days were short Fitbit walks now gets no strain signal rather than 0 (rare).
+- **F2:** a test pins a short walk inside a watch workout. It is dropped before conflict
+  resolution: no deferred session, no link, nothing suppressed or counted.
+
+  > Decided (owner, "dropped altogether"): a watch workout's row loses a short Fitbit walk's
+  > figures.
+- **F3:** the `.empty` docs in MappedObject, PagePipeline and SyncEngine point to
+  `MappedDecision.empty` as the one definition.
+- **F4:** `WorkoutSummary.isWalk`, `WorkoutRecord.isWalk` and `ExerciseSupplement.exerciseType`
+  have no defaults, so every construction site says what it is.
+- **F5:**
+  - `isDroppedShortWalk` on the CoachKit records and `isDropped(_: MappedWorkoutActivityType…)`
+    are internal.
+  - `isDroppedImport` is the one "HealthLoom imported a short walk" question. The Activities
+    list, the coach and readiness all ask it.
+  - The rule's doc says "Fitbit" means the Google Health feed.
+
+Mutation-checked: `isDroppedImport` without its import check, and the mapper keeping short walks
+in the watch-overlap path, each fail their test. SyncKit: 419 pass. CoachKit: 231 + 29 pass.
+ActivityConsolidator and ActivitySeries: 45 pass.
+
 ## WP-114 — The drift job goes through the route like every other macOS job
 
 The *XcodeGen Drift* job was the only one in CI that asked for GitHub's `macos-26` label

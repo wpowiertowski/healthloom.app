@@ -26,6 +26,18 @@ import Testing
         #expect(!ShortFitbitWalk.isDropped(walking: false, start: Self.start, end: Self.after(5 * 60)))
     }
 
+    // catches (WP-113 review F1, F4): a watch's or another app's short walk
+    // (no HealthLoom `externalID`) hidden as if HealthLoom had imported it,
+    // or an import's short walk counted -- readiness, the Activities list and
+    // the coach all ask this one question.
+    @Test func onlyAShortWalkHealthLoomImportedIsHidden() {
+        let short = Self.after(5 * 60)
+        #expect(ShortFitbitWalk.isDroppedImport(externalID: "fitbit-1", walking: true, start: Self.start, end: short))
+        #expect(!ShortFitbitWalk.isDroppedImport(externalID: nil, walking: true, start: Self.start, end: short))
+        #expect(!ShortFitbitWalk.isDroppedImport(externalID: "fitbit-1", walking: false, start: Self.start, end: short))
+        #expect(!ShortFitbitWalk.isDroppedImport(externalID: "fitbit-1", walking: true, start: Self.start, end: Self.after(Self.limit)))
+    }
+
     // catches: a stored session classified apart from the mapper -- a
     // walking variant (treadmill, Nordic) kept, or an unknown type dropped.
     @Test func aStoredSessionIsClassifiedByTheMappersTable() {
@@ -34,6 +46,7 @@ import Testing
             #expect(ShortFitbitWalk.isDropped(googleExerciseType: walk, start: Self.start, end: short))
         }
         #expect(!ShortFitbitWalk.isDropped(googleExerciseType: "RUNNING", start: Self.start, end: short))
+        #expect(!ShortFitbitWalk.isDropped(googleExerciseType: "HIKING", start: Self.start, end: short))
         #expect(!ShortFitbitWalk.isDropped(googleExerciseType: nil, start: Self.start, end: short))
     }
 

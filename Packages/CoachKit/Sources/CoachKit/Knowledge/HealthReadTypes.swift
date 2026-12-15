@@ -87,7 +87,8 @@ nonisolated public struct WorkoutRecord: Sendable, Hashable, Identifiable {
     /// app recorded. `SessionWorkoutMatcher` needs it: an imported
     /// session's LocalSample row is this workout, not a second activity.
     public let externalID: String?
-    /// HealthKit's type is `.walking` (WP-113's short-walk rule).
+    /// HealthKit's type is `.walking` (WP-113's short-walk rule). No default
+    /// in `init`: a call site that forgot it would turn the rule off.
     public let isWalk: Bool
 
     public init(
@@ -98,7 +99,7 @@ nonisolated public struct WorkoutRecord: Sendable, Hashable, Identifiable {
         totalEnergyKilocalories: Double?,
         totalDistanceMeters: Double?,
         externalID: String?,
-        isWalk: Bool = false
+        isWalk: Bool
     ) {
         self.id = id
         self.start = start
@@ -115,7 +116,7 @@ nonisolated public struct WorkoutRecord: Sendable, Hashable, Identifiable {
     /// A Fitbit walk under 10 minutes HealthLoom imported before WP-113
     /// dropped them: not counted (`ShortFitbitWalk`). A watch or another
     /// app's short walk is never touched.
-    public var isDroppedShortWalk: Bool {
-        externalID != nil && ShortFitbitWalk.isDropped(walking: isWalk, start: start, end: end)
+    var isDroppedShortWalk: Bool {
+        ShortFitbitWalk.isDroppedImport(externalID: externalID, walking: isWalk, start: start, end: end)
     }
 }

@@ -49,7 +49,7 @@ nonisolated public struct ExerciseSupplement: Sendable {
     public let exerciseType: String?
 
     /// A Fitbit walk under 10 minutes (WP-113, `ShortFitbitWalk`): not counted.
-    public var isDroppedShortWalk: Bool {
+    var isDroppedShortWalk: Bool {
         ShortFitbitWalk.isDropped(googleExerciseType: exerciseType, start: start, end: end)
     }
 
@@ -66,7 +66,7 @@ nonisolated public struct ExerciseSupplement: Sendable {
         activityName: String?,
         distanceMeters: Double?,
         energyKilocalories: Double?,
-        exerciseType: String? = nil
+        exerciseType: String?
     ) {
         self.externalID = externalID
         self.linkedWatchWorkoutUUID = linkedWatchWorkoutUUID

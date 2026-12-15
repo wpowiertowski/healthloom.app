@@ -26,10 +26,11 @@ import SwiftData
 
 /// What one page produced: the count contract is WP-09's — one Google
 /// data point contributes exactly once (written, upserted, or skipped); a
-/// multi-sample expansion still counts one. A zero running total
-/// (`.empty`, WP-112) contributes nothing, like an already-written point:
-/// each sync re-pulls 72 h of minutes, and counting the still ones would
-/// grow the log's "N items" by thousands every run.
+/// multi-sample expansion still counts one. An `.empty` point
+/// (`MappedDecision.empty`: a still minute, a short walk) contributes
+/// nothing, like an already-written point: each sync re-pulls 72 h of
+/// minutes, and counting the still ones would grow the log's "N items" by
+/// thousands every run.
 nonisolated struct PageProcessing: Sendable {
     /// External IDs newly written to HealthKit this page (count only —
     /// the shared set already absorbed them; see `processPage`).
@@ -323,8 +324,8 @@ nonisolated struct PagePipeline: Sendable {
             case .skip:
                 skipCount += 1
             case .empty:
-                // Nothing to write and nothing to count (WP-112): a still
-                // minute is neither data nor a skip.
+                // Nothing to write and nothing to count
+                // (`MappedDecision.empty`): neither data nor a skip.
                 continue
             }
         }

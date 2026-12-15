@@ -224,14 +224,14 @@ struct WorkoutsFieldTests {
         let workouts = [
             WorkoutRecord(
                 id: workoutID, start: day(0), end: day(0).addingTimeInterval(1800),
-                activityName: "Running", totalEnergyKilocalories: 300, totalDistanceMeters: 5000, externalID: nil
+                activityName: "Running", totalEnergyKilocalories: 300, totalDistanceMeters: 5000, externalID: nil, isWalk: false
             ),
         ]
         let supplements = [
             ExerciseSupplement(
                 externalID: "ext-1", linkedWatchWorkoutUUID: workoutID, start: day(0),
                 end: day(0).addingTimeInterval(1800), source: "Fitbit Air",
-                activityName: "Running", distanceMeters: 5000, energyKilocalories: 320
+                activityName: "Running", distanceMeters: 5000, energyKilocalories: 320, exerciseType: nil
             ),
         ]
         let field = KnowledgeDerivation.workoutsField(
@@ -246,14 +246,14 @@ struct WorkoutsFieldTests {
         let workouts = [
             WorkoutRecord(
                 id: UUID(), start: day(0), end: day(0).addingTimeInterval(1800),
-                activityName: "Cycling", totalEnergyKilocalories: nil, totalDistanceMeters: nil, externalID: nil
+                activityName: "Cycling", totalEnergyKilocalories: nil, totalDistanceMeters: nil, externalID: nil, isWalk: false
             ),
         ]
         let supplements = [
             ExerciseSupplement(
                 externalID: "ext-2", linkedWatchWorkoutUUID: nil, start: day(0).addingTimeInterval(4 * 3600),
                 end: day(0).addingTimeInterval(5 * 3600), source: "Fitbit Air",
-                activityName: "Running", distanceMeters: nil, energyKilocalories: nil
+                activityName: "Running", distanceMeters: nil, energyKilocalories: nil, exerciseType: nil
             ),
         ]
         let field = KnowledgeDerivation.workoutsField(
@@ -272,7 +272,7 @@ struct WorkoutsFieldTests {
             ExerciseSupplement(
                 externalID: externalID, linkedWatchWorkoutUUID: absent, start: day(0),
                 end: day(0).addingTimeInterval(1800), source: "Fitbit Air",
-                activityName: "Swimming", distanceMeters: nil, energyKilocalories: nil
+                activityName: "Swimming", distanceMeters: nil, energyKilocalories: nil, exerciseType: nil
             )
         }
         let field = KnowledgeDerivation.workoutsField(
@@ -290,14 +290,14 @@ struct WorkoutsFieldTests {
         let workouts = [
             WorkoutRecord(
                 id: UUID(), start: day(0), end: day(0).addingTimeInterval(2040),
-                activityName: "Running", totalEnergyKilocalories: nil, totalDistanceMeters: nil, externalID: nil
+                activityName: "Running", totalEnergyKilocalories: nil, totalDistanceMeters: nil, externalID: nil, isWalk: false
             ),
         ]
         let supplements = [
             ExerciseSupplement(
                 externalID: "ext-6", linkedWatchWorkoutUUID: nil, start: day(0),
                 end: day(0).addingTimeInterval(2400), source: "Fitbit Air",
-                activityName: "Running", distanceMeters: nil, energyKilocalories: nil
+                activityName: "Running", distanceMeters: nil, energyKilocalories: nil, exerciseType: nil
             ),
         ]
         let field = KnowledgeDerivation.workoutsField(
@@ -314,14 +314,14 @@ struct WorkoutsFieldTests {
         let workouts = [
             WorkoutRecord(
                 id: UUID(), start: day(0), end: day(0).addingTimeInterval(2040),
-                activityName: "Running", totalEnergyKilocalories: nil, totalDistanceMeters: nil, externalID: nil
+                activityName: "Running", totalEnergyKilocalories: nil, totalDistanceMeters: nil, externalID: nil, isWalk: false
             ),
         ]
         let supplements = [
             ExerciseSupplement(
                 externalID: "ext-8", linkedWatchWorkoutUUID: nil, start: day(0),
                 end: day(0).addingTimeInterval(2400), source: "Fitbit Air",
-                activityName: "Running", distanceMeters: nil, energyKilocalories: nil
+                activityName: "Running", distanceMeters: nil, energyKilocalories: nil, exerciseType: nil
             ),
         ]
         let field = KnowledgeDerivation.workoutsField(
@@ -339,14 +339,14 @@ struct WorkoutsFieldTests {
         let workouts = [
             WorkoutRecord(
                 id: UUID(), start: day(0), end: day(0).addingTimeInterval(1800),
-                activityName: "Swimming", totalEnergyKilocalories: nil, totalDistanceMeters: nil, externalID: "ext-7"
+                activityName: "Swimming", totalEnergyKilocalories: nil, totalDistanceMeters: nil, externalID: "ext-7", isWalk: false
             ),
         ]
         let supplements = [
             ExerciseSupplement(
                 externalID: "ext-7", linkedWatchWorkoutUUID: nil, start: day(0),
                 end: day(0).addingTimeInterval(1800), source: "Fitbit Air",
-                activityName: "Swimming", distanceMeters: nil, energyKilocalories: nil
+                activityName: "Swimming", distanceMeters: nil, energyKilocalories: nil, exerciseType: nil
             ),
         ]
         let field = KnowledgeDerivation.workoutsField(
@@ -362,12 +362,12 @@ struct WorkoutsFieldTests {
             ExerciseSupplement(
                 externalID: "ext-4", linkedWatchWorkoutUUID: nil, start: day(0),
                 end: day(0).addingTimeInterval(1800), source: "Fitbit Air",
-                activityName: "Running", distanceMeters: nil, energyKilocalories: nil
+                activityName: "Running", distanceMeters: nil, energyKilocalories: nil, exerciseType: nil
             ),
             ExerciseSupplement(
                 externalID: "ext-5", linkedWatchWorkoutUUID: nil, start: day(0),
                 end: day(0).addingTimeInterval(1800), source: "Pixel Watch",
-                activityName: "Cycling", distanceMeters: nil, energyKilocalories: nil
+                activityName: "Cycling", distanceMeters: nil, energyKilocalories: nil, exerciseType: nil
             ),
         ]
         let field = KnowledgeDerivation.workoutsField(

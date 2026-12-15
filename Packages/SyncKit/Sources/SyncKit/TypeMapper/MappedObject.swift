@@ -62,7 +62,8 @@ public enum MappedObject: Sendable {
     case workout(MappedWorkout)
     case localOnly
     case skip
-    /// `MappedDecision.empty`: a zero running total, nothing to write (WP-112).
+    /// `MappedDecision.empty`: valid data HealthLoom writes nothing for (see
+    /// that case for what it covers).
     case empty
 }
 

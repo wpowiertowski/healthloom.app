@@ -11,8 +11,10 @@
 //
 // One rule, used where a Fitbit session is mapped (`TypeMapper`), where the
 // Activities list and the coach's workout tools consolidate
-// (`ActivityConsolidator`), and where the coach's health context counts
-// workouts (`KnowledgeDerivation.workoutsField`).
+// (`ActivityConsolidator`), where the coach's health context counts
+// workouts (`KnowledgeDerivation.workoutsField`), and where readiness reads
+// yesterday's workout energy. "Fitbit" is the Google Health feed: the
+// mapper drops a short walk from any of its sources.
 
 import Foundation
 
@@ -22,7 +24,7 @@ nonisolated public enum ShortFitbitWalk {
 
     /// Whether a session of `activityType` from `start` to `end` is a walk
     /// too short to keep.
-    public static func isDropped(_ activityType: MappedWorkoutActivityType, start: Date, end: Date) -> Bool {
+    static func isDropped(_ activityType: MappedWorkoutActivityType, start: Date, end: Date) -> Bool {
         isDropped(walking: activityType == .walking, start: start, end: end)
     }
 
@@ -30,6 +32,14 @@ nonisolated public enum ShortFitbitWalk {
     /// HealthKit's (`HKWorkoutActivityType.walking`).
     public static func isDropped(walking: Bool, start: Date, end: Date) -> Bool {
         walking && end.timeIntervalSince(start) < minimumDuration
+    }
+
+    /// A workout read back from Apple Health that HealthLoom imported (it
+    /// carries HealthLoom's `externalID`) as a short walk before this rule:
+    /// hidden everywhere the app reads workouts. A watch's or another app's
+    /// short walk has no `externalID` and is never touched.
+    public static func isDroppedImport(externalID: String?, walking: Bool, start: Date, end: Date) -> Bool {
+        externalID != nil && isDropped(walking: walking, start: start, end: end)
     }
 
     /// The same for a stored session's Google `Exercise.ExerciseType` value.

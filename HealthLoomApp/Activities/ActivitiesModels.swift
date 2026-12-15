@@ -127,8 +127,10 @@ struct WorkoutSummary: Identifiable, Hashable {
     var distanceMeters: Double? = nil
     var averageHeartRate: Double? = nil
     var swimLocation: SwimLocation? = nil
-    /// HealthKit's type is `.walking` (WP-113's short-walk rule).
-    var isWalk: Bool = false
+    /// HealthKit's type is `.walking` (WP-113's short-walk rule). No
+    /// default: a construction site that forgot it would silently turn the
+    /// rule off (review F4).
+    var isWalk: Bool
 
     var id: UUID { uuid }
 
@@ -140,7 +142,7 @@ struct WorkoutSummary: Identifiable, Hashable {
     /// dropped them: hidden (`ShortFitbitWalk`). A watch or another app's
     /// short walk is never touched.
     var isDroppedShortWalk: Bool {
-        isHealthLoomImport && ShortFitbitWalk.isDropped(walking: isWalk, start: start, end: end)
+        ShortFitbitWalk.isDroppedImport(externalID: externalID, walking: isWalk, start: start, end: end)
     }
 
     /// A HealthLoom import is a Google session; otherwise the watch or the

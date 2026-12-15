@@ -33,7 +33,7 @@ struct ActivityConsolidatorTests {
     ) -> WorkoutSummary {
         WorkoutSummary(
             uuid: uuid, activityName: "Run", family: .onFoot, start: start, end: end,
-            sourceName: "Workout", externalID: nil, isAppleWatch: true
+            sourceName: "Workout", externalID: nil, isAppleWatch: true, isWalk: false
         )
     }
 
@@ -44,7 +44,7 @@ struct ActivityConsolidatorTests {
     ) -> WorkoutSummary {
         WorkoutSummary(
             uuid: UUID(), activityName: "Run", family: .onFoot, start: start, end: end,
-            sourceName: "HealthLoom", externalID: externalID, isAppleWatch: false
+            sourceName: "HealthLoom", externalID: externalID, isAppleWatch: false, isWalk: false
         )
     }
 
@@ -269,7 +269,7 @@ struct ActivityConsolidatorTests {
     @Test func everySourceIsNamedOneWay() {
         let hydrow = WorkoutSummary(
             uuid: UUID(), activityName: "Rowing", family: .endurance, start: Self.at(22), end: Self.at(22.25),
-            sourceName: "Hydrow", externalID: nil, isAppleWatch: false
+            sourceName: "Hydrow", externalID: nil, isAppleWatch: false, isWalk: false
         )
         #expect(Self.watchWorkout().source == .appleWatch)
         #expect(hydrow.source == .appleHealth)
