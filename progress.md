@@ -8233,3 +8233,39 @@ note's hint kept, cadence for any family, and no cadence each fail a test.
 - **Mutation-checked:** an any-shared-word match, unrooted titles, and "Workout" offered
   as a type each fail a test.
 
+## WP-110 — CI's macOS jobs can run on the owner's Mac mini
+
+Stack #126's CI stalled: GitHub's `xcode-27` larger-runner pool cancelled package jobs after
+15 minutes ("The job was not acquired by Runner of type hosted even after multiple
+attempts"), twice, with no GitHub incident. The owner set up a self-hosted runner on a Mac
+mini M4 (16 GB):
+- Tart 2.43.0 runs one throwaway VM per job, from `ghcr.io/cirruslabs/macos-golden-gate-xcode:27.2`
+  (macOS 27, Xcode 27.2 at `/Applications/Xcode_27.2.app`, passwordless sudo, the iOS 27.2
+  runtime and an iPhone 18 Pro simulator, runner 2.339.0), with 8 cores and 12 GB, on External1.
+- A host orchestrator (a LaunchAgent as `gh-runner`) polls HealthLoom and LumiVault for queued
+  `xcode-27-local` jobs. It takes a one-time JIT registration, clones the base, runs that one
+  job, then deletes the clone and the registration.
+
+The host scripts live on the Mac, not in this repo.
+
+- **ci.yml:** a `route` job on ubuntu-latest decides the macOS runner once. Both macOS jobs
+  read it (`runs-on: ${{ fromJSON(needs.route.outputs.mac) }}`).
+  - The Mac is used only when the repository variable `MAC_RUNNER` is a JSON label list
+    (`["self-hosted","xcode-27-local"]`) and the run is this repository's own (a push, or a PR
+    from a branch here).
+  - A fork's PR always goes to `xcode-27`, so fork code never runs on the owner's hardware.
+    Unsetting the variable sends everything back to `xcode-27`.
+  - A malformed variable falls back to `xcode-27` with a warning.
+- **codeql.yml** (manual only, run by writers): `MAC_RUNNER` or `xcode-27`.
+- **README:** names both runners.
+- Both repos already require approval for fork PR runs from all external contributors.
+
+**Checks:**
+- Both workflows parse.
+- The route script, run with CI's shell options: the Mac for an own run with the variable
+  set; `xcode-27` for a fork, an unset variable, a non-JSON value, and a JSON object. Each
+  output parses as `runs-on` JSON.
+- Smoke test on the Mac: clone, boot, `sudo xcode-select`, Xcode 27.2, one iPhone 18 Pro,
+  runner 2.339.0 unregistered, then delete.
+- This PR's own CI is the end-to-end test, once `MAC_RUNNER` is set.
+

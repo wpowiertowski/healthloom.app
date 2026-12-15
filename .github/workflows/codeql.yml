@@ -59,7 +59,10 @@ jobs:
     name: Analyze (swift, actions)
     # Same preview image as ci.yml's app job: the only image whose Xcode
     # targets iOS 27. See the toolchain note at the top of this file.
-    runs-on: xcode-27
+    # WP-110: or the owner's Mac mini when MAC_RUNNER is set (ci.yml's
+    # `route` job explains it). Manual runs only (workflow_dispatch, by
+    # people with write access), so there's no fork case to route around.
+    runs-on: ${{ vars.MAC_RUNNER && fromJSON(vars.MAC_RUNNER) || 'xcode-27' }}
     steps:
       - name: Checkout
         uses: actions/checkout@v5

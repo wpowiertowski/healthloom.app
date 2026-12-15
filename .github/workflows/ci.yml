@@ -33,6 +33,15 @@ permissions:
 # package jobs and the app job run there, and the package manifests are at
 # swift-tools-version 6.4. Move both back to the regular image once it
 # carries Xcode 27 (implementation-plan.md "Toolchain note", WP-38).
+#
+# WP-110: those two macOS jobs can instead run on the owner's self-hosted
+# Mac mini -- one throwaway Tart VM per job (macOS 27, Xcode 27.2, the
+# iPhone 18 Pro simulator), labelled `xcode-27-local`. The `route` job
+# below is the one place that decides: the Mac only when the repository
+# variable MAC_RUNNER is set (to `["self-hosted","xcode-27-local"]`) AND
+# the run is this repository's own (a push, or a PR from a branch here).
+# A fork's PR always goes to GitHub's `xcode-27` pool, so fork code never
+# runs on the owner's hardware; deleting MAC_RUNNER sends everything back.
 env:
   XCODE_VERSION: "27.2"
   # Pinned so the project-drift job compares against a fixed generator —
@@ -167,9 +176,36 @@ jobs:
           grep -q 'PRODUCT_BUNDLE_IDENTIFIER: app.healthloom' project.yml
           echo "bundle ID consistent"
 
+  # WP-110: picks the runner for the macOS jobs, once (see the toolchain
+  # note at the top). Outputs a JSON runs-on value.
+  route:
+    name: pick the macOS runner
+    runs-on: ubuntu-latest
+    outputs:
+      mac: ${{ steps.pick.outputs.mac }}
+    steps:
+      - id: pick
+        env:
+          MAC_RUNNER: ${{ vars.MAC_RUNNER }}
+          OWN_RUN: ${{ github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository }}
+        run: |
+          set -euo pipefail
+          mac='"xcode-27"'
+          if [ -n "$MAC_RUNNER" ] && [ "$OWN_RUN" = true ]; then
+            # Must be a JSON label list; anything else falls back loudly.
+            if printf '%s' "$MAC_RUNNER" | jq -e 'type == "array" and all(type == "string")' >/dev/null; then
+              mac=$(printf '%s' "$MAC_RUNNER" | jq -c .)
+            else
+              echo "::warning::MAC_RUNNER is not a JSON array of labels; using xcode-27"
+            fi
+          fi
+          echo "macOS jobs run on: $mac (own run: $OWN_RUN)"
+          echo "mac=$mac" >> "$GITHUB_OUTPUT"
+
   packages:
     name: swift test (${{ matrix.package }})
-    runs-on: xcode-27
+    needs: route
+    runs-on: ${{ fromJSON(needs.route.outputs.mac) }}
     strategy:
       fail-fast: false
       matrix:
@@ -293,9 +329,10 @@ jobs:
     # GitHub's `xcode-27` image (arm64, macOS 26; still labelled preview),
     # not on macos-26 -- see the toolchain note on `env` above. Once Xcode 27
     # lands on the regular image, move this job and the package jobs back
-    # there together (WP-38 toolchain-finalization checklist item).
-    runs-on: xcode-27
-    needs: packages
+    # there together (WP-38 toolchain-finalization checklist item). WP-110:
+    # or the owner's Mac mini, as `route` decides.
+    runs-on: ${{ fromJSON(needs.route.outputs.mac) }}
+    needs: [route, packages]
     steps:
       - name: Checkout
         uses: actions/checkout@v5
