@@ -1,0 +1,61 @@
+# Route the macOS jobs (WP-110): the owner's self-hosted Mac mini, or
+# GitHub's `xcode-27` pool. ci.yml and codeql.yml call this
+# (`uses: ./.github/workflows/route-macos.yml`), so the rule lives here
+# once.
+#
+# The Mac only when the repository variable MAC_RUNNER is one non-empty JSON
+# array of labels (`["self-hosted","xcode-27-local"]`) AND the run is
+# trusted: a push or a manual dispatch (both need write access), or a pull
+# request from a branch of this repository. Otherwise `xcode-27`. Unsetting
+# MAC_RUNNER sends every macOS job back to `xcode-27`.
+#
+# This is a DEFAULT, not the security boundary. A fork's PR runs the fork's
+# own copy of the workflows, so it can skip this and ask for the Mac's label
+# directly. What keeps fork code off the owner's hardware:
+#   1. Fork-PR approval is "all external contributors": a fork's run waits
+#      for a maintainer. Never approve one that touches .github/, the
+#      Makefile, scripts/ or anything else CI executes without reading it.
+#   2. On the Mac, a job-started hook baked into the Tart VM image fails any
+#      job that isn't a push, a dispatch, or a pull request from this
+#      repository, before its first step. A workflow can't change it.
+#   3. The Mac's orchestrator only boots a VM for trusted runs.
+name: route-macos
+
+on:
+  workflow_call:
+    outputs:
+      mac:
+        description: JSON runs-on value for the macOS jobs
+        value: ${{ jobs.route.outputs.mac }}
+
+permissions:
+  contents: read
+
+jobs:
+  route:
+    name: pick the macOS runner
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      mac: ${{ steps.pick.outputs.mac }}
+    steps:
+      - id: pick
+        env:
+          MAC_RUNNER: ${{ vars.MAC_RUNNER }}
+          # An allowlist of trusted events: anything not named here -- a
+          # trigger added later included -- goes to `xcode-27`.
+          TRUSTED: ${{ github.event_name == 'push' || github.event_name == 'workflow_dispatch' || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository) }}
+        run: |
+          set -euo pipefail
+          mac='"xcode-27"'
+          if [ -n "$MAC_RUNNER" ] && [ "$TRUSTED" = true ]; then
+            # Exactly one non-empty JSON array of label strings; anything
+            # else ([], two values, a string, an object) falls back loudly.
+            if printf '%s' "$MAC_RUNNER" | jq -e -s 'length == 1 and (.[0] | type == "array" and length > 0 and all(type == "string"))' >/dev/null 2>&1; then
+              mac=$(printf '%s' "$MAC_RUNNER" | jq -c .)
+            else
+              echo "::warning::MAC_RUNNER must be one non-empty JSON array of labels; using xcode-27"
+            fi
+          fi
+          echo "macOS jobs run on: $mac (trusted run: $TRUSTED)"
+          echo "mac=$mac" >> "$GITHUB_OUTPUT"
