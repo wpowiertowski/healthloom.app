@@ -134,7 +134,7 @@ Design/                  Yacht club design system reference (HTML + SwiftUI mock
 
 ## Testing
 
-CI runs a per-package `swift test -Xswiftc -warnings-as-errors` matrix, then runs
+CI runs `swift test -Xswiftc -warnings-as-errors` on every package in one job, then runs
 `xcodebuild build test` for the `HealthLoom` scheme on an iOS Simulator against the
 committed `HealthLoom.xcodeproj` — the same project Xcode Cloud archives — with warnings
 failing the build in both stages. A separate *XcodeGen Drift* job regenerates the project

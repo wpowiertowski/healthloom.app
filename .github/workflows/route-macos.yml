@@ -1,5 +1,7 @@
 # Route the macOS jobs (WP-110): the owner's self-hosted Mac mini, or
-# GitHub's `xcode-27` pool. ci.yml and codeql.yml call this
+# GitHub's `xcode-27` pool. Every macOS job comes through here -- ci.yml's
+# packages, app and project-drift (WP-114), and CodeQL -- so none waits on
+# a GitHub macOS label of its own. ci.yml and codeql.yml call this
 # (`uses: ./.github/workflows/route-macos.yml`), so the rule lives here
 # once.
 #
