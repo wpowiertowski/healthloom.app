@@ -49,6 +49,20 @@ final class AIModelsUITests: XCTestCase {
         )
     }
 
+    /// Waits until the element is hittable -- e.g. a row control again
+    /// after a sheet over it finished dismissing.
+    @MainActor
+    private func waitUntilHittable(_ element: XCUIElement, timeout: TimeInterval = 10) {
+        let expectation = XCTNSPredicateExpectation(
+            predicate: NSPredicate(format: "hittable == true"),
+            object: element
+        )
+        XCTAssertEqual(
+            XCTWaiter.wait(for: [expectation], timeout: timeout), .completed,
+            "waiting for \(element) to become hittable"
+        )
+    }
+
     /// Scrolls until the element is hittable (exists + visible +
     /// enabled), not merely existing: row controls near the screen bottom
     /// exist while still tucked under the tab bar, and taps there hit the
@@ -157,9 +171,29 @@ final class AIModelsUITests: XCTestCase {
         anyElement["aimodels.key.cancel"].tap()
         XCTAssertFalse(anyElement["aimodels.key.sheet"].waitForExistence(timeout: 2))
         XCTAssertEqual((toggle.value as? String), "0")
+        // WP-111: on a slow CI VM (run 49432600765) this re-tap once brought
+        // no sheet back within 12 s, cause unknown. The app is ruled out for
+        // a sheet asked for mid-dismissal (AIModelsSheetRaceTests), and the
+        // 2 s absence check above already lets the dismissal finish; the
+        // hittable wait just states the precondition. If it happens again,
+        // the failure below says whether a second tap brings the sheet (the
+        // first tap was lost) or not (the screen is stuck).
+        waitUntilHittable(toggle)
         tapToggle(toggle)
         XCTAssertFalse(anyElement["aimodels.consent.sheet"].waitForExistence(timeout: 2))
-        XCTAssertTrue(anyElement["aimodels.key.sheet"].waitForExistence(timeout: 10))
+        let keySheet = anyElement["aimodels.key.sheet"]
+        if !keySheet.waitForExistence(timeout: 10) {
+            let hittable = toggle.isHittable
+            let value = String(describing: toggle.value)
+            tapToggle(toggle)
+            let secondTapWorked = keySheet.waitForExistence(timeout: 10)
+            XCTFail(
+                "key sheet did not come back after the re-tap (toggle hittable: \(hittable), value: \(value)); "
+                    + (secondTapWorked
+                        ? "a second tap brought it, so the first tap was lost or its request was cleared"
+                        : "a second tap didn't either, so the screen is stuck")
+            )
+        }
 
         // The scenario's validator accepts any key: save stores and enables.
         let field = app.secureTextFields["aimodels.key.field"]
