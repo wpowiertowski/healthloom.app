@@ -168,7 +168,7 @@ whose log holds a warning.
 
 - iOS 27 or later
 - Xcode 27 or later, on an Apple Silicon Mac (to build from source). In CI, the
-  package `swift test` jobs and the app-scheme job run on GitHub's `xcode-27`
+  package `swift test` job and the app-scheme job run on GitHub's `xcode-27`
   runner image (Xcode 27, iOS 27 simulators), the only one that carries Xcode 27
   so far, or on the owner's self-hosted Mac mini (a throwaway Tart VM per job,
   set up from the owner's private `mac-runner` repo)

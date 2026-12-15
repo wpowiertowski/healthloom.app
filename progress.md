@@ -8445,8 +8445,8 @@ Mac on 2026-12-14.
   tested (`-warnings-as-errors`, plus `no-compiler-warnings.sh` on each log). It runs every
   package even after one fails, and exits 1 if any did. `make test`, `make clean` (`--list`)
   and CI's single `swift test (packages)` job all use it. That job replaces the five-job
-  matrix: one cache across `Packages/*/.build`, keyed on every `Package.resolved`, and a
-  30-minute timeout.
+  matrix: one cache across `Packages/*/.build`, keyed on the packages' manifests, sources and
+  tests (see review round 1, F1), and a 30-minute timeout. The logs are uploaded when the job fails.
 - **The app job picks its simulator with `scripts/pinned-simulator-udid.sh`,** the script
   `make test` uses. The result is a pinned iPhone model on the iOS 27.0 runtime, or a loud
   failure listing what is available. CI's own list (no runtime) is gone.
@@ -8469,3 +8469,22 @@ Mac on 2026-12-14.
   - a compiler warning in one package's log: that package fails, the rest run.
 - `scripts/pinned-simulator-udid.sh` picks iPhone 18 Pro on iOS 27.0 locally.
 - The full `make test` runs in the pre-commit hook.
+
+**Review round 1 (all taken; no blocker, high or medium):**
+- **F1:** the package cache key hashed `Package.resolved`, which no package has (none has a remote
+  dependency). The key never changed, so after the first run every run was an exact hit, and an
+  exact hit never saves: one stale `.build` was restored for good. This was true of the old
+  per-package keys too. The key now hashes each package's `Package.swift`, `Sources` and `Tests`.
+  A change saves a fresh cache, and the previous one still seeds the build by prefix.
+- **F2:** the pin script's error no longer mentions CI's deleted copy of the model list.
+- **F3:** a missing pinned simulator gets an `::error::` annotation again (the shared script
+  prints a plain `error:`).
+- **F4:** a blank label (`[" "]`, a tab) also falls back.
+- **F5:** "package jobs" now reads "package job" wherever it describes the present: ci.yml,
+  AGENTS.md §1.1, the README, the plan, and a CoachKit comment.
+- **F6:** both launch-guard steps take their package folders from
+  `scripts/swift-test-packages.sh --list`.
+- **Also:** the package logs are uploaded as an artifact when the job fails.
+
+Checks: the workflows parse; the label check falls back for `[" "]` and a tab label and
+for the earlier classes; the guards' folder list resolves to the five existing `Sources`.

@@ -11,7 +11,8 @@ this file is its enforceable distillate plus build policy.
    per first-party target in `project.yml` (covers Xcode-GUI builds),
    on the `make test` xcodebuild command line, in the CI app job, and
    `-Xswiftc -warnings-as-errors` on every per-package `swift test` run
-   (local `Makefile`, CI package jobs).
+   (`scripts/swift-test-packages.sh`, shared by the `Makefile` and the CI
+   package job).
 2. **Builds and tests must be error- AND warning-free.** A green suite with
    a warning in the log is red. Prove it: `grep 'warning:'` on the build
    log returns zero compiler warnings before reporting done. `make test` and

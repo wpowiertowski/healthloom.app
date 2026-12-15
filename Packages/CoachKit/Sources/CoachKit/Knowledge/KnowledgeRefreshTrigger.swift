@@ -24,7 +24,7 @@
 // proxy -- Xcode 26.4.1 ships Swift 6.3.1, Xcode 27 beta ships Swift 6.4, so
 // today this exactly (if a little coincidentally) tracks "is the iOS 27 SDK
 // available." Revisit alongside WP-38's toolchain-finalization checklist
-// item once package `swift test` jobs also move to an Xcode 27+ image --
+// item once the package `swift test` job also moves to an Xcode 27+ image --
 // this guard can come off entirely once Xcode 26.4.1 support is dropped.
 //
 // `KnowledgeRefreshThrottle.shouldFire` (the actual "at most hourly" rule)

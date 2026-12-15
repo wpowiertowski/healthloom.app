@@ -17,6 +17,6 @@ for name in "iPhone 18 Pro" "iPhone 18 Pro Max" "iPhone 17 Pro" "iPhone 17 Pro M
 		exit 0
 	fi
 done
-echo "error: none of the pinned iPhone models is available on the iOS 27.0 runtime. Snapshot references are recorded on one model (HealthLoomTests/SnapshotAssert.swift), so this must not fall back to whatever simctl lists first -- CI pins the same list. Install one, or add the model here (CI and make use this list) and re-record. Available:" >&2
+echo "error: none of the pinned iPhone models is available on the iOS 27.0 runtime. Snapshot references are recorded on one model (HealthLoomTests/SnapshotAssert.swift), so this must not fall back to whatever simctl lists first. Install one, or add the model here (CI and make use this list) and re-record. Available:" >&2
 printf '%s\n' "$avail" >&2
 exit 1
