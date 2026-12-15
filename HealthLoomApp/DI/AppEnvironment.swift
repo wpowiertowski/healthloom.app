@@ -71,9 +71,11 @@ final class AppEnvironment {
 
     /// The coach tiers live in a production build. WP-85: Claude is live
     /// (BYO key, consent-gated like every off-device tier); PCC waits on its
-    /// entitlement. WP-115: Google's data disclosure names every off-device
-    /// tier that can receive Google-derived data (`GoogleDataDisclosure.uses`),
-    /// so a tier added here must be added there -- a test pins the pair.
+    /// entitlement. WP-115: Google's data disclosure promises that the coach's
+    /// data reaches a cloud AI provider only after the user chooses it and
+    /// agrees (`GoogleDataDisclosure.uses`), so every off-device tier here
+    /// must ask for consent naming its destination (`TierConsentCopy`) -- a
+    /// test checks each one. Name a new provider in the privacy policy too.
     static let productionLiveTiers: Set<ModelTier> = [.onDevice, .claude]
 
     /// WP-15 (implementation-plan.md): every type the historical-backfill

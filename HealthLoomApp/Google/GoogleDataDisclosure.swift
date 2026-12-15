@@ -43,12 +43,15 @@ enum GoogleDataDisclosure {
     static let accountLine = "Your Google account's email address, only to check it's a personal account"
     static let usesHeading = "How it's used"
 
-    /// One line per use. The coach line names the only third party any of
-    /// this data can reach, and the user action it takes.
+    /// One line per use. The coach line says where else this data can go --
+    /// a cloud AI provider -- and the user action it takes. It names no
+    /// vendor (owner, 2026-12-15: more providers will come): each provider's
+    /// own consent sheet in Settings names its destination before anything
+    /// is sent (`TierConsentCopy`), and the privacy policy lists them.
     static let uses: [String] = [
         "Copied into Apple Health on this iPhone, where you decide which other apps can read it.",
         "Shown in HealthLoom: your summaries, readiness, trends and activities.",
-        "The AI coach runs on this iPhone. The data it looks up goes to Anthropic only if you turn on Claude in Settings and agree there, using your own key.",
+        "The AI coach runs on this iPhone. The data it looks up goes to a cloud AI provider only if you choose one in Settings and agree to what it receives.",
         "Read-only: HealthLoom never changes your Google data, has no servers of its own, and never uses your data for ads or sells it.",
     ]
 

@@ -8869,3 +8869,12 @@ Dashboard UI tests. The build has no compiler warnings.
 
   > Decided (owner): past saved data is irrelevant while the owner is the only tester; only
   > forward-looking behaviour matters. Readings synced before WP-115 need nothing.
+
+**Vendor-neutral coach line** (owner, 2026-12-15: other AI providers will come):
+- The disclosure no longer names Anthropic. It reads: "The data it looks up goes to a cloud
+  AI provider only if you choose one in Settings and agree to what it receives."
+- Each provider's consent sheet (`TierConsentCopy`) still names its destination before
+  anything is sent, and the privacy policy lists the providers.
+- The pin is now `everyLiveCloudTierAsksConsentNamingItsDestination`: every off-device tier in
+  `productionLiveTiers` must require consent and have a consent sheet with a destination.
+  It is mutation-checked: an empty Claude destination fails it.

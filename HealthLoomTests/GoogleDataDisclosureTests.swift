@@ -67,15 +67,15 @@ private func decline(_ presenter: GoogleDisclosurePresenter) {
 @MainActor
 struct GoogleDataDisclosureTests {
     // pin -- catches: the disclosure losing a use Google's policy needs named --
-    // the copy into Apple Health, the in-app analysis, or the one third
-    // party (Anthropic) the coach can send data to, and the user action
-    // that gates it.
-    @Test func theDisclosureNamesEveryUseAndTheOneThirdParty() {
+    // the copy into Apple Health, the in-app analysis, or the cloud AI
+    // providers the coach can send data to and the user action that gates
+    // it.
+    @Test func theDisclosureNamesEveryUseAndWhereElseDataCanGo() {
         #expect(GoogleDataDisclosure.lead.contains("Apple Health"))
         #expect(GoogleDataDisclosure.lead.contains("AI coach"))
         let uses = GoogleDataDisclosure.uses.joined(separator: " ")
         #expect(uses.contains("Apple Health"))
-        #expect(uses.contains("Anthropic"))
+        #expect(uses.contains("cloud AI provider"))
         #expect(uses.contains("agree"))
         #expect(uses.contains("Read-only"))
     }
@@ -219,13 +219,17 @@ struct RequestedGoogleScopesTests {
     }
 
     // catches (WP-115 review F4): an off-device coach tier going live
-    // without the disclosure naming where Google-derived data can go. When
-    // this fails, name the new tier in `GoogleDataDisclosure.uses`, then add
-    // it here.
-    @Test func theDisclosureNamesEveryLiveOffDeviceTier() {
+    // without asking for consent that names its destination -- the
+    // disclosure promises Google-derived data reaches a cloud AI provider
+    // only after the user chooses it and agrees to what it receives.
+    @Test @MainActor func everyLiveCloudTierAsksConsentNamingItsDestination() {
         let offDevice = AppEnvironment.productionLiveTiers.filter { !$0.runsOnDevice }
-        #expect(offDevice == [.claude])
-        #expect(GoogleDataDisclosure.uses.joined(separator: " ").contains("Anthropic"))
+        #expect(!offDevice.isEmpty)
+        for tier in offDevice {
+            #expect(tier.requiresConsent)
+            let destination = TierConsentCopy.forTier(tier)?.destination ?? ""
+            #expect(!destination.isEmpty, "\(tier) has no consent sheet naming where data goes")
+        }
     }
 
     // catches: ECG or irregular-rhythm scopes requested again -- in a
