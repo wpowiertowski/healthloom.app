@@ -343,19 +343,38 @@ nonisolated enum ActivitySeriesBuilder {
         return samples.indices.filter { !dropped.contains($0) }.map { samples[$0] }
     }
 
+    /// A gap shorter than this between two of a workout's minutes counts as
+    /// covered (WP-112). Still minutes aren't written any more (a zero
+    /// running total is `MappedDecision.empty`), so a walk's stops at a
+    /// light or a pause leave gaps that are no movement, not missing data.
+    /// A gap this long or longer -- a stretch another device recorded, say --
+    /// still counts as uncovered.
+    ///
+    /// > Decided (owner, WP-112): bridge stops under 5 minutes.
+    static let bridgedStop: TimeInterval = 5 * 60
+
     /// The share of `start ..< end` that `parts` cover, counting time two
-    /// parts share once.
+    /// parts share once, and a gap under `bridgedStop` between two parts as
+    /// covered. A gap before the first part or after the last is never
+    /// bridged: there the minutes may really be missing (a stream still
+    /// catching up, an edge another device recorded).
     static func coverage(of parts: [ActivitySample], from start: Date, to end: Date) -> Double {
         let span = end.timeIntervalSince(start)
         guard span > 0 else { return parts.isEmpty ? 0 : 1 }
         var covered = 0.0
         var reach = start
+        var coveredAny = false
         for part in parts.sorted(by: { $0.start < $1.start }) {
             let from = max(part.start, reach)
             let to = min(part.end, end)
             if to > from {
+                let gap = from.timeIntervalSince(reach)
+                if coveredAny, gap > 0, gap < bridgedStop {
+                    covered += gap
+                }
                 covered += to.timeIntervalSince(from)
                 reach = to
+                coveredAny = true
             }
         }
         return covered / span

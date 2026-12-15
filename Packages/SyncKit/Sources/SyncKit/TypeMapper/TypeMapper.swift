@@ -192,6 +192,7 @@ public enum TypeMapper {
         // pinned to **drop** -- a negative step count cannot exist, so write
         // nothing rather than garbage into Apple Health.
         guard count >= 0 else { return .skip }
+        guard count > 0 else { return .empty }  // WP-112: a still minute, nothing to write
         return .quantity(
             MappedQuantitySample(
                 healthKitIdentifier: "HKQuantityTypeIdentifierStepCount",
@@ -255,6 +256,7 @@ public enum TypeMapper {
         guard let meters = point.values["distance"] else { return .skip }
         guard point.end >= point.start else { return .skip }
         guard meters >= 0 else { return .skip }
+        guard meters > 0 else { return .empty }  // WP-112: a still minute, nothing to write
         return .quantity(
             MappedQuantitySample(
                 healthKitIdentifier: "HKQuantityTypeIdentifierDistanceWalkingRunning",
@@ -277,6 +279,7 @@ public enum TypeMapper {
         guard let count = point.values["count"] else { return .skip }
         guard point.end >= point.start else { return .skip }
         guard count >= 0 else { return .skip }
+        guard count > 0 else { return .empty }  // WP-112: a still minute, nothing to write
         return .quantity(
             MappedQuantitySample(
                 healthKitIdentifier: "HKQuantityTypeIdentifierFlightsClimbed",
@@ -303,6 +306,7 @@ public enum TypeMapper {
         guard let kcal = point.values["kcal"] else { return .skip }
         guard point.end >= point.start else { return .skip }
         guard kcal >= 0 else { return .skip }
+        guard kcal > 0 else { return .empty }  // WP-112: a still minute, nothing to write
         return .quantity(
             MappedQuantitySample(
                 healthKitIdentifier: "HKQuantityTypeIdentifierActiveEnergyBurned",

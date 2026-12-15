@@ -822,6 +822,33 @@ nonisolated struct StubWatchPriorityPreference: WatchPriorityPreferenceReading {
         #expect(SyncLogTextExporter.export([entry], generatedAt: Self.fixedNow).contains(skipped))
     }
 
+    // catches (WP-112): a still minute written to Apple Health (the owner's
+    // "0 cm" entries), or counted as skipped -- the sync log would then
+    // report hundreds of "skipped" points a day for ordinary still time.
+    @Test func aZeroMinuteIsNeitherWrittenNorSkipped() async throws {
+        let logStore = SyncLogStore(persistence: NullSyncLogPersistence())
+        let recorder = SyncEngineLogRecorder(store: logStore, clock: TestSyncClock(Self.fixedNow))
+        let harness = try Self.makeHarness(windows: [], runRecorder: recorder)
+        let still = TypeMapperFixtures.stepsPoint(
+            id: "steps-still-1", start: Self.at("10:15:00"), end: Self.at("10:16:00"), count: 0
+        )
+        let walking = TypeMapperFixtures.stepsPoint(
+            id: "steps-walking-1", start: Self.at("10:16:00"), end: Self.at("10:17:00"), count: 96
+        )
+        harness.mock.setPage(type: .steps, pageToken: nil, page: Page(points: [still, walking], nextPageToken: nil))
+
+        let outcome = await harness.engine.sync(type: .steps)
+
+        #expect(outcome.status == .ok)
+        #expect(outcome.itemCount == 2)
+        #expect(outcome.skippedCount == 0)
+        let written = harness.store.savedBatches.flatMap { $0 }.compactMap { $0 as? HKQuantitySample }
+        #expect(written.count == 1)
+        #expect(written.first?.quantity.doubleValue(for: .count()) == 96)
+        let entry = try #require(await logStore.recentEntries().first)
+        #expect(entry.skippedText == nil)
+    }
+
     // MARK: - Concurrent types share one resolver without sharing runs
 
     @Test func secondTypeBeginRunDoesNotWipeFirstTypesInFlightRun() async throws {

@@ -77,7 +77,7 @@ import Testing
                 for constituent in meal.constituents {
                     #expect(constituent.end >= constituent.start)
                 }
-            case .localOnly, .skip:
+            case .localOnly, .skip, .empty:
                 continue
             }
         }

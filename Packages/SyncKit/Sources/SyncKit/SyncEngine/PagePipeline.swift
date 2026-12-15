@@ -24,9 +24,10 @@ import GoogleHealthClient
 import HealthKit
 import SwiftData
 
-/// What one page produced: the count contract is WP-09's, unchanged —
-/// one Google data point contributes exactly once (written, upserted, or
-/// skipped); a multi-sample expansion still counts one.
+/// What one page produced: the count contract is WP-09's — one Google
+/// data point contributes exactly once (written, upserted, skipped, or,
+/// since WP-112, empty: a zero running total with nothing to write); a
+/// multi-sample expansion still counts one.
 nonisolated struct PageProcessing: Sendable {
     /// External IDs newly written to HealthKit this page (count only —
     /// the shared set already absorbed them; see `processPage`).
@@ -36,8 +37,11 @@ nonisolated struct PageProcessing: Sendable {
     var localOnlyPoints: [GoogleDataPoint]
     var workoutCount: Int
     var skipCount: Int
+    /// Zero running totals (WP-112): processed, nothing written, and not
+    /// skips -- the sync log's "skipped" means implausible or incomplete.
+    var emptyCount: Int = 0
     var itemCount: Int {
-        writtenCount + workoutCount + localOnlyPoints.count + skipCount
+        writtenCount + workoutCount + localOnlyPoints.count + skipCount + emptyCount
     }
 }
 
@@ -213,6 +217,7 @@ nonisolated struct PagePipeline: Sendable {
         var writtenCount = 0
         var localOnlyPoints: [GoogleDataPoint] = []
         var skipCount = 0
+        var emptyCount = 0
         var workoutCount = 0
 
         for point in points {
@@ -310,6 +315,8 @@ nonisolated struct PagePipeline: Sendable {
                 localOnlyPoints.append(point)
             case .skip:
                 skipCount += 1
+            case .empty:
+                emptyCount += 1
             }
         }
 
@@ -321,7 +328,8 @@ nonisolated struct PagePipeline: Sendable {
             writtenCount: writtenCount,
             localOnlyPoints: localOnlyPoints,
             workoutCount: workoutCount,
-            skipCount: skipCount
+            skipCount: skipCount,
+            emptyCount: emptyCount
         )
     }
 

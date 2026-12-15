@@ -8534,6 +8534,52 @@ no key sheet came back within 12 s. The same test passed on wp-109 and on every 
 - The hardened UI test passed 10 of 10 locally (before the second-tap diagnostic). The full
   `make test` runs in the pre-commit hook.
 
+## WP-112 — No "0 cm" entries in Apple Health: a still minute writes nothing
+
+The owner's screenshot of Apple Health's walking distance showed a HealthLoom entry for every
+minute, most of them "0 cm". The Fitbit sends a point for each minute, including still ones, and
+each became a sample.
+
+> Decided (owner): skip the zero entries now. Merging each walk's minutes into one entry is
+> deferred: HealthLoom's own activity lines and the coach's workout detail read those minutes
+> back from Apple Health, so merging would flatten them too.
+
+- **`MappedDecision.empty` / `MappedObject.empty`:** a running total that recorded nothing over
+  its interval. Steps, distance, active energy and floors return it for a zero reading.
+  - Negative values stay `.skip` (bad data).
+  - The page pipeline counts `.empty` points as processed (`emptyCount`), never as skipped. The
+    sync log's "N skipped" means implausible or incomplete data, and still minutes are neither.
+  - The conflict resolver and the test doubles pass `.empty` through.
+- **WP-106's coverage rule.** With still minutes no longer written, a walk's stops leave gaps.
+  `ActivitySeriesBuilder.coverage` now counts a gap shorter than `bridgedStop` (5 minutes)
+  between two minutes as covered, so a walk with pauses keeps its minute line instead of a ramp
+  to its total.
+  - The gap before the first minute and after the last is never bridged: there the minutes may
+    really be missing.
+  - A gap of 5 minutes or more, such as a stretch another device recorded, stays uncovered.
+
+  > Decided (owner): bridge stops under 5 minutes.
+- **History is unchanged:** zero samples already in Apple Health stay.
+
+**Tests:**
+- **Mapper:** zero is `.empty` for all four types, and the smallest positive reading still writes.
+  `.empty` survives `map(_:)`. The two old "zero is accepted" pins are replaced.
+- **Sync engine:** a zero minute is neither written nor skipped, and the log shows no "skipped".
+- **Coverage:**
+  - a 4-minute stop counts as covered;
+  - exactly 5 minutes stays uncovered;
+  - the gap before the first minute isn't bridged.
+
+  The R2-F3 end-clip test now uses a 9.5-minute gap, so it keeps testing the clip.
+- **Mutation-checked:**
+  - distance zero written, energy zero written, and steps zero skipped each fail a mapper test;
+  - `.empty` also counted as a skip fails the engine test;
+  - no bridging, a 5-minute gap bridged, and the leading gap bridged each fail their coverage
+    test.
+
+SyncKit: 411 tests pass. ActivitySeriesTests: 28 pass. The full `make test` runs in the
+pre-commit hook.
+
 ## WP-114 — The drift job goes through the route like every other macOS job
 
 The *XcodeGen Drift* job was the only one in CI that asked for GitHub's `macos-26` label

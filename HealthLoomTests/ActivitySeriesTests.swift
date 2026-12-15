@@ -167,11 +167,42 @@ import Testing
     }
 
     // catches (review R2-F3): a minute running past the workout's end
-    // counted beyond it, so 26.5 minutes of 30 pass for 27.
+    // counted beyond it (20.5 minutes of 30 taken for 21). The gap before
+    // that last minute is 9.5 minutes, past `bridgedStop` (WP-112).
     @Test func coverageStopsAtTheWorkoutsEnd() {
         let total = Self.workoutTotal(.steps, 3000)
-        let parts = Self.minutes(.steps, 100, 0..<26) + [Self.sample(.steps, at: 29.5, 100, .fitbit)]
-        #expect(ActivitySeriesBuilder.coverage(of: parts, from: total.start, to: total.end) == 1590.0 / 1800)
+        let parts = Self.minutes(.steps, 100, 0..<20) + [Self.sample(.steps, at: 29.5, 100, .fitbit)]
+        #expect(ActivitySeriesBuilder.coverage(of: parts, from: total.start, to: total.end) == 1230.0 / 1800)
+    }
+
+    // catches (WP-112): a walk with a stop drawn as a straight ramp to its
+    // total. Still minutes aren't written any more, so a 4-minute stop
+    // leaves a gap; under `bridgedStop` it counts as covered and the line
+    // keeps the minutes.
+    @Test func aShortStopInsideAWorkoutCountsAsCovered() throws {
+        let walk = Self.minutes(.distance, 125, 0..<10) + Self.minutes(.distance, 125, 14..<30)
+        let samples = [Self.workoutTotal(.distance, 3500)] + walk
+        #expect(ActivitySeriesBuilder.coverage(of: walk, from: Self.start, to: Self.start.addingTimeInterval(1800)) == 1)
+        let line = try #require(ActivitySeriesBuilder.series(samples, from: Self.start, to: Self.end, units: .metric).first?.lines.first)
+        #expect(line.summary == .cumulative(total: 3.25))
+    }
+
+    // catches (WP-112): a gap of `bridgedStop` or longer -- a stretch
+    // another device recorded -- bridged, so the minutes are drawn and that
+    // stretch's amount goes missing. Exactly 5 minutes stays a gap.
+    @Test func aGapOfFiveMinutesStaysUncovered() throws {
+        let walk = Self.minutes(.distance, 125, 0..<10) + Self.minutes(.distance, 125, 15..<30)
+        #expect(ActivitySeriesBuilder.coverage(of: walk, from: Self.start, to: Self.start.addingTimeInterval(1800)) == 1500.0 / 1800)
+        let samples = [Self.workoutTotal(.distance, 3500)] + walk
+        let line = try #require(ActivitySeriesBuilder.series(samples, from: Self.start, to: Self.end, units: .metric).first?.lines.first)
+        #expect(line.summary == .cumulative(total: 3.5))
+    }
+
+    // catches (WP-112): the gap before the first minute bridged. There the
+    // minutes may really be missing (another device recorded the start).
+    @Test func theGapBeforeTheFirstMinuteIsNotBridged() {
+        let late = Self.minutes(.distance, 125, 4..<30)
+        #expect(ActivitySeriesBuilder.coverage(of: late, from: Self.start, to: Self.start.addingTimeInterval(1800)) == 1560.0 / 1800)
     }
 
     // catches (review R2-F3): a sample starting as the workout ends taken
