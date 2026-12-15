@@ -8537,14 +8537,22 @@ no key sheet came back within 12 s. The same test passed on wp-109 and on every 
 ## WP-114 — The drift job goes through the route like every other macOS job
 
 The *XcodeGen Drift* job was the only one in CI that asked for GitHub's `macos-26` label
-directly. On #132 (2026-12-15) it sat queued for 15 minutes without a machine and was cancelled.
-Its re-run queued again, and #132's run and stack #134's merge waited on a 10-second check. The
-packages, app and CodeQL jobs already go through `route-macos.yml`.
+directly. On #132 (2026-12-15), GitHub cancelled it after 15 minutes without a machine: "The job
+was not acquired by Runner of type hosted even after multiple attempts", with a macOS arm64
+capacity notice. The re-run was cancelled the same way, so the run failed over a 10-second check
+and held stack #134 (GitHub's stack number for #132 → #133). The packages, app and CodeQL jobs
+already go through `route-macos.yml`.
 
 - `project-drift` now has `needs: route` and `runs-on: ${{ fromJSON(needs.route.outputs.mac) }}`,
   so it runs on the owner's Mac mini when MAC_RUNNER is set and the run is trusted, and on
   `xcode-27` otherwise.
 - `timeout-minutes: 10`, because the Mac runs one job at a time and the job takes seconds.
+- The cost: on the Mac each trusted run boots one more VM (about 30-60 s) and takes one more VM
+  slot from LumiVault, which shares the Mac. That is far less than a hosted-pool wait. Fork PRs
+  and an unset MAC_RUNNER still use GitHub's hosted arm64 `xcode-27` pool, as the other macOS
+  jobs do.
+- Review: approved. Its wording fixes are taken, and README's package stage is no longer called
+  a matrix (stale since WP-111).
 - It needs only macOS, curl and unzip, not Xcode, so it changes no step.
 - The `env` toolchain note in ci.yml and the header of route-macos.yml say the drift job is
   routed too.

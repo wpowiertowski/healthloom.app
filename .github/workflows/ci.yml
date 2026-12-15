@@ -33,10 +33,11 @@ permissions:
 # `xcode-select` (or at scripts/pinned-simulator-udid.sh, for the runtime).
 # GitHub ships Xcode 27 only on the `xcode-27` image
 # (actions/runner-images#14404, still labelled preview); the regular
-# macos-26 image tops out at Xcode 26.6. So both the
-# package job and the app job run there, and the package manifests are at
-# swift-tools-version 6.4. Move both back to the regular image once it
-# carries Xcode 27 (implementation-plan.md "Toolchain note", WP-38).
+# macos-26 image tops out at Xcode 26.6. So the macOS jobs -- packages,
+# app, and since WP-114 project-drift -- run there when they don't run on
+# the Mac, and the package manifests are at swift-tools-version 6.4. Move
+# them back to the regular image once it carries Xcode 27
+# (implementation-plan.md "Toolchain note", WP-38).
 #
 # WP-110: those two macOS jobs, and since WP-114 the project-drift job,
 # can instead run on the owner's self-hosted Mac mini -- one throwaway Tart
@@ -252,9 +253,14 @@ jobs:
   # WP-114: routed like the package and app jobs. On its own `macos-26`
   # label it was the one job that waited for GitHub's shared macOS pool,
   # which ran dry: on #132 it sat queued 15 minutes without a machine
-  # (2026-12-15), so the whole run, and the stack's merge, waited on a
-  # 10-second check. It needs only macOS, curl and unzip, not Xcode, so any
-  # host route-macos.yml picks will do.
+  # (2026-12-15) until GitHub cancelled it ("not acquired by Runner of type
+  # hosted"; a macOS arm64 capacity notice), twice, failing the run over a
+  # 10-second check. It needs only macOS's own tools (git, curl, unzip,
+  # shasum, awk), not a particular Xcode, so any host route-macos.yml picks
+  # will do. On the Mac it costs one VM boot (about 30-60 s) per run, and
+  # one more VM slot shared with LumiVault -- far below a hosted-pool wait.
+  # Untrusted runs (fork PRs) or an unset MAC_RUNNER still fall back to
+  # GitHub's hosted arm64 `xcode-27` pool, as the other macOS jobs do.
   project-drift:
     name: XcodeGen Drift
     needs: route
