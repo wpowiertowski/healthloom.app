@@ -231,7 +231,7 @@ public actor WatchConflictResolver: ConflictFiltering {
                 return .quantities(parts)
             }
 
-        case .category, .correlation, .quantities, .localOnly, .skip:
+        case .category, .correlation, .quantities, .localOnly, .skip, .empty:
             // Sleep, nutrition, local-only and already-resolved decisions
             // are never watch-covered (D13.3 names exactly four stream
             // types; sleep/vitals are Fitbit's job in the target wear

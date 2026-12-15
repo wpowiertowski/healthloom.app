@@ -822,6 +822,88 @@ nonisolated struct StubWatchPriorityPreference: WatchPriorityPreferenceReading {
         #expect(SyncLogTextExporter.export([entry], generatedAt: Self.fixedNow).contains(skipped))
     }
 
+    // catches (WP-112): a still minute written to Apple Health (the owner's
+    // "0 cm" entries), counted as skipped (the log's "skipped" means bad
+    // data), or counted as an item at all (review F1: every run re-pulls 72 h
+    // of still minutes, and the log's "N items" grew by thousands each run).
+    // Also catches the feed's newest point not recorded when it is a still
+    // minute (review F2: the Data tab's "Latest" and Today's zero rows read
+    // it, since still minutes leave no sample).
+    @Test func aStillMinuteIsNeitherWrittenNorCountedButMarksTheFeedFresh() async throws {
+        let logStore = SyncLogStore(persistence: NullSyncLogPersistence())
+        let recorder = SyncEngineLogRecorder(store: logStore, clock: TestSyncClock(Self.fixedNow))
+        let harness = try Self.makeHarness(windows: [], runRecorder: recorder)
+        let walking = TypeMapperFixtures.stepsPoint(
+            id: "steps-walking-1", start: Self.at("10:16:00"), end: Self.at("10:17:00"), count: 96
+        )
+        let still = TypeMapperFixtures.stepsPoint(
+            id: "steps-still-1", start: Self.at("10:17:00"), end: Self.at("10:18:00"), count: 0
+        )
+        let page = Page(points: [walking, still], nextPageToken: nil)
+        harness.mock.setPage(type: .steps, pageToken: nil, page: page)
+
+        let first = await harness.engine.sync(type: .steps)
+
+        #expect(first.status == .ok)
+        #expect(first.itemCount == 1)
+        #expect(first.skippedCount == 0)
+        let written = harness.store.savedBatches.flatMap { $0 }.compactMap { $0 as? HKQuantitySample }
+        #expect(written.count == 1)
+        #expect(written.first?.quantity.doubleValue(for: .count()) == 96)
+        let entry = try #require(await logStore.recentEntries().first)
+        #expect(entry.skippedText == nil)
+        let key = GoogleDataType.steps.filterName
+        let state = try ModelContext(harness.container)
+            .fetch(FetchDescriptor<SyncState>(predicate: #Predicate { $0.dataType == key })).first
+        #expect(state?.latestPointEnd == Self.at("10:18:00"))
+
+        // The same page again: the walking minute is known, the still one
+        // is nothing -- the re-pull counts 0.
+        let second = await harness.engine.sync(type: .steps)
+        #expect(second.itemCount == 0)
+    }
+
+    // catches (WP-112 review F8): the feed's freshness moving backwards --
+    // a run whose newest point is older than the stored one (Google
+    // retracting points, a page cap) overwrote it, and "Latest" aged.
+    @Test func theFeedsNewestPointNeverMovesBackwards() async throws {
+        let harness = try Self.makeHarness(windows: [])
+        let later = TypeMapperFixtures.stepsPoint(
+            id: "steps-later-1", start: Self.at("10:17:00"), end: Self.at("10:18:00"), count: 12
+        )
+        harness.mock.setPage(type: .steps, pageToken: nil, page: Page(points: [later], nextPageToken: nil))
+        _ = await harness.engine.sync(type: .steps)
+
+        let earlier = TypeMapperFixtures.stepsPoint(
+            id: "steps-earlier-1", start: Self.at("09:00:00"), end: Self.at("09:01:00"), count: 0
+        )
+        harness.mock.setPage(type: .steps, pageToken: nil, page: Page(points: [earlier], nextPageToken: nil))
+        _ = await harness.engine.sync(type: .steps)
+
+        let key = GoogleDataType.steps.filterName
+        let state = try ModelContext(harness.container)
+            .fetch(FetchDescriptor<SyncState>(predicate: #Predicate { $0.dataType == key })).first
+        #expect(state?.latestPointEnd == Self.at("10:18:00"))
+    }
+
+    // catches (WP-112): the feed's newest point recorded past the run's own
+    // time -- a day-keyed point can end at tomorrow's midnight, and "Latest"
+    // would then read as later than now.
+    @Test func theFeedsNewestPointIsCappedAtTheRunsTime() async throws {
+        let harness = try Self.makeHarness(windows: [])
+        let pastNow = TypeMapperFixtures.stepsPoint(
+            id: "steps-future-1", start: Self.fixedNow.addingTimeInterval(-60), end: Self.fixedNow.addingTimeInterval(3600), count: 10
+        )
+        harness.mock.setPage(type: .steps, pageToken: nil, page: Page(points: [pastNow], nextPageToken: nil))
+
+        _ = await harness.engine.sync(type: .steps)
+
+        let key = GoogleDataType.steps.filterName
+        let state = try ModelContext(harness.container)
+            .fetch(FetchDescriptor<SyncState>(predicate: #Predicate { $0.dataType == key })).first
+        #expect(state?.latestPointEnd == Self.fixedNow)
+    }
+
     // MARK: - Concurrent types share one resolver without sharing runs
 
     @Test func secondTypeBeginRunDoesNotWipeFirstTypesInFlightRun() async throws {

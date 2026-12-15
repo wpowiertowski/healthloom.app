@@ -17,6 +17,15 @@ public final class SyncState {
     /// High-water mark for incremental sync (architecture.md D3). `nil` = never synced.
     public var lastSyncedAt: Date?
 
+    /// The end of the newest data point an incremental sync received for this
+    /// type, whatever its value (WP-112) -- a still minute counts, though it
+    /// writes nothing to Apple Health. The feed's freshness: the Data tab's
+    /// "Latest" and Today's running-total rows read it, since HealthLoom's
+    /// newest written sample alone goes quiet whenever nothing moves. `nil`
+    /// until a sync after WP-112 receives a point. Optional, so existing
+    /// stores migrate without a default.
+    public var latestPointEnd: Date?
+
     /// Historical-backfill cursor (WP-15, architecture.md D5): walks backward in chunks;
     /// `nil` means backfill hasn't started or has completed to the chosen horizon.
     public var backfillCursor: Date?

@@ -926,11 +926,12 @@ import Testing
             switch mapped {
             case .quantity, .category:
                 return .localOnly
-            case .workout, .correlation, .quantities, .localOnly, .skip:
+            case .workout, .correlation, .quantities, .localOnly, .skip, .empty:
                 // WP-12 added `.workout`; WP-13 added `.correlation`; WP-12b
-                // added `.quantities` (split cumulative samples). This test
-                // predates all three and isn't about them, so it passes them
-                // through unchanged, same as `.localOnly`/`.skip`.
+                // added `.quantities` (split cumulative samples); WP-112
+                // added `.empty` (zero running totals). This test predates
+                // them and isn't about them, so it passes them through
+                // unchanged, same as `.localOnly`/`.skip`.
                 return mapped
             }
         }

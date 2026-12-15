@@ -175,3 +175,22 @@ import Testing
         #expect(summaries[.activeMinutes] == LocalRowSummary(trend: nil, recentCount: 0, lastSample: nil))
     }
 }
+
+// MARK: - "Latest" without still minutes (WP-112)
+
+@Suite("Data tab Latest (WP-112)")
+struct DataTabLatestTests {
+    static let morning = Date(timeIntervalSince1970: 1_797_321_600)
+
+    // catches: "Latest 7 hr. ago" after a quiet night on a current feed
+    // (review F2: still minutes write nothing, so the newest sample is from
+    // last evening) -- or a newer sample hidden behind an older feed point.
+    @Test func latestIsTheLaterOfTheNewestSampleAndTheFeedsNewestPoint() {
+        let evening = Self.morning.addingTimeInterval(-7 * 3600)
+        #expect(DataTrendProvider.latest(ownSampleEnd: evening, feedPointEnd: Self.morning) == Self.morning)
+        #expect(DataTrendProvider.latest(ownSampleEnd: Self.morning, feedPointEnd: evening) == Self.morning)
+        #expect(DataTrendProvider.latest(ownSampleEnd: nil, feedPointEnd: evening) == evening)
+        #expect(DataTrendProvider.latest(ownSampleEnd: evening, feedPointEnd: nil) == evening)
+        #expect(DataTrendProvider.latest(ownSampleEnd: nil, feedPointEnd: nil) == nil)
+    }
+}

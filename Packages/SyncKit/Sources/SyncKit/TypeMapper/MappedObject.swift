@@ -62,6 +62,8 @@ public enum MappedObject: Sendable {
     case workout(MappedWorkout)
     case localOnly
     case skip
+    /// `MappedDecision.empty`: a zero running total, nothing to write (WP-112).
+    case empty
 }
 
 extension TypeMapper {
@@ -75,6 +77,8 @@ extension TypeMapper {
             return .localOnly
         case .skip:
             return .skip
+        case .empty:
+            return .empty
         case .workout(let workout):
             // Pure pass-through -- see `MappedObject.workout`'s doc comment
             // for why this isn't turned into a real `HKWorkout` here.

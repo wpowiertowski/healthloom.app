@@ -224,6 +224,17 @@ struct TodayView: View {
         }
     }
 
+    /// Each type's `latestPointEnd` -- when its Google feed last delivered
+    /// a point, still minutes included (WP-112).
+    static func feedEnds(_ states: [SyncState]) -> [GoogleDataType: Date] {
+        var ends: [GoogleDataType: Date] = [:]
+        for state in states {
+            guard let type = GoogleDataType(rawValue: state.dataType), let end = state.latestPointEnd else { continue }
+            ends[type] = max(ends[type] ?? end, end)
+        }
+        return ends
+    }
+
     /// Last night's HRV is read once and shared by the HRV row and the
     /// readiness score (WP-74: each fetched and averaged it separately).
     private func refresh() async {
@@ -233,7 +244,9 @@ struct TodayView: View {
     }
 
     private func refreshReadings(nightlyHRV: NightlyHRV.Snapshot?) async {
-        readings = await provider.readings(for: preferences.visibleKinds, nightlyHRV: nightlyHRV)
+        readings = await provider.readings(
+            for: preferences.visibleKinds, nightlyHRV: nightlyHRV, feedEnds: Self.feedEnds(syncStates)
+        )
         unavailableKinds = await provider.unavailableKinds(among: preferences.visibleKinds)
     }
 

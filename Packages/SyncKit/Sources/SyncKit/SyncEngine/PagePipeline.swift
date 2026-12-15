@@ -24,9 +24,12 @@ import GoogleHealthClient
 import HealthKit
 import SwiftData
 
-/// What one page produced: the count contract is WP-09's, unchanged —
-/// one Google data point contributes exactly once (written, upserted, or
-/// skipped); a multi-sample expansion still counts one.
+/// What one page produced: the count contract is WP-09's — one Google
+/// data point contributes exactly once (written, upserted, or skipped); a
+/// multi-sample expansion still counts one. A zero running total
+/// (`.empty`, WP-112) contributes nothing, like an already-written point:
+/// each sync re-pulls 72 h of minutes, and counting the still ones would
+/// grow the log's "N items" by thousands every run.
 nonisolated struct PageProcessing: Sendable {
     /// External IDs newly written to HealthKit this page (count only —
     /// the shared set already absorbed them; see `processPage`).
@@ -148,7 +151,10 @@ nonisolated struct PagePipeline: Sendable {
     func processPages(
         knownExternalIDs: Set<String>,
         fetch: @Sendable (String?) async throws -> Page
-    ) async throws -> (total: Int, skipped: Int, localOnly: [GoogleDataPoint], hitPageCap: Bool, known: Set<String>) {
+    ) async throws -> (
+        total: Int, skipped: Int, localOnly: [GoogleDataPoint], hitPageCap: Bool, known: Set<String>,
+        newestPointEnd: Date?
+    ) {
         // Round-7 fix F1: base IDs with STORED split parts, derived
         // once from the queried set (in-page inserts are base IDs,
         // already covered by the base leg — see `isKnown`).
@@ -162,6 +168,9 @@ nonisolated struct PagePipeline: Sendable {
         var token: String? = nil
         var pages = 0
         var hitPageCap = false
+        // WP-112: the end of the newest point Google returned, whatever its
+        // value -- still minutes included, which write nothing.
+        var newestPointEnd: Date?
         while true {
             try Task.checkCancellation()
             if pages >= Self.maxPages {
@@ -170,6 +179,9 @@ nonisolated struct PagePipeline: Sendable {
             }
             do {
                 let page = try await fetch(token)
+                if let end = page.points.map(\.end).max() {
+                    newestPointEnd = max(newestPointEnd ?? end, end)
+                }
                 let processed = try await processPage(page.points, knownExternalIDs: &known, splitBases: splitBases)
                 total += processed.itemCount
                 skipped += processed.skipCount
@@ -181,7 +193,7 @@ nonisolated struct PagePipeline: Sendable {
                 throw PageWalkPartial(total: total, skipped: skipped, localOnly: localOnly, underlying: error)
             }
         }
-        return (total, skipped, localOnly, hitPageCap, known)
+        return (total, skipped, localOnly, hitPageCap, known, newestPointEnd)
     }
 
     /// Maps, conflict-filters, batches, and writes/upserts every point in
@@ -310,6 +322,10 @@ nonisolated struct PagePipeline: Sendable {
                 localOnlyPoints.append(point)
             case .skip:
                 skipCount += 1
+            case .empty:
+                // Nothing to write and nothing to count (WP-112): a still
+                // minute is neither data nor a skip.
+                continue
             }
         }
 

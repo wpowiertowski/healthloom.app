@@ -22,11 +22,28 @@ import Testing
         #expect(TypeMapper.decide(point) == .skip)
     }
 
-    /// Zero steps is a perfectly ordinary reading (an inactive hour) -- only
-    /// *negative* counts are the sensor/data error this rule targets.
-    @Test func zeroStepsIsAccepted() {
-        let point = TypeMapperFixtures.stepsPoint(count: 0)
-        #expect(TypeMapper.decide(point).isQuantity)
+    /// catches (WP-112): a still minute written to Apple Health as a "0 cm"
+    /// / "0 steps" entry -- the Fitbit sends one for every minute nothing
+    /// moved. A zero running total is `.empty` (valid, nothing to write),
+    /// not `.skip`, which the sync log reports as bad data. Negative values
+    /// stay skips; the smallest positive reading is still written.
+    @Test func aZeroRunningTotalIsEmptyNotSkipped() {
+        #expect(TypeMapper.decide(TypeMapperFixtures.stepsPoint(count: 0)) == .empty)
+        #expect(TypeMapper.decide(TypeMapperFixtures.distancePoint(meters: 0)) == .empty)
+        #expect(TypeMapper.decide(TypeMapperFixtures.activeEnergyBurnedPoint(kcal: 0)) == .empty)
+        #expect(TypeMapper.decide(TypeMapperFixtures.floorsPoint(count: 0)) == .empty)
+        #expect(TypeMapper.decide(TypeMapperFixtures.stepsPoint(count: 1)).isQuantity)
+        #expect(TypeMapper.decide(TypeMapperFixtures.distancePoint(meters: 0.01)).isQuantity)
+        #expect(TypeMapper.decide(TypeMapperFixtures.activeEnergyBurnedPoint(kcal: 0.01)).isQuantity)
+        #expect(TypeMapper.decide(TypeMapperFixtures.floorsPoint(count: 1)).isQuantity)
+    }
+
+    /// `map(_:)` carries `.empty` through -- never into a zero-valued sample.
+    @Test func aZeroRunningTotalStaysEmptyThroughMap() {
+        guard case .empty = TypeMapper.map(TypeMapperFixtures.distancePoint(meters: 0)) else {
+            Issue.record("expected .empty")
+            return
+        }
     }
 
     @Test func heartRateZeroIsDropped() {
@@ -72,12 +89,6 @@ import Testing
 
     @Test func negativeDistanceIsDropped() {
         #expect(TypeMapper.decide(TypeMapperFixtures.distancePoint(meters: -1)) == .skip)
-    }
-
-    /// Zero distance is ordinary (no movement in the interval) -- only
-    /// *negative* distance is the sensor/data error this guard targets.
-    @Test func zeroDistanceIsAccepted() {
-        #expect(TypeMapper.decide(TypeMapperFixtures.distancePoint(meters: 0)).isQuantity)
     }
 
     @Test func negativeFloorsIsDropped() {

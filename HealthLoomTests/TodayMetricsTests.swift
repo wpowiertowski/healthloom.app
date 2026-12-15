@@ -486,3 +486,68 @@ struct TodayHRVRowTests {
         #expect(TodayMetricPreferences(defaults: defaults).visibleKinds == [.heart, .steps])
     }
 }
+
+// MARK: - Running totals without still minutes (WP-112)
+
+/// Still minutes write nothing to Apple Health since WP-112, so an empty
+/// sum since midnight no longer means "no data": the row's Google feed says
+/// whether today has been delivered.
+@MainActor
+@Suite("Today running totals (WP-112)")
+struct TodayRunningTotalTests {
+    static let calendar: Calendar = {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = TimeZone(identifier: "UTC") ?? .gmt
+        return calendar
+    }()
+    /// 2026-12-15 09:30 UTC.
+    static let now = Date(timeIntervalSince1970: 1_797_327_000)
+    static var midnight: Date { calendar.startOfDay(for: now) }
+
+    // catches: a row's zero resting on the wrong feed (energy shown as 0
+    // because distance delivered), or a reading row treated as a running total.
+    @Test func eachRunningTotalRowRestsOnItsOwnFeed() {
+        #expect(TodayMetricsProvider.feedType(for: .steps) == .steps)
+        #expect(TodayMetricsProvider.feedType(for: .distance) == .distance)
+        #expect(TodayMetricsProvider.feedType(for: .activeEnergy) == .activeEnergyBurned)
+        for kind in [TodayMetricKind.heart, .hrv, .bloodOxygen, .weight, .sleep] {
+            #expect(TodayMetricsProvider.feedType(for: kind) == nil)
+        }
+    }
+
+    // catches: yesterday's last minute (ending exactly at midnight, or
+    // before) taken for today's feed -- a stalled feed would read 0, not
+    // "No data yet".
+    @Test func aFeedReachesTodayOnlyWithAPointEndingAfterMidnight() {
+        let ends: [GoogleDataType: Date] = [
+            .steps: Self.midnight.addingTimeInterval(7 * 3600),
+            .distance: Self.midnight.addingTimeInterval(-3600),
+            .activeEnergyBurned: Self.midnight,
+        ]
+        #expect(TodayMetricsProvider.feedsReached(since: Self.midnight, feedEnds: ends) == [.steps])
+    }
+
+    // catches: a still morning shown as "No data yet" on a current feed (the
+    // review's F2), a stalled feed shown as 0, a real sum replaced, or -- the
+    // review's F6 -- 0 on a type Apple Health won't let HealthLoom read
+    // (a denied read looks empty, while sync still delivers).
+    @Test func anEmptySumReadsZeroOnlyOnACurrentFeedAppleHealthLetsUsRead() {
+        let sum = TodayMetricReading(value: 1_240, date: Self.now)
+        #expect(TodayMetricsProvider.cumulativeReading(sum: sum, feedReachedToday: false, healthReadable: false, now: Self.now) == sum)
+        #expect(TodayMetricsProvider.cumulativeReading(sum: nil, feedReachedToday: true, healthReadable: true, now: Self.now)
+            == TodayMetricReading(value: 0, date: Self.now))
+        #expect(TodayMetricsProvider.cumulativeReading(sum: nil, feedReachedToday: false, healthReadable: true, now: Self.now) == nil)
+        #expect(TodayMetricsProvider.cumulativeReading(sum: nil, feedReachedToday: true, healthReadable: false, now: Self.now) == nil)
+    }
+
+    // catches: the view reading the wrong field (the sync cursor, which
+    // moves on a run that received nothing), or an unknown row crashing it.
+    @Test func feedEndsComeFromEachRowsNewestPoint() {
+        let steps = SyncState(dataType: GoogleDataType.steps.rawValue, lastSyncedAt: Self.now)
+        steps.latestPointEnd = Self.midnight.addingTimeInterval(3600)
+        let distance = SyncState(dataType: GoogleDataType.distance.rawValue, lastSyncedAt: Self.now)
+        let unknown = SyncState(dataType: "not_a_type")
+        unknown.latestPointEnd = Self.now
+        #expect(TodayView.feedEnds([steps, distance, unknown]) == [.steps: Self.midnight.addingTimeInterval(3600)])
+    }
+}
