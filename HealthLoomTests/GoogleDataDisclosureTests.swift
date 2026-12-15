@@ -219,16 +219,20 @@ struct RequestedGoogleScopesTests {
     }
 
     // catches (WP-115 review F4): an off-device coach tier going live
-    // without asking for consent that names its destination -- the
-    // disclosure promises Google-derived data reaches a cloud AI provider
-    // only after the user chooses it and agrees to what it receives.
+    // without a consent sheet naming its destination, or usable without the
+    // user's consent -- the disclosure promises Google-derived data reaches
+    // a cloud AI provider only after the user chooses it and agrees to what
+    // it receives. (No live cloud tier at all is fine: the loop is empty.)
     @Test @MainActor func everyLiveCloudTierAsksConsentNamingItsDestination() {
-        let offDevice = AppEnvironment.productionLiveTiers.filter { !$0.runsOnDevice }
-        #expect(!offDevice.isEmpty)
-        for tier in offDevice {
-            #expect(tier.requiresConsent)
+        let withoutConsent = ModelCatalog.live(
+            hasConsent: { _ in false },
+            hasKey: { _ in true },
+            liveTiers: AppEnvironment.productionLiveTiers
+        )
+        for tier in AppEnvironment.productionLiveTiers where !tier.runsOnDevice {
             let destination = TierConsentCopy.forTier(tier)?.destination ?? ""
             #expect(!destination.isEmpty, "\(tier) has no consent sheet naming where data goes")
+            #expect(!withoutConsent.isEnabled(tier), "\(tier) is usable without consent")
         }
     }
 

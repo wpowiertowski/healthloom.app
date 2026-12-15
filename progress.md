@@ -8878,3 +8878,9 @@ Dashboard UI tests. The build has no compiler warnings.
 - The pin is now `everyLiveCloudTierAsksConsentNamingItsDestination`: every off-device tier in
   `productionLiveTiers` must require consent and have a consent sheet with a destination.
   It is mutation-checked: an empty Claude destination fails it.
+- Review of this commit (ships):
+  - `tier.requiresConsent` (always true for off-device tiers) and the non-empty check are
+    dropped. With no live cloud tier, the empty loop is correct.
+  - The test now checks the gate behind the promise: `ModelCatalog.live` without consent
+    enables no live cloud tier. It is mutation-checked: dropping `hasConsent` from Claude's
+    gate fails it.
