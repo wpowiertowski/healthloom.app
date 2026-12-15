@@ -190,7 +190,7 @@ final class AIModelsUITests: XCTestCase {
             XCTFail(
                 "key sheet did not come back after the re-tap (toggle hittable: \(hittable), value: \(value)); "
                     + (secondTapWorked
-                        ? "a second tap brought it, so the first tap was lost"
+                        ? "a second tap brought it, so the first tap was lost or its request was cleared"
                         : "a second tap didn't either, so the screen is stuck")
             )
         }

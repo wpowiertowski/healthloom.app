@@ -8507,13 +8507,14 @@ no key sheet came back within 12 s. The same test passed on wp-109 and on every 
 - **The app hypothesis is refuted.** The suspicion was that SwiftUI drops a sheet requested
   while the previous one is still dismissing, leaving the model at `.keyEntry` with nothing
   on screen. The new `AIModelsSheetRaceTests` hosts the real `AIModelsView` in a window:
-  1. It presents the key sheet, dismisses it, and asks for it again 50, 150 or 300 ms later.
-  2. At 50 and 150 ms it first requires that the old sheet is still on screen, so the
-     request lands mid-dismissal.
-  3. Every time, the new sheet presents and the model stays `.keyEntry`.
+  1. It settles the key sheet on screen by either path: straight to key entry, or consent
+     then the `acceptConsent` swap, which is the path the Mac's run took.
+  2. It cancels, waits until UIKit reports the sheet `isBeingDismissed`, and asks again at
+     that moment, the way the toggle does.
+  3. Both times the new sheet settles on screen and the model stays `.keyEntry`.
 
-  3 of 3 runs passed. A delay of 0 ms is left out: nil then `.keyEntry` in one run-loop
-  turn coalesce, so no dismissal happens. No app change.
+  The moment comes from UIKit, not from a sleep, so a loaded machine can't shift what is
+  tested. The cases run `.serialized`. 3 of 3 runs passed. No app change.
 - **The UI test now explains a repeat.** If the sheet doesn't come back, it taps once more
   before failing. The message then says whether a second tap brought the sheet (the first
   tap was lost) or not (the screen is stuck), plus the toggle's hittable state and value.
@@ -8521,11 +8522,14 @@ no key sheet came back within 12 s. The same test passed on wp-109 and on every 
     absence check already lets the dismissal finish (review F1).
   - The `acceptConsent` comment no longer claims the `.consent` → `.keyEntry` swap "keeps one
     live sheet". SwiftUI swaps the sheet for the new item (review F3).
+  - A second tap that brings the sheet means the first tap was lost or its request was
+    cleared (review N3).
 
 **Tests:**
-- `AIModelsSheetRaceTests` (3 cases) is a pin. It catches a presentation change, such as moving
-  off `.sheet(item:)`, that loses a sheet requested mid-dismissal. No production mutant
-  reproduces that drop, so it was not mutation-checked. Its mid-dismissal precondition is what
-  keeps it from passing vacuously.
+- `AIModelsSheetRaceTests` (2 cases) is a pin. It catches a presentation change, or a SwiftUI
+  regression, that loses a sheet requested mid-dismissal or clears the model afterwards.
+  - No production mutant reproduces the drop. Instead, the test's own re-ask was removed:
+    both cases failed on both expectations (4 issues), and the file was restored.
+  - The `isBeingDismissed` precondition is what keeps it from passing without the race.
 - The hardened UI test passed 10 of 10 locally (before the second-tap diagnostic). The full
   `make test` runs in the pre-commit hook.
