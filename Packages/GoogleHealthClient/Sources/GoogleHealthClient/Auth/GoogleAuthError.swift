@@ -37,6 +37,11 @@ nonisolated public enum GoogleAuthError: Error, Sendable, Equatable, CustomStrin
     /// The user dismissed the consent sheet without completing it.
     case consentCancelled
 
+    /// iOS refused to open the consent sheet at all
+    /// (`ASWebAuthenticationSession.start()` returned false), so no answer
+    /// would ever come back (WP-115).
+    case consentUnavailable
+
     /// `GoogleTokenStoring` itself threw (e.g. underlying Keychain failure).
     /// Never carries the underlying error's description, since some
     /// Keychain-layer errors could in principle echo back query parameters.
@@ -57,6 +62,7 @@ nonisolated public enum GoogleAuthError: Error, Sendable, Equatable, CustomStrin
         case .invalidResponse: return "GoogleAuthError.invalidResponse"
         case .invalidRedirect: return "GoogleAuthError.invalidRedirect"
         case .consentCancelled: return "GoogleAuthError.consentCancelled"
+        case .consentUnavailable: return "GoogleAuthError.consentUnavailable"
         case .tokenStorageFailure: return "GoogleAuthError.tokenStorageFailure"
         case .transport(let typeName): return "GoogleAuthError.transport(\(typeName))"
         }

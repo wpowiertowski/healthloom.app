@@ -317,8 +317,9 @@ public actor GoogleAuthManager {
     /// the user granted in an earlier launch. Minting an access token first
     /// fixes that: a refresh response carries the granted `scope`. No stored
     /// credentials, or a failed refresh, leaves it empty -- consent is the
-    /// right answer then anyway.
-    func missingHealthScopesAfterLoadingGrants(from requested: [GoogleDataType.Scope]) async -> Set<GoogleDataType.Scope> {
+    /// right answer then anyway. Public (WP-115) so the app can list the
+    /// missing scopes in Google's required disclosure before asking.
+    public func missingHealthScopesAfterLoadingGrants(from requested: [GoogleDataType.Scope]) async -> Set<GoogleDataType.Scope> {
         if grantedScopes.isEmpty {
             _ = try? await validAccessToken()
         }

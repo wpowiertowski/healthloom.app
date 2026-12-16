@@ -42,7 +42,7 @@ extension TierAvailability {
 
 /// The tier table. Value type with injected seams: the catalog never touches
 /// the Keychain, consent storage, or the model itself -- the app wires those
-/// in (Keychain reads, `IncrementalConsentPresenter`, `AvailabilityGate`),
+/// in (Keychain reads, `TierSettingsStore`, `AvailabilityGate`),
 /// and tests inject fakes. That keeps the gating truth table (key x consent
 /// x availability) a pure unit test on both toolchains.
 public struct ModelCatalog: Sendable {

@@ -8748,3 +8748,139 @@ already go through `route-macos.yml`.
 No other job names a GitHub macOS label: `route` and the launch gates run on `ubuntu-latest`.
 
 To verify in this PR's own CI run: the drift job is routed to the Mac and passes there.
+
+## WP-115 — Google's data disclosure before every consent, and no ECG or irregular-rhythm scopes
+
+Preparing for Google's OAuth verification of the Health API's restricted scopes. The Health
+API Developer and User Data Policy (effective 2026-03-24) requires an in-app disclosure. It
+must appear in normal use, describe the data accessed and how it is used or shared, and
+immediately precede a consent request that takes an affirmative action. The Connect Google
+step said only which account to use.
+
+- **The disclosure** (`HealthLoomApp/Google/GoogleDataDisclosure.swift`) has one copy:
+  - Google's recommended lead sentence.
+  - What HealthLoom reads, one line per requested scope family.
+  - How it's used: copied into Apple Health, shown in the app, the coach (and that data
+    goes to Anthropic only after turning on Claude and agreeing), read-only, no servers,
+    no ads or sale.
+  - The Limited Use statement naming the Google Health API Developer and User Data
+    Policy, and links to HealthLoom's privacy policy and Google's policy.
+  - The button is "Agree & Connect Google".
+- **Every consent is behind it, structurally:**
+  - `GoogleConsentCoordinating.beginConsent(_:)` and `.ensure(_:)` take a
+    `GoogleDataAgreement`, whose initializer is `fileprivate` to the disclosure's Agree
+    button. No path can ask Google for a scope the disclosure didn't list.
+  - Onboarding shows the disclosure inline.
+  - Dashboard's Connect Google and Settings' connect, refresh access and data-type toggles
+    go through `GoogleDisclosurePresenter.requestAccess(to:via:)`. It lists only the
+    scopes the account is missing, shows RootView's sheet for them, and asks nothing when
+    nothing is missing. "Not now" (or swiping the sheet away) asks Google nothing and
+    shows no error.
+  - Settings no longer calls `GoogleAuthManager.ensure` directly, so
+    `IncrementalConsentPresenter` is gone.
+  - `missingHealthScopesAfterLoadingGrants` is public, so the coordinator can say what's
+    missing.
+- **ECG and irregular rhythm notifications are no longer requested.**
+  `SyncPreferences.requestedScopes` holds activity, health metrics, sleep and nutrition.
+  `syncableTypes` (and with it every consent, sync, Settings toggle and the Data tab's
+  local rows) keeps only types under those scopes.
+
+  > Decided (owner, 2026-12-15): drop both for v1. They are among Google's most sensitive
+  > data, HealthLoom could keep them only in the app, and each needs its own justification
+  > in the review. They can return later as a separate scope review.
+
+  Readings already synced stay in the store until Disconnect & wipe.
+- The Data tab's Google panel is now an accessibility container, so its identifier no
+  longer replaces its Connect Google button's.
+- `GoogleDataType.Scope.displayName` is the one scope name, used by Settings' sections and
+  the disclosure.
+
+**Tests:**
+- `GoogleDataDisclosureTests`:
+  - every use and the one third party are named;
+  - the Limited Use statement names the Health API policy;
+  - every requested scope says what it reads;
+  - the button is an agreement;
+  - nothing missing asks nothing;
+  - the disclosure lists only the missing scopes, and a decline asks Google nothing;
+  - a second ask declines the first;
+  - only a real failure shows an error.
+- `RequestedGoogleScopesTests`: ECG and IRN are neither requested nor synced.
+- The SyncPreferences pins are updated to the requested scopes.
+- UI: `testGoogleDisclosurePrecedesEveryConsent` checks the disclosure on onboarding's step
+  and the sheet before the Data tab's connect. Not now leaves the button usable; Agree
+  dismisses the sheet.
+
+**Review round 1** (hold; all taken except F7, F9 open):
+- **F1 (blocker):** `DashboardUITests` still expected ECG and IRN rows. They are now asserted
+  absent, and the dead ECG/IRN seeds are gone.
+- **F2 (high, plausible):**
+  - Checked on the simulator with the real Google client: after Agree, Google's sign-in
+    sheet opens ("Sign in to continue to Healthloom").
+  - Hardened anyway. `GoogleDisclosurePresenter` holds the answer until RootView's
+    `onDismiss` (`sheetDidClose`), so Google's sheet never starts over a closing sheet.
+    A close while a newer request shows is ignored.
+  - A refused `ASWebAuthenticationSession.start()` now throws the new
+    `GoogleAuthError.consentUnavailable` ("Google's sign-in didn't open. Try again.")
+    instead of waiting forever.
+- **F3:** `GoogleDisclosure(scopes:)` owns both `text` and `agreeButton`. The button's
+  initializer is private to the file, so an agreement's scopes are always a disclosure's.
+  The header says what the types can't enforce (showing the text beside the button) and
+  which test checks it.
+- **F4:** two drift pins:
+  - `whatTheDisclosureListsIsWhatIsSynced` pins `syncableTypes` grouped by scope;
+  - `theDisclosureNamesEveryLiveOffDeviceTier` pins `AppEnvironment.productionLiveTiers`
+    (extracted) to Claude as the only off-device tier.
+- **F5:** async tests have a time limit. The redaction test uses a token-shaped failure.
+  The UI test asserts Agree reaches the (stubbed) consent: the connect panel goes.
+- **F6:** `OnboardingConsentResult.problem` is the one wording, redacted, for the Data tab and
+  Settings.
+- **F7 (low, not taken):** a second disclosure request still declines an unanswered first.
+  Merging them would run two Google sheets at once; it needs two Settings toggles within one
+  token refresh on a fresh launch.
+- **F8:** the Data tab's Connect Google keeps Google's full consent
+  (`requestFullConsent(to:via:)`), as before WP-115, so a refresh token left from an earlier
+  install can't connect silently. Settings keeps its incremental path, as before.
+- **F9 (owner decision open):** ECG and IRN readings synced before WP-115 still feed the
+  coach's knowledge profile. They are clinical, so never sent to an AI.
+- **F10:**
+  - The stale comments in Settings and the README line are updated.
+  - The disclosure now names the `openid email` account check ("Your Google account's email
+    address, only to check it's a personal account").
+
+Mutation-checked. Each of these fails its test:
+- answering before the sheet closes;
+- a stale close answering a newer request;
+- an unredacted failure;
+- Agree that never reaches Google.
+
+The disclosure, scope and SyncPreferences suites (23 tests) pass, and so do the Onboarding and
+Dashboard UI tests. The build has no compiler warnings.
+
+**Review round 2** (ships):
+- **R1:** `beginConsent` turned every web-session error into `.consentCancelled`, so
+  `.consentUnavailable` never reached the app. It now passes through, and the user sees
+  "Google's sign-in didn't open. Try again."
+- **R2:** onboarding showed a consent failure unredacted. It uses
+  `OnboardingConsentResult.problem`, like the Data tab and Settings.
+- **R3 (nit, known gap):** `answer`'s one-answer guard has no unit test, because a test can't
+  make an agreement. The UI test covers Agree.
+- **F9:**
+
+  > Decided (owner): past saved data is irrelevant while the owner is the only tester; only
+  > forward-looking behaviour matters. Readings synced before WP-115 need nothing.
+
+**Vendor-neutral coach line** (owner, 2026-12-15: other AI providers will come):
+- The disclosure no longer names Anthropic. It reads: "The data it looks up goes to a cloud
+  AI provider only if you choose one in Settings and agree to what it receives."
+- Each provider's consent sheet (`TierConsentCopy`) still names its destination before
+  anything is sent, and the privacy policy lists the providers.
+- The pin is now `everyLiveCloudTierAsksConsentNamingItsDestination`: every off-device tier in
+  `productionLiveTiers` must require consent and have a consent sheet with a destination.
+  It is mutation-checked: an empty Claude destination fails it.
+- Review of this commit (ships):
+  - `tier.requiresConsent` (always true for off-device tiers) and the non-empty check are
+    dropped. With no live cloud tier, the empty loop is correct.
+  - The test now checks the gate behind the promise: `ModelCatalog.live` without consent
+    enables no live cloud tier. It is mutation-checked: dropping `hasConsent` from Claude's
+    gate fails it.
