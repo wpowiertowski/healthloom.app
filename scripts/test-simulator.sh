@@ -26,8 +26,8 @@ set -eu
 prefix="HealthLoom test"
 
 delete_device() {
-	xcrun simctl shutdown "$1" >/dev/null 2>&1 || true
-	xcrun simctl delete "$1"
+	xcrun simctl shutdown "$1" </dev/null >/dev/null 2>&1 || true
+	xcrun simctl delete "$1" </dev/null >/dev/null
 }
 
 case "${1:-}" in
@@ -56,6 +56,10 @@ for runtime, devices in json.load(sys.stdin)["devices"].items():
 	fi
 	set -- $ids
 	udid=$(xcrun simctl create "$prefix $owner" "$1" "$2")
+	# Until the run has the UDID (and its own EXIT trap), an interrupt here
+	# would leave a booted simulator nobody owns -- the shape of the
+	# 2026-12-14 crash loop. Delete it on the way out (WP-116 review F1).
+	trap 'delete_device "$udid" || true; exit 1' INT TERM HUP
 	echo "==> fresh test simulator: $udid ($1, $2); booting" >&2
 	# Boot it and wait until it has finished booting, as CI's app job does.
 	# A never-booted device is still setting itself up on its first boot,
@@ -67,6 +71,7 @@ for runtime, devices in json.load(sys.stdin)["devices"].items():
 		delete_device "$udid" || true
 		exit 1
 	fi
+	trap - INT TERM HUP
 	echo "$udid"
 	;;
 delete)

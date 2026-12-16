@@ -8930,3 +8930,18 @@ the model they were recorded on.
     `OnboardingUITests`, and left no simulator behind.
   - The trial's note listed one first-boot crash of a system service
     (SettingsSearchReindexService). It's Apple's, not HealthLoom's, so we keep watching.
+- The full suite passed in the hook on the fresh simulator (9bf75ea). The run's note listed one
+  first-boot SettingsSearchReindexService crash, and PosterBoard reports stayed at 124.
+
+**Review round 1** (ship after F1; all taken):
+- **F1 (medium):** an interrupt during `create`'s boot left a booted simulator nobody owned.
+  `create` now deletes it on INT, TERM or HUP until it hands the UDID to the run. Checked by
+  hand: SIGTERM mid-boot makes `create` exit 1, and no simulator is left.
+- **F2:** ci.yml's simulator comment and `pinned-simulator-udid.sh`'s header say local runs use a
+  fresh copy of the pinned model and runtime.
+- **F3:** the trap's `crashes` and `delete` calls get `DEVELOPER_DIR` like `create`.
+- **F4:** the Makefile now says "deleted on exit or interrupt", and that a killed run's
+  simulator is deleted by the next run's `create`.
+- **F5:** `delete_device` keeps simctl's stdin and stdout out of the captured UDID and the sweep's
+  pipe.
+- **F6:** `make clean`'s `simctl uninstall booted` is noted as being for the dev simulator.
