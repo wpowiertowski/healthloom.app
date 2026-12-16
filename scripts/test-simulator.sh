@@ -59,7 +59,10 @@ for runtime, devices in json.load(sys.stdin)["devices"].items():
 	# Until the run has the UDID (and its own EXIT trap), an interrupt here
 	# would leave a booted simulator nobody owns -- the shape of the
 	# 2026-12-14 crash loop. Delete it on the way out (WP-116 review F1).
-	trap 'delete_device "$udid" || true; exit 1' INT TERM HUP
+	# PIPE too: if only the run's shell was killed (a SIGTERM to make alone
+	# reaches the recipe shell, not this script), handing over the UDID
+	# writes into a dead pipe (review F7).
+	trap 'delete_device "$udid" || true; exit 1' INT TERM HUP PIPE
 	echo "==> fresh test simulator: $udid ($1, $2); booting" >&2
 	# Boot it and wait until it has finished booting, as CI's app job does.
 	# A never-booted device is still setting itself up on its first boot,
@@ -71,8 +74,13 @@ for runtime, devices in json.load(sys.stdin)["devices"].items():
 		delete_device "$udid" || true
 		exit 1
 	fi
-	trap - INT TERM HUP
+	# The run that asked is gone: nobody would delete this one.
+	if ! kill -0 "$owner" 2>/dev/null; then
+		delete_device "$udid" || true
+		exit 1
+	fi
 	echo "$udid"
+	trap - INT TERM HUP PIPE
 	;;
 delete)
 	delete_device "${2:?usage: $0 delete <udid>}"

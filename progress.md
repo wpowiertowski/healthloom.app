@@ -8945,3 +8945,13 @@ the model they were recorded on.
 - **F5:** `delete_device` keeps simctl's stdin and stdout out of the captured UDID and the sweep's
   pipe.
 - **F6:** `make clean`'s `simctl uninstall booted` is noted as being for the dev simulator.
+
+**Review round 2** (signed off; optional items taken):
+- **F7:** a SIGTERM to make alone kills only the recipe shell. `create` never saw a signal and
+  would boot a device nobody owned.
+  - `create` now traps PIPE as well, so handing the UDID to a dead pipe deletes the device.
+  - It also checks that its owner is still alive before handing over.
+  - The trap is cleared only after the hand-over.
+  - Checked by hand: a dead owner exits 1 and leaves nothing; a live owner gets its UDID.
+- The ci.yml comment's sentence order is fixed.
+- The full hook run on 2b72d8c passed, and PosterBoard reports stayed at 124.
