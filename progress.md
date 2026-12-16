@@ -8884,3 +8884,49 @@ Dashboard UI tests. The build has no compiler warnings.
   - The test now checks the gate behind the promise: `ModelCatalog.live` without consent
     enables no live cloud tier. It is mutation-checked: dropping `hasConsent` from Claude's
     gate fails it.
+
+## WP-116 — A fresh simulator for every local test run
+
+The owner reported PosterBoard crash dialogs on griffin during local tests that couldn't be
+dismissed.
+- 120 of the 124 PosterBoard crash reports came from "HL Reviewer 3". An independent-review
+  subagent created that simulator on 2026-12-14 and left it booted, and its PosterBoard
+  crash-looped while loading a saved poster (`PRPosterDescriptor _initWithPath`, ambient
+  role).
+- The pinned test device logged one crash.
+- Cleanup: the three "HL Reviewer" simulators were deleted and the pinned iPhone 18 Pro was
+  erased.
+
+  > Decided (owner, 2026-12-15): local builds without a test VM, keeping an eye on the
+  > crashes.
+
+**The change.** `scripts/test-simulator.sh` creates a fresh simulator of the pinned model
+and runtime for each `make test` and `make stress` run, so snapshots still compare against
+the model they were recorded on.
+- It is named "HealthLoom test <pid of the run's shell>".
+- The recipe's EXIT trap deletes it however the run ends.
+- `create` first deletes leftovers whose run is gone (a killed run never reaches its trap)
+  and leaves a live run's alone.
+- The trap first lists any crash reports that simulator logged during the run, as a note
+  that never fails the run. Reports are matched by the `.ips` coalition
+  `com.apple.CoreSimulator.SimDevice.<UDID>`.
+- No temporary marker file: the run passes its start time to `find -newermt`.
+- CI is unchanged, because each CI job already runs in a throwaway VM.
+
+**Checked by hand:**
+- `create` with a dead owner, then another `create`: the leftover was deleted and the live
+  one kept.
+- `crashes` found nothing for a new simulator and listed the reviewer simulator's PosterBoard
+  reports.
+- `delete` left no test simulators.
+- The full `make test` runs on the new path in this commit's pre-commit hook.
+- **The first hook run failed before any test ran.** xcodebuild launched the test runner into
+  a never-booted device that was still finishing its first boot: "Simulator device failed
+  to launch app.healthloom" (SBMainWorkspace: NotFound).
+  - `create` now boots the device and waits with `simctl bootstatus -b`, as CI's app job does.
+  - That run's trap reported the fresh device's crashes (geoanalyticsd and
+    ScreenTimeSettingsAgent, shut down mid-boot) and deleted it.
+  - A trial of the recipe's steps then passed `GoogleDataDisclosureTests` and
+    `OnboardingUITests`, and left no simulator behind.
+  - The trial's note listed one first-boot crash of a system service
+    (SettingsSearchReindexService). It's Apple's, not HealthLoom's, so we keep watching.
