@@ -73,27 +73,35 @@ enum OnboardingConsentResult: Equatable, Sendable {
 @MainActor
 final class LiveGoogleConsentCoordinator: NSObject, GoogleConsentCoordinating {
     private let authManager: GoogleAuthManager
+    private let connection: GoogleConnectionSetting
 
-    init(authManager: GoogleAuthManager) {
+    init(authManager: GoogleAuthManager, connection: GoogleConnectionSetting = GoogleConnectionSetting()) {
         self.authManager = authManager
+        self.connection = connection
     }
 
     func beginConsent(_ agreement: GoogleDataAgreement) async -> OnboardingConsentResult {
+        let result: OnboardingConsentResult
         do {
             try await authManager.beginConsent(scopes: agreement.scopes, presentationContextProvider: self)
-            return .success
+            result = .success
         } catch {
-            return Self.result(for: error)
+            result = Self.result(for: error)
         }
+        connection.record(result)
+        return result
     }
 
     func ensure(_ agreement: GoogleDataAgreement) async -> OnboardingConsentResult {
+        let result: OnboardingConsentResult
         do {
             try await authManager.ensure(scopes: agreement.scopes, presentationContextProvider: self)
-            return .success
+            result = .success
         } catch {
-            return Self.result(for: error)
+            result = Self.result(for: error)
         }
+        connection.record(result)
+        return result
     }
 
     func missingScopes(_ requested: [GoogleDataType.Scope]) async -> [GoogleDataType.Scope] {
@@ -151,10 +159,16 @@ extension LiveGoogleConsentCoordinator: ASWebAuthenticationPresentationContextPr
 @MainActor
 final class StubGoogleConsentCoordinator: GoogleConsentCoordinating {
     private(set) var grantedScopes: Set<GoogleDataType.Scope> = []
+    private let connection: GoogleConnectionSetting
+
+    init(connection: GoogleConnectionSetting = GoogleConnectionSetting()) {
+        self.connection = connection
+    }
 
     func beginConsent(_ agreement: GoogleDataAgreement) async -> OnboardingConsentResult {
         try? await Task.sleep(for: .milliseconds(200))
         grantedScopes.formUnion(agreement.scopes)
+        connection.record(.success)
         return .success
     }
 

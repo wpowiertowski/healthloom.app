@@ -8955,3 +8955,86 @@ the model they were recorded on.
   - Checked by hand: a dead owner exits 1 and leaves nothing; a live owner gets its UDID.
 - The ci.yml comment's sentence order is fixed.
 - The full hook run on 2b72d8c passed, and PosterBoard reports stayed at 124.
+
+## WP-117 — The first sync shows progress and can be left at any time
+
+Owner feedback: onboarding's step 4 held the user on a spinner until the first sync ended, with no
+idea how long. It ran `SyncEngine.syncAll` for the four P0 types inside the view.
+- **The first sync is now the app's Sync Now run** (`ForegroundSync.startManualSync(whileRunning:
+  .skip)`).
+  - It covers every type Sync Now walks, not just P0.
+  - It belongs to `AppEnvironment`, so leaving onboarding doesn't stop it. It keeps its
+    background time, and the Data tab shows its progress.
+  - A run already under way, such as a Health grant at launch, is the one shown. A gated run
+    starts nothing, and the step reads as complete.
+- **The step shows the run's progress:** the types in flight with their percentages, over a bar.
+  - `SyncRunProgressView`, extracted from the Data tab, is the one view both use.
+  - `SyncRunProgressView.text` replaces `DashboardView.syncProgressText`.
+- **Continue is offered from the first frame.** It reads "Continue While It Syncs" while the run
+  goes, then "Continue to Dashboard".
+- **When the run ends on screen:** "First Sync Complete" and "The first sync is done…".
+  - The Apple Health access hint shows if any type's last sync needs access
+    (`FirstSyncView.anyNeedsPermission`, read from `SyncState`).
+  - The per-type outcome rows and `FirstSyncRowState` are gone. The Data tab shows each type's
+    status.
+- The skipped-Google leg is unchanged: no sync, "You're Set Up", and Continue.
+
+**Tests:**
+- `FirstSyncStepTests` pins the hint following a needs-permission type.
+- `ForegroundSyncTests` now reads `SyncRunProgressView.text`.
+- New UI test `testFirstSyncCanBeLeftWhileItRuns`:
+  - with `-UITestStubGoogleVolume`, step 4 shows the progress bar and Continue mid-run;
+  - continuing lands in the app;
+  - the run's result reaches the Data tab.
+
+  In the test simulator Apple Health access is never granted, so every type ends at once on
+  "needs access". An assertion that the progress bar was still showing on the Data tab failed
+  for that reason, not because the run stopped, and the test now checks the result instead.
+- The owner saw the screens (simulator) before the PR.
+
+**Review round 1** (ships after F1; all taken):
+- **F1 (blocker):** onboarding's consent never cleared an earlier skip. After someone tapped
+  "Continue without Google", quit, then connected Google on a second onboarding, step 4's run
+  was gated as "Google skipped" and the step said "The first sync is done" with nothing synced.
+  - The clear now lives in the consent coordinators: `GoogleConnectionSetting.record(_:)`, called
+    for every live and stub `beginConsent`/`ensure`.
+  - The three per-screen `clearSkipped()` calls are gone.
+- **F2:** after the run, "Some types didn't finish. They try again on the next sync; the Data
+  tab shows which." appears when any type's last sync ended in error or was stopped
+  (`FirstSyncView.anyDidntFinish`).
+- **F3:** the UI test now checks that the run is mid-flight at the tap: the "Continue While It
+  Syncs" label, with the bar still up.
+  - Its last check only shows that the run recorded a result.
+  - That the run outlives onboarding rests on `AppEnvironment` owning it (WP-53), not on this
+    test.
+- **F4:** the stale comments are fixed: the stub client, `OnboardingFlowView`, the
+  `DashboardView` header, the skip-test header and the quarantined happy-path wait.
+- **F5:** `SyncPreferences.manualSyncTypes()` now puts `AppEnvironment.p0Types` first
+  (`firstThe(_:of:)`). The first sync and every Sync Now reach steps, heart rate, weight and
+  sleep before the rest of the catalogue.
+- **F6 (device only):** the "Syncing Google Health" continued-processing banner can't be seen
+  on the simulator. Check it on a device.
+
+Mutation-checked. Each of these fails its test:
+- `record` clearing on any result;
+- `firstThe` not reordering;
+- `anyDidntFinish` ignoring a stopped type;
+- the stub coordinator not clearing the skip (WP-115's disclosure UI test catches it, because
+  the connect panel no longer goes).
+
+**Review round 2** (ships after R1; all taken):
+- **R1 (medium, introduced in round 1):** Settings' Connect Google used the incremental
+  `requestAccess`.
+  - With a refresh token left from an earlier install, nothing was missing, so it returned
+    `.success` without calling the coordinator. The skip stayed set, and Connect silently did
+    nothing.
+  - It now uses `requestFullConsent`, the Data tab's path. That is a full consent, which also
+    keeps WP-115's rule that a leftover token must not connect silently.
+  - The type toggles stay incremental, since a toggle isn't a connect.
+- **R2:** `SyncPreferencesTests` now checks that the production `manualSyncTypes()` leads with
+  P0, not only the helper.
+- **R3:** the new skip test uses `EphemeralDefaults`.
+- **F3:**
+
+  > Decided: that the run outlives onboarding rests on `AppEnvironment` owning it (WP-53). The
+  > UI test proves only that the run is mid-flight at Continue and that it recorded a result.

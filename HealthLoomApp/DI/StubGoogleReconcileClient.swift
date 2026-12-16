@@ -2,8 +2,8 @@
 //
 // WP-10 (implementation-plan.md): used only when the app launches with
 // `-UITestStubGoogle` (see LaunchConfiguration.swift) so onboarding's "first
-// sync" step (FirstSyncView -> SyncEngine.syncAll) never makes a real
-// network call to Google -- it returns an immediately-successful, empty
+// sync" step (FirstSyncView -> ForegroundSync, WP-117) and every later sync
+// never make a real network call to Google -- it returns an immediately-successful, empty
 // page for every type. `SyncEngine` (Packages/SyncKit/Sources/SyncKit/
 // SyncEngine/SyncEngine.swift) treats an empty page as a fully-successful
 // zero-item run (cursor still advances, `lastStatus` still becomes "ok"),

@@ -774,10 +774,8 @@ struct SettingsView: View {
                 if consentAttempts[type] == attempt {
                     consentAttempts[type] = nil
                 }
-                // A fresh consent means Google is connected — a prior onboarding
-                // skip no longer describes this device (single source: the flag
-                // only ever means "skipped AND never since consented").
-                GoogleConnectionSetting().clearSkipped()
+                // A fresh consent clears any onboarding skip in the coordinator
+                // (`GoogleConnectionSetting.record`, WP-117).
                 return
             }
             // Revert the optimistic toggle ONLY if no newer flip
@@ -793,22 +791,25 @@ struct SettingsView: View {
         }
     }
 
-    /// Explicit Google connect (onboarding-skip-Google): requests
-    /// `SyncPreferences.consentScopes()` via the same incremental `ensure`
-    /// the toggles use, then clears the skip flag so Dashboard/background
-    /// sync resume. Failure renders inline, never throws out.
+    /// Explicit Google connect (onboarding-skip-Google): Google's data
+    /// disclosure, then Google's full consent for
+    /// `SyncPreferences.consentScopes()` -- the Data tab's path
+    /// (`requestFullConsent`). Full, not incremental (WP-117 review round 2, R1): a
+    /// refresh token left from an earlier install already holds every scope,
+    /// so an incremental request would find nothing missing and "succeed"
+    /// without asking Google -- or clearing the skip, which the coordinator
+    /// does on a consent's success. Failure renders inline, never throws out.
     private func connectGoogle() {
         isConnectingGoogle = true
         googleConnectMessage = nil
         let scopes = SyncPreferences.consentScopes()
         Task {
             defer { isConnectingGoogle = false }
-            let result = await appEnvironment.googleDisclosure.requestAccess(
+            let result = await appEnvironment.googleDisclosure.requestFullConsent(
                 to: scopes, via: appEnvironment.consentCoordinator
             )
-            if result == .success {
-                GoogleConnectionSetting().clearSkipped()
-            } else {
+            // A success clears the onboarding skip in the coordinator (WP-117).
+            if result != .success {
                 googleConnectMessage = result.problem.map { "Couldn't connect Google: \($0)" }
             }
         }

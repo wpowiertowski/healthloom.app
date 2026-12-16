@@ -79,9 +79,9 @@ import Testing
     // showing a line with nothing in flight.
     @Test func theProgressLineNamesEveryTypeInFlight() throws {
         var run = SyncRunProgress(types: [.steps, .sleep, .weight])
-        #expect(DashboardView.syncProgressText(run) == nil)
+        #expect(SyncRunProgressView.text(run) == nil)
         for type in run.types { run.start(type) }
-        let text = try #require(DashboardView.syncProgressText(run))
+        let text = try #require(SyncRunProgressView.text(run))
         #expect(text.contains(try #require(run.inFlightSummary)))
         #expect(text.contains(GoogleDataType.steps.displayName))
         #expect(text.contains(GoogleDataType.sleep.displayName))
