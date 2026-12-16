@@ -10,8 +10,8 @@ import SwiftUI
 
 /// Onboarding-skip-Google: the skip is representable HERE, not as a loose `Bool` some
 /// path forgets. `firstSync` carries whether Google was skipped: the consented leg
-/// passes `false` (syncs P0 from Google); the skip leg passes `true` (honest
-/// Google-less copy, no `syncAll` call). Exhaustive `switch` keeps every leg honest.
+/// passes `false` (starts the first sync, WP-117); the skip leg passes `true`
+/// (honest Google-less copy, no sync). Exhaustive `switch` keeps every leg honest.
 enum OnboardingStep: Equatable {
     case welcome
     case healthKitPermission

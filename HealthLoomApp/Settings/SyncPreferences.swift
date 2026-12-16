@@ -255,9 +255,19 @@ final class SyncPreferences {
     /// live defaults (fresh instance per call, mirroring DashboardView's
     /// established pattern). Tested directly; the View calls this one
     /// line.
+    ///
+    /// WP-117: the four types Today and the Data tab lead with (`AppEnvironment
+    /// .p0Types`) come first, so a long first sync -- which onboarding now lets
+    /// the user leave -- fills those screens before the rest of the catalogue.
     static func manualSyncTypes() -> [GoogleDataType] {
         let prefs = SyncPreferences()
-        return prefs.filteredForSync(syncableTypes)
+        return prefs.filteredForSync(firstThe(AppEnvironment.p0Types, of: syncableTypes))
+    }
+
+    /// `types` with `first` (those present) moved to the front in `first`'s
+    /// order, the rest in their own order.
+    static func firstThe(_ first: [GoogleDataType], of types: [GoogleDataType]) -> [GoogleDataType] {
+        first.filter(types.contains) + types.filter { !first.contains($0) }
     }
 
     /// The Google scopes to ask for when connecting (WP-52): every scope

@@ -774,10 +774,8 @@ struct SettingsView: View {
                 if consentAttempts[type] == attempt {
                     consentAttempts[type] = nil
                 }
-                // A fresh consent means Google is connected — a prior onboarding
-                // skip no longer describes this device (single source: the flag
-                // only ever means "skipped AND never since consented").
-                GoogleConnectionSetting().clearSkipped()
+                // A fresh consent clears any onboarding skip in the coordinator
+                // (`GoogleConnectionSetting.record`, WP-117).
                 return
             }
             // Revert the optimistic toggle ONLY if no newer flip
@@ -806,9 +804,8 @@ struct SettingsView: View {
             let result = await appEnvironment.googleDisclosure.requestAccess(
                 to: scopes, via: appEnvironment.consentCoordinator
             )
-            if result == .success {
-                GoogleConnectionSetting().clearSkipped()
-            } else {
+            // A success clears the onboarding skip in the coordinator (WP-117).
+            if result != .success {
                 googleConnectMessage = result.problem.map { "Couldn't connect Google: \($0)" }
             }
         }

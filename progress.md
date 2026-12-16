@@ -8991,3 +8991,33 @@ idea how long. It ran `SyncEngine.syncAll` for the four P0 types inside the view
   "needs access". An assertion that the progress bar was still showing on the Data tab failed
   for that reason, not because the run stopped, and the test now checks the result instead.
 - The owner saw the screens (simulator) before the PR.
+
+**Review round 1** (ships after F1; all taken):
+- **F1 (blocker):** onboarding's consent never cleared an earlier skip. After someone tapped
+  "Continue without Google", quit, then connected Google on a second onboarding, step 4's run
+  was gated as "Google skipped" and the step said "The first sync is done" with nothing synced.
+  - The clear now lives in the consent coordinators: `GoogleConnectionSetting.record(_:)`, called
+    for every live and stub `beginConsent`/`ensure`.
+  - The three per-screen `clearSkipped()` calls are gone.
+- **F2:** after the run, "Some types didn't finish. They try again on the next sync; the Data
+  tab shows which." appears when any type's last sync ended in error or was stopped
+  (`FirstSyncView.anyDidntFinish`).
+- **F3:** the UI test now checks that the run is mid-flight at the tap: the "Continue While It
+  Syncs" label, with the bar still up.
+  - Its last check only shows that the run recorded a result.
+  - That the run outlives onboarding rests on `AppEnvironment` owning it (WP-53), not on this
+    test.
+- **F4:** the stale comments are fixed: the stub client, `OnboardingFlowView`, the
+  `DashboardView` header, the skip-test header and the quarantined happy-path wait.
+- **F5:** `SyncPreferences.manualSyncTypes()` now puts `AppEnvironment.p0Types` first
+  (`firstThe(_:of:)`). The first sync and every Sync Now reach steps, heart rate, weight and
+  sleep before the rest of the catalogue.
+- **F6 (device only):** the "Syncing Google Health" continued-processing banner can't be seen
+  on the simulator. Check it on a device.
+
+Mutation-checked. Each of these fails its test:
+- `record` clearing on any result;
+- `firstThe` not reordering;
+- `anyDidntFinish` ignoring a stopped type;
+- the stub coordinator not clearing the skip (WP-115's disclosure UI test catches it, because
+  the connect panel no longer goes).

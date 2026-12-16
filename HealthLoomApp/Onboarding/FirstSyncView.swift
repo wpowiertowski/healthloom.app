@@ -54,20 +54,31 @@ struct FirstSyncView: View {
                     if let run {
                         SyncRunProgressView(run: run, identifierPrefix: "onboarding.firstSync")
                     } else {
-                        // The instant before the run reports its types.
+                        // The first frame, before the task starts the run.
                         ProgressView().tint(Theme.accent)
                     }
                 }
                 .padding(.top, 20)
                 .accessibilityElement(children: .contain)
                 .accessibilityIdentifier("onboarding.firstSync.progress")
-            } else if Self.anyNeedsPermission(syncStates) {
-                // The step that unblocks every needs-permission type.
-                Text(SyncStatus.needsPermissionText)
-                    .font(Theme.font(Theme.Step.caption, .regular, relativeTo: .footnote))
-                    .foregroundStyle(Theme.secondary)
-                    .padding(.top, 20)
-                    .accessibilityIdentifier("onboarding.firstSync.needsPermission")
+            } else {
+                VStack(alignment: .leading, spacing: 10) {
+                    // A type that didn't finish (an error, or iOS stopping the
+                    // run) retries on the next sync; say so rather than let
+                    // "done" read as "all in" (WP-117 review F2).
+                    if Self.anyDidntFinish(syncStates) {
+                        Text(Self.didntFinishNote)
+                            .accessibilityIdentifier("onboarding.firstSync.didntFinish")
+                    }
+                    // The step that unblocks every needs-permission type.
+                    if Self.anyNeedsPermission(syncStates) {
+                        Text(SyncStatus.needsPermissionText)
+                            .accessibilityIdentifier("onboarding.firstSync.needsPermission")
+                    }
+                }
+                .font(Theme.font(Theme.Step.caption, .regular, relativeTo: .footnote))
+                .foregroundStyle(Theme.secondary)
+                .padding(.top, 20)
             }
         } actions: {
             OnboardingPrimaryButton(
@@ -94,9 +105,17 @@ struct FirstSyncView: View {
     static let syncingMessage = "Pulling your data from Google. The first sync can take a few minutes. You can start using HealthLoom now: the sync keeps going in the background, and the Data tab shows how far it has got."
     static let completeMessage = "The first sync is done. The Data tab shows each type's latest sync, and HealthLoom keeps it up to date."
     static let continueWhileSyncingTitle = "Continue While It Syncs"
+    static let didntFinishNote = "Some types didn't finish. They try again on the next sync; the Data tab shows which."
 
     /// Whether any type's last sync stopped on Apple Health access.
     static func anyNeedsPermission(_ states: [SyncState]) -> Bool {
         states.contains { $0.lastStatus == SyncStatus.needsPermission.rawValue }
+    }
+
+    /// Whether any type's last sync failed or was stopped before it finished.
+    static func anyDidntFinish(_ states: [SyncState]) -> Bool {
+        states.contains {
+            $0.lastStatus == SyncStatus.error.rawValue || $0.lastStatus == SyncStatus.cancelled.rawValue
+        }
     }
 }

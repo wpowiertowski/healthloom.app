@@ -10,9 +10,9 @@
 // whichever `ModelContainer` `HealthLoomApp` put in the environment via
 // `.modelContainer(_:)` -- production, or an in-memory one seeded by
 // `AppEnvironment.seedDashboardFixtures` under `-UITestSeedData`. "Sync now"
-// starts `AppEnvironment.foregroundSync` (WP-53), the same sequential
-// per-type walk over `SyncEngine` onboarding's `FirstSyncView` runs, owned
-// outside this view so it survives tab switches; `@Query` picks up whatever
+// starts `AppEnvironment.foregroundSync` (WP-53) -- the same run onboarding's
+// `FirstSyncView` starts (WP-117), owned outside this view so it survives
+// tab switches and leaving onboarding; `@Query` picks up whatever
 // that run persists to `SyncState` without this view re-fetching manually.
 //
 // WP-14 (implementation-plan.md): a second `@Query`, over CoreModel's
@@ -304,8 +304,8 @@ struct DashboardView: View {
                 to: scopes, via: appEnvironment.consentCoordinator
             )
             isConnectingGoogle = false
+            // A success clears the onboarding skip in the coordinator (WP-117).
             if result == .success {
-                GoogleConnectionSetting().clearSkipped()
                 syncNow()
             } else {
                 connectError = result.problem

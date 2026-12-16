@@ -155,8 +155,11 @@ final class OnboardingUITests: XCTestCase {
         agree.tap()
 
         XCTAssertTrue(anyElement["onboarding.firstSync.syncProgressBar"].waitForExistence(timeout: 15), "no progress bar on the first sync")
+        // The run is mid-flight at the tap (review F3): otherwise the result
+        // below couldn't tell a run that survived from one that had ended.
         let cont = app.buttons["onboarding.firstSync.continue"]
-        XCTAssertTrue(cont.exists, "Continue isn't offered while the first sync runs")
+        XCTAssertEqual(cont.label, "Continue While It Syncs", "Continue isn't offered while the first sync runs")
+        XCTAssertTrue(anyElement["onboarding.firstSync.syncProgressBar"].exists, "the run ended before Continue was tapped")
         cont.tap()
 
         let dataTab = anyElement["tabbar.data"]
@@ -223,8 +226,10 @@ final class OnboardingUITests: XCTestCase {
         XCTAssertTrue(signIn.waitForExistence(timeout: 30), "Google consent screen never appeared")
         signIn.tap()
 
+        // WP-117: Continue is offered from step 4's first frame, so this
+        // waits for the step, not for the sync to finish.
         let continueToDashboard = app.buttons["onboarding.firstSync.continue"]
-        XCTAssertTrue(continueToDashboard.waitForExistence(timeout: 30), "First-sync completion screen never appeared")
+        XCTAssertTrue(continueToDashboard.waitForExistence(timeout: 30), "First-sync step never appeared")
         continueToDashboard.tap()
 
         // WP-33: onboarding now lands on the Today tab of the new HomeView
