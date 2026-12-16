@@ -37,7 +37,10 @@ test: check-xcodegen
 	@mkdir -p "$(TEST_LOGS)"
 	@DEVELOPER_DIR="$(XCODE_BETA)" scripts/swift-test-packages.sh "$(TEST_LOGS)"
 	xcodegen generate
-	@set -o pipefail; udid=$$(DEVELOPER_DIR="$(XCODE_BETA)" scripts/pinned-simulator-udid.sh) || exit 1; \
+	@set -o pipefail; pinned=$$(DEVELOPER_DIR="$(XCODE_BETA)" scripts/pinned-simulator-udid.sh) || exit 1; \
+	since=$$(date '+%Y-%m-%d %H:%M:%S'); \
+	udid=$$(DEVELOPER_DIR="$(XCODE_BETA)" scripts/test-simulator.sh create "$$pinned" $$$$) || exit 1; \
+	trap 'DEVELOPER_DIR="$(XCODE_BETA)" scripts/test-simulator.sh crashes "$$udid" "$$since"; DEVELOPER_DIR="$(XCODE_BETA)" scripts/test-simulator.sh delete "$$udid"' EXIT; \
 	echo "==> xcodebuild build test (destination iOS Simulator $$udid)"; \
 	DEVELOPER_DIR="$(XCODE_BETA)" xcodebuild build test \
 		-project HealthLoom.xcodeproj \
@@ -48,6 +51,10 @@ test: check-xcodegen
 		SWIFT_SUPPRESS_WARNINGS=NO \
 		2>&1 | tee "$(TEST_LOGS)/xcodebuild.log" || exit 1; \
 	scripts/no-compiler-warnings.sh "$(TEST_LOGS)/xcodebuild.log"
+	# WP-116: each run gets a fresh, booted simulator of the pinned model
+	# (scripts/test-simulator.sh), deleted on exit or interrupt -- a killed
+	# run's (kill -9) is deleted by the next run's `create` -- and the run
+	# ends by listing any crash reports that simulator logged.
 	# NOTE (owner directive: strict warnings-as-errors everywhere, no
 	# carve-outs): the flags above apply command-line-wide — first-party
 	# targets, local packages in the xcodebuild graph, and any SPM target.
@@ -71,9 +78,13 @@ test: check-xcodegen
 
 # WP-69: the sync stress UI test (SyncStressUITests) -- on demand only, it
 # skips in `make test` and CI. Reproduces a sync's load while switching tabs
-# and fails if Today stops responding. Same pinned simulator as `test`.
+# and fails if Today stops responding. Same pinned model as `test`, on a
+# fresh simulator of its own (WP-116).
 stress: check-xcodegen
-	@udid=$$(DEVELOPER_DIR="$(XCODE_BETA)" scripts/pinned-simulator-udid.sh) || exit 1; \
+	@pinned=$$(DEVELOPER_DIR="$(XCODE_BETA)" scripts/pinned-simulator-udid.sh) || exit 1; \
+	since=$$(date '+%Y-%m-%d %H:%M:%S'); \
+	udid=$$(DEVELOPER_DIR="$(XCODE_BETA)" scripts/test-simulator.sh create "$$pinned" $$$$) || exit 1; \
+	trap 'DEVELOPER_DIR="$(XCODE_BETA)" scripts/test-simulator.sh crashes "$$udid" "$$since"; DEVELOPER_DIR="$(XCODE_BETA)" scripts/test-simulator.sh delete "$$udid"' EXIT; \
 	TEST_RUNNER_HL_RUN_STRESS=1 DEVELOPER_DIR="$(XCODE_BETA)" xcodebuild build test \
 		-project HealthLoom.xcodeproj \
 		-scheme HealthLoom \
@@ -92,6 +103,8 @@ clean:
 	@for pkg in $$(scripts/swift-test-packages.sh --list); do \
 		(cd Packages/$$pkg && swift package clean); \
 	done
+	# Your own booted dev simulator: test runs (WP-116) use throwaway
+	# devices that their run deletes.
 	xcrun simctl uninstall booted app.healthloom 2>/dev/null || true
 
 prune-branches:

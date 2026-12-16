@@ -378,10 +378,12 @@ jobs:
         id: sim
         run: |
           set -euo pipefail
-          # The same device `make test` uses, picked by the same script
-          # (WP-111; CI kept its own copy before, without the runtime):
-          # a pinned iPhone model ON the iOS 27.0 runtime, or a loud failure
-          # with what is available -- never whatever simctl lists first.
+          # The same pinned model and runtime `make test` uses, picked by
+          # the same script (WP-111; CI kept its own copy before, without
+          # the runtime): a pinned iPhone model ON the iOS 27.0 runtime, or
+          # a loud failure with what is available -- never whatever simctl
+          # lists first. (`make test` runs on a fresh copy of it each time,
+          # WP-116, scripts/test-simulator.sh; CI's VM is fresh anyway.)
           # The model matters for the UI tests' scroll-into-view layout (an
           # iPhone 17e once slipped in through a substring match and failed
           # all six welcome snapshots); the runtime matters for rendering

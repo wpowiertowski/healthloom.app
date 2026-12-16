@@ -8884,3 +8884,74 @@ Dashboard UI tests. The build has no compiler warnings.
   - The test now checks the gate behind the promise: `ModelCatalog.live` without consent
     enables no live cloud tier. It is mutation-checked: dropping `hasConsent` from Claude's
     gate fails it.
+
+## WP-116 — A fresh simulator for every local test run
+
+The owner reported PosterBoard crash dialogs on griffin during local tests that couldn't be
+dismissed.
+- 120 of the 124 PosterBoard crash reports came from "HL Reviewer 3". An independent-review
+  subagent created that simulator on 2026-12-14 and left it booted, and its PosterBoard
+  crash-looped while loading a saved poster (`PRPosterDescriptor _initWithPath`, ambient
+  role).
+- The pinned test device logged one crash.
+- Cleanup: the three "HL Reviewer" simulators were deleted and the pinned iPhone 18 Pro was
+  erased.
+
+  > Decided (owner, 2026-12-15): local builds without a test VM, keeping an eye on the
+  > crashes.
+
+**The change.** `scripts/test-simulator.sh` creates a fresh simulator of the pinned model
+and runtime for each `make test` and `make stress` run, so snapshots still compare against
+the model they were recorded on.
+- It is named "HealthLoom test <pid of the run's shell>".
+- The recipe's EXIT trap deletes it however the run ends.
+- `create` first deletes leftovers whose run is gone (a killed run never reaches its trap)
+  and leaves a live run's alone.
+- The trap first lists any crash reports that simulator logged during the run, as a note
+  that never fails the run. Reports are matched by the `.ips` coalition
+  `com.apple.CoreSimulator.SimDevice.<UDID>`.
+- No temporary marker file: the run passes its start time to `find -newermt`.
+- CI is unchanged, because each CI job already runs in a throwaway VM.
+
+**Checked by hand:**
+- `create` with a dead owner, then another `create`: the leftover was deleted and the live
+  one kept.
+- `crashes` found nothing for a new simulator and listed the reviewer simulator's PosterBoard
+  reports.
+- `delete` left no test simulators.
+- The full `make test` runs on the new path in this commit's pre-commit hook.
+- **The first hook run failed before any test ran.** xcodebuild launched the test runner into
+  a never-booted device that was still finishing its first boot: "Simulator device failed
+  to launch app.healthloom" (SBMainWorkspace: NotFound).
+  - `create` now boots the device and waits with `simctl bootstatus -b`, as CI's app job does.
+  - That run's trap reported the fresh device's crashes (geoanalyticsd and
+    ScreenTimeSettingsAgent, shut down mid-boot) and deleted it.
+  - A trial of the recipe's steps then passed `GoogleDataDisclosureTests` and
+    `OnboardingUITests`, and left no simulator behind.
+  - The trial's note listed one first-boot crash of a system service
+    (SettingsSearchReindexService). It's Apple's, not HealthLoom's, so we keep watching.
+- The full suite passed in the hook on the fresh simulator (9bf75ea). The run's note listed one
+  first-boot SettingsSearchReindexService crash, and PosterBoard reports stayed at 124.
+
+**Review round 1** (ship after F1; all taken):
+- **F1 (medium):** an interrupt during `create`'s boot left a booted simulator nobody owned.
+  `create` now deletes it on INT, TERM or HUP until it hands the UDID to the run. Checked by
+  hand: SIGTERM mid-boot makes `create` exit 1, and no simulator is left.
+- **F2:** ci.yml's simulator comment and `pinned-simulator-udid.sh`'s header say local runs use a
+  fresh copy of the pinned model and runtime.
+- **F3:** the trap's `crashes` and `delete` calls get `DEVELOPER_DIR` like `create`.
+- **F4:** the Makefile now says "deleted on exit or interrupt", and that a killed run's
+  simulator is deleted by the next run's `create`.
+- **F5:** `delete_device` keeps simctl's stdin and stdout out of the captured UDID and the sweep's
+  pipe.
+- **F6:** `make clean`'s `simctl uninstall booted` is noted as being for the dev simulator.
+
+**Review round 2** (signed off; optional items taken):
+- **F7:** a SIGTERM to make alone kills only the recipe shell. `create` never saw a signal and
+  would boot a device nobody owned.
+  - `create` now traps PIPE as well, so handing the UDID to a dead pipe deletes the device.
+  - It also checks that its owner is still alive before handing over.
+  - The trap is cleared only after the hand-over.
+  - Checked by hand: a dead owner exits 1 and leaves nothing; a live owner gets its UDID.
+- The ci.yml comment's sentence order is fixed.
+- The full hook run on 2b72d8c passed, and PosterBoard reports stayed at 124.
