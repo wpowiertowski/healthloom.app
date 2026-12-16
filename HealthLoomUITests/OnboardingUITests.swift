@@ -137,6 +137,37 @@ final class OnboardingUITests: XCTestCase {
         XCTAssertTrue(app.descendants(matching: .any)["dashboard.syncNow"].waitForExistence(timeout: 10))
     }
 
+    /// WP-117: the first sync never holds onboarding. Step 4 shows the run's
+    /// progress and offers Continue while it runs; continuing lands in the
+    /// app, and the run started in onboarding still records its result.
+    /// (In the test simulator Apple Health access is never granted, so each
+    /// type ends at once on "needs Apple Health access" -- the run is over
+    /// within seconds, and its result is what the Data tab can show.)
+    @MainActor
+    func testFirstSyncCanBeLeftWhileItRuns() throws {
+        let app = XCUIApplication()
+        app.launchArguments = ["-UITestStubGoogleVolume", "-UITestOnboardingGoogle"]
+        app.launch()
+        let anyElement = app.descendants(matching: .any)
+
+        let agree = app.buttons["onboarding.google.signIn"]
+        XCTAssertTrue(agree.waitForExistence(timeout: 10))
+        agree.tap()
+
+        XCTAssertTrue(anyElement["onboarding.firstSync.syncProgressBar"].waitForExistence(timeout: 15), "no progress bar on the first sync")
+        let cont = app.buttons["onboarding.firstSync.continue"]
+        XCTAssertTrue(cont.exists, "Continue isn't offered while the first sync runs")
+        cont.tap()
+
+        let dataTab = anyElement["tabbar.data"]
+        XCTAssertTrue(dataTab.waitForExistence(timeout: 10))
+        dataTab.tap()
+        XCTAssertTrue(
+            anyElement["dashboard.row.steps.needsPermission"].waitForExistence(timeout: 30),
+            "the first sync started in onboarding never recorded a result"
+        )
+    }
+
     @MainActor
     func testOnboardingHappyPathWithStubbedGoogle() throws {
         // QUARANTINED (2026-07), not deleted: this test drives HealthKit's

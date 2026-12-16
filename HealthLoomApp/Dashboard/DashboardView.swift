@@ -203,33 +203,14 @@ struct DashboardView: View {
     /// Names the types in flight during Sync Now (WP-53): a first heart-rate
     /// sync runs for minutes and logs nothing until it finishes, so without
     /// this the tab looks done while it's still working. WP-89: with each
-    /// type's percentage, over a bar for the whole run.
+    /// type's percentage, over a bar for the whole run. WP-117: the view is
+    /// shared with onboarding's first sync.
     @ViewBuilder
     private var syncProgress: some View {
         if let run = appEnvironment.foregroundSync.progress {
-            VStack(alignment: .leading, spacing: 8) {
-                if let text = Self.syncProgressText(run) {
-                    Text(text)
-                        .font(Theme.font(Theme.Step.caption, .regular, relativeTo: .footnote))
-                        .foregroundStyle(Theme.secondary)
-                        .monospacedDigit()
-                        .accessibilityIdentifier("dashboard.syncProgress")
-                }
-                ProgressView(value: run.overall)
-                    .tint(Theme.accent)
-                    .accessibilityLabel("Sync progress")
-                    .accessibilityValue(SyncRunProgress.percentText(run.overall))
-                    .accessibilityIdentifier("dashboard.syncProgressBar")
-            }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(.top, 12)
+            SyncRunProgressView(run: run, identifierPrefix: "dashboard")
+                .padding(.top, 12)
         }
-    }
-
-    /// "Syncing Heart Rate 42% and Steps 90%…" -- several types run at
-    /// once since WP-63; nil when none is in flight.
-    static func syncProgressText(_ run: SyncRunProgress) -> String? {
-        run.inFlightSummary.map { "Syncing \($0)…" }
     }
 
     private func trendText(for type: GoogleDataType) -> DataTrendText {

@@ -112,14 +112,16 @@ struct BackgroundSyncQuiescenceTests {
     }
 }
 
-@Suite("First sync row state")
-struct FirstSyncRowStateTests {
-    // catches: a needs-permission first sync labeled "Failed" with the
-    // rust bar (WP-88), or an ok type not reading as synced.
-    @Test func eachStatusReadsAsItsRow() {
-        #expect(FirstSyncRowState(.ok) == .synced)
-        #expect(FirstSyncRowState(.needsPermission) == .needsPermission)
-        #expect(FirstSyncRowState(.error) == .failed)
-        #expect(FirstSyncRowState(.cancelled) == .failed)
+@Suite("First sync step")
+struct FirstSyncStepTests {
+    // catches: the Health-access hint missing after a first sync that
+    // stopped on Apple Health permission (WP-88), or shown when nothing did.
+    @Test func theHealthHintFollowsANeedsPermissionType() {
+        let ok = SyncState(dataType: GoogleDataType.steps.rawValue, lastStatus: SyncStatus.ok.rawValue)
+        let failed = SyncState(dataType: GoogleDataType.sleep.rawValue, lastStatus: SyncStatus.error.rawValue)
+        let needs = SyncState(dataType: GoogleDataType.weight.rawValue, lastStatus: SyncStatus.needsPermission.rawValue)
+        #expect(!FirstSyncView.anyNeedsPermission([]))
+        #expect(!FirstSyncView.anyNeedsPermission([ok, failed]))
+        #expect(FirstSyncView.anyNeedsPermission([ok, needs]))
     }
 }
