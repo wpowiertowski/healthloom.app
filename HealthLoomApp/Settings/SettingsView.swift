@@ -791,17 +791,21 @@ struct SettingsView: View {
         }
     }
 
-    /// Explicit Google connect (onboarding-skip-Google): requests
-    /// `SyncPreferences.consentScopes()` via the same incremental `ensure`
-    /// the toggles use, then clears the skip flag so Dashboard/background
-    /// sync resume. Failure renders inline, never throws out.
+    /// Explicit Google connect (onboarding-skip-Google): Google's data
+    /// disclosure, then Google's full consent for
+    /// `SyncPreferences.consentScopes()` -- the Data tab's path
+    /// (`requestFullConsent`). Full, not incremental (WP-117 review round 2, R1): a
+    /// refresh token left from an earlier install already holds every scope,
+    /// so an incremental request would find nothing missing and "succeed"
+    /// without asking Google -- or clearing the skip, which the coordinator
+    /// does on a consent's success. Failure renders inline, never throws out.
     private func connectGoogle() {
         isConnectingGoogle = true
         googleConnectMessage = nil
         let scopes = SyncPreferences.consentScopes()
         Task {
             defer { isConnectingGoogle = false }
-            let result = await appEnvironment.googleDisclosure.requestAccess(
+            let result = await appEnvironment.googleDisclosure.requestFullConsent(
                 to: scopes, via: appEnvironment.consentCoordinator
             )
             // A success clears the onboarding skip in the coordinator (WP-117).

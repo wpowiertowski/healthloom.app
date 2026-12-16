@@ -291,6 +291,9 @@ struct ManualSyncTypesTests {
         }
         // All enabled: a non-P0 syncable row is present…
         var list = SyncPreferences.manualSyncTypes()
+        // …and Today's four lead (WP-117 F5: the production call, not just
+        // the helper).
+        #expect(Array(list.prefix(AppEnvironment.p0Types.count)) == AppEnvironment.p0Types)
         #expect(list.contains(.bodyFat))
         #expect(list.contains(.steps))
         #expect(list == SyncPreferences.filterEnabled(list, disabled: []))

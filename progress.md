@@ -9021,3 +9021,20 @@ Mutation-checked. Each of these fails its test:
 - `anyDidntFinish` ignoring a stopped type;
 - the stub coordinator not clearing the skip (WP-115's disclosure UI test catches it, because
   the connect panel no longer goes).
+
+**Review round 2** (ships after R1; all taken):
+- **R1 (medium, introduced in round 1):** Settings' Connect Google used the incremental
+  `requestAccess`.
+  - With a refresh token left from an earlier install, nothing was missing, so it returned
+    `.success` without calling the coordinator. The skip stayed set, and Connect silently did
+    nothing.
+  - It now uses `requestFullConsent`, the Data tab's path. That is a full consent, which also
+    keeps WP-115's rule that a leftover token must not connect silently.
+  - The type toggles stay incremental, since a toggle isn't a connect.
+- **R2:** `SyncPreferencesTests` now checks that the production `manualSyncTypes()` leads with
+  P0, not only the helper.
+- **R3:** the new skip test uses `EphemeralDefaults`.
+- **F3:**
+
+  > Decided: that the run outlives onboarding rests on `AppEnvironment` owning it (WP-53). The
+  > UI test proves only that the run is mid-flight at Continue and that it recorded a result.

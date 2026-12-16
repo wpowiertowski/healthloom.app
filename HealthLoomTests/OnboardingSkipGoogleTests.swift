@@ -145,10 +145,8 @@ struct FirstSyncReviewTests {
     // was then gated as "Google skipped" -- or a failed or declined consent
     // clearing it.
     @Test @MainActor func onlyASuccessfulConsentClearsTheSkip() throws {
-        let suite = "OnboardingSkipGoogleTests.record.\(UUID().uuidString)"
-        let defaults = try #require(UserDefaults(suiteName: suite))
-        defer { defaults.removePersistentDomain(forName: suite) }
-        let connection = GoogleConnectionSetting(defaults: defaults)
+        let ephemeral = try EphemeralDefaults(prefix: "skiprecord")
+        let connection = GoogleConnectionSetting(defaults: ephemeral.defaults)
         connection.setSkipped()
         for result: OnboardingConsentResult in [.cancelled, .workspaceUnsupported, .failure("no")] {
             connection.record(result)
