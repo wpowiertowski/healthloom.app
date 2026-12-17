@@ -9213,3 +9213,57 @@ test-only:
 - **N2:** the WP-120 bullet above now describes the whole diagnosis.
 
 Main's re-run of run 49975867887 (attempt 2) passed on the same tree, so the failure was a flake.
+
+## WP-121 — CodeQL's Swift scan as a manual build that spawns no sandbox
+
+The owner asked to turn CodeQL CI on. A manual run on main (run 49978342023, on the Mac mini)
+failed in Autobuild the same way as the September suspension (PR #53): under CodeQL's tracer,
+every spawn of `/usr/bin/sandbox-exec` (to evaluate a package manifest) failed with
+`posix_spawn error: Bad CPU type in executable (86)`, so packages never resolved.
+- It is not GitHub's image: it fails the same on the Mac mini.
+- CodeQL 2.27.3's release notes call autobuild and manual builds for compiled languages
+  unsupported on macOS 27 with any Xcode, and on macOS 26 with Xcode 27; there is no fixed
+  release (latest checked: 2.27.7).
+- Other projects got traced Swift builds working on macOS 27 by spawning no sandbox (SwiftPM
+  `--disable-sandbox`; for xcodebuild `-IDEPackageSupportDisableManifestSandbox=YES`,
+  `-IDEPackageSupportDisablePluginExecutionSandbox=YES`, `OTHER_SWIFT_FLAGS=-disable-sandbox`).
+
+The change, in `codeql.yml`:
+- Actions is its own job on ubuntu-latest (`build-mode: none`, nothing to build).
+- Swift is its own job on the routed Mac: packages resolve from the committed
+  `Package.resolved` before `init`, then a `manual` build of the HealthLoom scheme for generic
+  iOS with those sandboxes off and no signing. Resolving first only keeps the remote fetch out
+  of the trace; xcodebuild evaluates every manifest again under it, so the manifest-sandbox flag
+  is the one that matters.
+
+Trial run 49987505014 (dispatched on this branch, Mac mini) passed both jobs. Swift built under
+the tracer (`** BUILD SUCCEEDED **`, 22 MiB of relations), ran 29 queries, and uploaded
+`/language:swift` with 0 results; Actions uploaded `/language:actions` with 0 results.
+
+**Review round 1** (ships; all taken):
+- **F1:** the header named only macOS 27. CodeQL also calls macOS 26 with Xcode 27 unsupported,
+  so moving back to a macOS 26 image wouldn't make the flags removable. It names both now, and
+  `ci.yml`'s "arm64, macOS 26" for the `xcode-27` image is corrected to macOS 27 (the run logs
+  show macOS 27.0).
+- **F2:** "resolve before init (outside the tracer)" overstated it: every failing spawn in both
+  logs was a local package's manifest, which xcodebuild evaluates again under the tracer. The
+  comments now say the manifest-sandbox flag is the load-bearing one.
+- **F3:** the security reasoning cited a sandboxed build in ci.yml, which vets nothing. It now
+  rests on first-party local packages, the revision-pinned remote package with resolution
+  disabled, and forks never running this copy. The Swift checkout no longer persists its token.
+- **F4:** the destination is generic iOS (arm64 only, autobuild's SDK) rather than the generic
+  Simulator, which may have built two architectures.
+- **F5** (after the first main run): the old `codeql.yml:analyze` configuration's uploads become
+  orphaned once the split jobs upload on main.
+
+The push and pull_request triggers are restored with the suspension note gone. No weekly
+`schedule`: route-macos.yml doesn't trust it, so it would run on GitHub's `xcode-27` image, where
+this build is untried.
+
+**Review round 2** (ships; taken):
+- **N1:** the restored triggers had no `concurrency` group, so superseded analyses would queue on
+  the one Mac. Added, as in `ci.yml`.
+- **N2:** no weekly `schedule` is a departure from the suspension's restore plan, and the header's
+  parity line now says so. Left for the owner: keep it off, prove the build on `xcode-27` and
+  restore it, or add `schedule` to route-macos.yml's trusted events.
+- **N3:** wording (comment wrap, "22 MiB of relations", manifests only).
