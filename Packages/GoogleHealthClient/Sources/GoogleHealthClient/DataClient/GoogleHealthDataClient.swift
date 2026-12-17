@@ -85,7 +85,7 @@ nonisolated public struct GoogleHealthClient: Sendable {
             do {
                 token = try await auth.validAccessToken()
             } catch {
-                throw Self.clientError(forTokenFailure: error)
+                throw Self.clientError(forTokenFailure: error, callerCancelled: Task.isCancelled)
             }
 
             let request = buildRequest(endpointName: endpointName, schema: schema, since: since, until: until, pageToken: pageToken, bearerToken: token)
@@ -123,7 +123,11 @@ nonisolated public struct GoogleHealthClient: Sendable {
             case 401:
                 guard !retriedAfter401 else { throw .unauthorized }
                 retriedAfter401 = true
-                do { _ = try await auth.forceRefresh() } catch { throw Self.clientError(forTokenFailure: error) }
+                do {
+                    _ = try await auth.forceRefresh()
+                } catch {
+                    throw Self.clientError(forTokenFailure: error, callerCancelled: Task.isCancelled)
+                }
                 continue
 
             case 429, 500...599:
@@ -147,14 +151,23 @@ nonisolated public struct GoogleHealthClient: Sendable {
     /// an hour's pause) showed each type as unauthorized, as if the Google
     /// connection were broken. Exhaustive, so a new auth error is placed
     /// here on purpose.
-    static func clientError(forTokenFailure error: GoogleAuthError) -> GoogleHealthClientError {
-        switch error {
+    ///
+    /// `callerCancelled` comes first: the refresh runs in a task of its own
+    /// that the caller's cancellation doesn't reach, so a sync iOS is
+    /// winding down sees the refresh fail on its own terms. That is a stop
+    /// (`.cancelled`), not a red row for whatever the refresh died of.
+    static func clientError(forTokenFailure error: GoogleAuthError, callerCancelled: Bool) -> GoogleHealthClientError {
+        guard !callerCancelled else { return .cancelled }
+        return switch error {
         // The refresh request got no response, or the Keychain couldn't be
-        // read (a locked phone): nothing is wrong with the grant.
+        // read (a Keychain fault: its items are readable once the phone
+        // has been unlocked after a restart). Nothing is wrong with the
+        // grant.
         case .transport(let typeName): .transport(typeName)
         case .tokenStorageFailure: .transport("tokenStorageFailure")
-        // Google's token endpoint is failing or throttling.
-        case .tokenExchangeFailed(let status) where status == 429 || (500...599).contains(status): .server(status: status)
+        // Google's token endpoint is throttling, or failing.
+        case .tokenExchangeFailed(status: 429): .rateLimited
+        case .tokenExchangeFailed(let status) where (500...599).contains(status): .server(status: status)
         case .invalidResponse: .decodingFailed("token response not understood")
         // The grant is gone or was refused. The consent-flow errors can't
         // come from a refresh; they read as no grant.

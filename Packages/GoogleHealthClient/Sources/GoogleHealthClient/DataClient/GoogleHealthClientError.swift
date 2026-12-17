@@ -37,7 +37,9 @@ nonisolated public enum GoogleHealthClientError: Error, Sendable, Equatable {
     case notAvailableFromGoogle
 
     /// No HTTP response was produced at all (offline, DNS failure, ...).
-    /// Carries only the underlying error's type name.
+    /// Carries only the underlying error's type name -- or
+    /// `"tokenStorageFailure"` when no request could be made because the
+    /// Keychain holding the Google token couldn't be read.
     case transport(String)
 
     /// The request was cancelled (e.g. `BGAppRefreshTask.expirationHandler`)

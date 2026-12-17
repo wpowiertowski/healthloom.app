@@ -197,15 +197,83 @@ struct ResilienceTests {
     @Test("each token failure maps to its own cause", arguments: [
         (GoogleAuthError.transport("URLError"), GoogleHealthClientError.transport("URLError")),
         (.tokenStorageFailure, .transport("tokenStorageFailure")),
+        (.tokenExchangeFailed(status: 500), .server(status: 500)),
         (.tokenExchangeFailed(status: 503), .server(status: 503)),
-        (.tokenExchangeFailed(status: 429), .server(status: 429)),
+        (.tokenExchangeFailed(status: 599), .server(status: 599)),
+        (.tokenExchangeFailed(status: 429), .rateLimited),
         (.tokenExchangeFailed(status: 400), .unauthorized),
+        (.tokenExchangeFailed(status: 403), .unauthorized),
         (.invalidResponse, .decodingFailed("token response not understood")),
         (.reconsentRequired, .unauthorized),
         (.missingRefreshToken, .unauthorized),
     ])
     func tokenFailureMapping(failure: GoogleAuthError, expected: GoogleHealthClientError) {
-        #expect(GoogleHealthClient.clientError(forTokenFailure: failure) == expected)
+        #expect(GoogleHealthClient.clientError(forTokenFailure: failure, callerCancelled: false) == expected)
+    }
+
+    // catches: the forced refresh after a 401 still calling every failure
+    // unauthorized (the second of the two call sites).
+    @Test("a forced refresh with no network is a transport failure")
+    func offlineForcedRefreshIsTransport() async throws {
+        let http = RecordingHTTPSession { request, allRequests in
+            if TestClientFactory.isTokenRequest(request) {
+                if allRequests.filter(TestClientFactory.isTokenRequest).count > 1 {
+                    throw URLError(.notConnectedToInternet)
+                }
+                return (TestClientFactory.tokenJSON(), httpResponse(statusCode: 200))
+            }
+            return (Data(), httpResponse(statusCode: 401))
+        }
+        let client = TestClientFactory.client(http: http)
+
+        do {
+            _ = try await client.reconcile(type: .steps, since: Date(), until: Date())
+            Issue.record("Expected .transport to be thrown")
+        } catch {
+            #expect(Self.isTransport(error))
+        }
+    }
+
+    /// Holds a request until the test opens it.
+    actor HeldRequest {
+        private var entered = false
+        private var isOpen = false
+        func enter() async {
+            entered = true
+            while !isOpen { await Task.yield() }
+        }
+        func waitUntilEntered() async {
+            while !entered { await Task.yield() }
+        }
+        func open() { isOpen = true }
+    }
+
+    // catches: a sync iOS cancelled while its token refresh was out (a
+    // background wake on a dead network) painting a red row for the
+    // refresh's own failure instead of stopping.
+    @Test("a caller cancelled during the token refresh stops as cancelled")
+    func cancelledDuringTokenRefreshIsCancelled() async throws {
+        let held = HeldRequest()
+        let http = RecordingHTTPSession { _, _ in
+            await held.enter()
+            throw URLError(.notConnectedToInternet)
+        }
+        let client = TestClientFactory.client(http: http)
+
+        let read = Task { () -> GoogleHealthClientError? in
+            do {
+                _ = try await client.reconcile(type: .steps, since: Date(), until: Date())
+                return nil
+            } catch let error as GoogleHealthClientError {
+                return error
+            } catch {
+                return nil
+            }
+        }
+        await held.waitUntilEntered()
+        read.cancel()
+        await held.open()
+        #expect(await read.value == .cancelled)
     }
 
     // MARK: - WP-71: one retry for a dropped connection

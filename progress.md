@@ -9614,17 +9614,30 @@ An access token lasts an hour, so any sync after a pause refreshes first. Starte
 refresh failed and each type's row read as unauthorized, as if the Google connection were broken.
 
 - `GoogleHealthClient.clientError(forTokenFailure:)` maps each `GoogleAuthError`, exhaustively:
-  - no response, or an unreadable Keychain (locked phone): `.transport`;
-  - the token endpoint answering 429 or 5xx: `.server(status:)`;
+  - no response, or an unreadable Keychain (a Keychain fault): `.transport`;
+  - the token endpoint answering 429: `.rateLimited`; 5xx: `.server(status:)`;
   - a token response that can't be read: `.decodingFailed`;
   - a grant that is gone or refused (`invalid_grant`, no stored token, any other 4xx):
     `.unauthorized`, as before.
 - Both call sites use it: the token before a request, and the forced refresh after a 401.
 - Not added: a retry of the refresh itself. `GoogleAuthManager` reduces the transport error to
   its type name, so a dropped connection can't be told from a dead one there.
-- `KeptOutFitbitSamples.failure(for:)` is unchanged. A failing token endpoint now reads as
-  `.server` there (skip the stream) where it read `.unauthorized` (stop); each remaining stream
-  fails the same way at once, so the outcome is the same.
+- `KeptOutFitbitSamples.failure(for:)` is unchanged. A token endpoint answering 5xx now reads
+  as `.server` there (skip the stream) where it read `.unauthorized` (stop), so each remaining
+  stream asks once more and fails the same way. A throttling one still stops them all.
+
+**Review round 1** (signed off; all taken):
+- **F1:** a caller cancelled while the refresh was out got the refresh's own failure, and a red
+  row, where every other cancel is a stop. The refresh runs in a task the caller's cancellation
+  doesn't reach. The mapping takes `callerCancelled` and answers `.cancelled` first. Not new
+  with this WP (it read `.unauthorized` before), fixed here because the lines are these.
+  `cancelledDuringTokenRefreshIsCancelled` pins it.
+- **F2:** the forced-refresh call site had no test: `offlineForcedRefreshIsTransport`.
+- **F3:** a token endpoint answering 429 is `.rateLimited`, not `.server(status: 429)`, which
+  the enum's own doc excludes.
+- **F4:** the table pins both ends of the 5xx range and a second 4xx.
+- **F5:** an unreadable Keychain is a Keychain fault, not a locked phone (the items are readable
+  after the first unlock); `.transport`'s doc names the `"tokenStorageFailure"` payload.
 
 Tests (`ResilienceTests`): `offlineTokenRefreshIsTransport`, `revokedGrantIsUnauthorized`,
 `tokenFailureMapping`.
