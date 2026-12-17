@@ -70,6 +70,14 @@ nonisolated public struct HealthAccessEntry: Sendable, Equatable, Identifiable {
         wouldAsk != .no || permission == .notAsked || permission == .denied
     }
 
+    /// Could raise the launch sheet: in the sheet's own request, and
+    /// HealthKit would ask about it or has no answer for it. A denied write,
+    /// an unknown, or an activity-detail type is worth showing but can't
+    /// (review N1), so the verdict reads only these.
+    public var couldRaiseLaunchSheet: Bool {
+        request == .sheet && (wouldAsk == .yes || permission == .notAsked)
+    }
+
     /// The case the report exists for: the user allowed the type, yet
     /// HealthKit would still ask about it.
     public var allowedButStillAsked: Bool { permission == .allowed && wouldAsk == .yes }
@@ -172,7 +180,7 @@ nonisolated public struct HealthAccessReport: Sendable, Equatable {
     /// saved launch report. Review F2: the whole request asking while no
     /// single type would is its own finding, not "all answered".
     public var verdict: Verdict {
-        switch (wholeRequestWouldAsk, needingAttention.isEmpty) {
+        switch (wholeRequestWouldAsk, !entries.contains(where: \.couldRaiseLaunchSheet)) {
         case (.no, true): return .allAnswered
         case (.yes, true): return .onlyTogether
         case (.yes, false): return .sheetWouldShow
@@ -193,7 +201,7 @@ nonisolated public struct HealthAccessReport: Sendable, Equatable {
             case .allAnswered:
                 return "Apple Health has an answer for every type. No permission sheet should appear."
             case .onlyTogether:
-                return "At launch, HealthLoom would show the permission sheet, but no single type explains it: Apple Health only asks when the types are requested together."
+                return "At launch, HealthLoom would show the permission sheet, but no single type in it would ask on its own."
             case .sheetWouldShow:
                 return "At launch, HealthLoom would show the permission sheet."
             case .sheetWouldNotShow:
@@ -209,7 +217,11 @@ nonisolated public struct HealthAccessReport: Sendable, Equatable {
     public var text: String {
         var lines = [verdict.text]
         lines += needingAttention.map { "\($0.summary) [\($0.typeIdentifier)]" }
-        lines.append("\(settledCount) other types answered.")
+        let unknown = entries.filter { $0.wouldAsk == .unknown }.count
+        if unknown > 0 {
+            lines.append(unknown == 1 ? "1 type couldn't be checked." : "\(unknown) types couldn't be checked.")
+        }
+        lines.append(settledCount == 1 ? "1 other type answered." : "\(settledCount) other types answered.")
         return lines.joined(separator: "\n")
     }
 }

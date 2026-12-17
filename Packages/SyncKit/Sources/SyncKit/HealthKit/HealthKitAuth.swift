@@ -274,7 +274,7 @@ public final class HealthKitAuth: Sendable {
                 typeIdentifier: type.identifier,
                 access: .write,
                 permission: permission,
-                wouldAsk: await wouldAsk(share: [type], read: [])
+                wouldAsk: await wouldAsk(share: Self.shareableAlone(type), read: [])
             ))
         }
         for type in toRead {
@@ -306,6 +306,12 @@ public final class HealthKitAuth: Sendable {
     /// terminates the app -- the access check crashed on its first run
     /// with the activity detail's set (WP-119).
     nonisolated static func readableAlone(_ type: HKObjectType) -> Set<HKObjectType> {
+        type == HKSeriesType.workoutRoute() ? [type, HKObjectType.workoutType()] : [type]
+    }
+
+    /// The same for a write (review N2): no route is in a share set today,
+    /// but one added later must not crash the check.
+    nonisolated static func shareableAlone(_ type: HKSampleType) -> Set<HKSampleType> {
         type == HKSeriesType.workoutRoute() ? [type, HKObjectType.workoutType()] : [type]
     }
 

@@ -24,4 +24,19 @@ struct LaunchHealthSheetRecordTests {
         #expect(last.text == "second")
         #expect(last.at == second)
     }
+
+    // catches (WP-119 review N2): a launch report that crashed (a HealthKit
+    // exception `try?` can't catch) running again at the next launch -- it
+    // would crash at every launch, before the sheet -- or a finished one
+    // blocking the next.
+    @Test func anUnfinishedAttemptIsNotRetried() throws {
+        let ephemeral = try EphemeralDefaults(prefix: "launchsheet")
+        let record = LaunchHealthSheetRecord(defaults: ephemeral.defaults)
+        #expect(record.beginAttempt())
+        record.endAttempt()
+        #expect(record.beginAttempt())
+        // No `endAttempt`: the app died mid-report.
+        #expect(!record.beginAttempt())
+        #expect(!record.beginAttempt())
+    }
 }

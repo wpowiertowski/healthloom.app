@@ -12,6 +12,10 @@ import Foundation
 struct LaunchHealthSheetRecord {
     private static let textKey = "com.healthloom.diagnostics.launchHealthSheet.text"
     private static let dateKey = "com.healthloom.diagnostics.launchHealthSheet.date"
+    private static let attemptKey = "com.healthloom.diagnostics.launchHealthSheet.attempting"
+
+    /// Saved instead of a report when the last attempt never finished.
+    static let skippedText = "Skipped: the check before the last permission sheet didn't finish, so it isn't run at launch again."
 
     private let defaults: UserDefaults
 
@@ -30,5 +34,23 @@ struct LaunchHealthSheetRecord {
     func save(_ text: String, at date: Date) {
         defaults.set(text, forKey: Self.textKey)
         defaults.set(date, forKey: Self.dateKey)
+    }
+
+    /// Marks a launch report as under way; false when the last one never
+    /// finished (review N2). HealthKit refuses some requests with an
+    /// Objective-C exception that `try?` can't catch, and the report runs
+    /// before the sheet that would settle things: one such crash would
+    /// otherwise repeat at every launch. A false answer leaves the mark set,
+    /// so the report stays off at launch for good on this install; the Sync
+    /// Log's Check still runs it by hand.
+    func beginAttempt() -> Bool {
+        guard !defaults.bool(forKey: Self.attemptKey) else { return false }
+        defaults.set(true, forKey: Self.attemptKey)
+        return true
+    }
+
+    /// The attempt finished.
+    func endAttempt() {
+        defaults.removeObject(forKey: Self.attemptKey)
     }
 }

@@ -9129,3 +9129,27 @@ On a simulator the check runs to completion and lists both requests' types.
 1. Settings → Sync Log: read "Before the last permission sheet at launch", if the sheet appeared.
 2. Tap Check, open an activity, tap Check again.
 3. Relaunch.
+
+**Review round 2** (F1–F7 and the route crash confirmed; N1–N4 taken):
+- **N1:** the verdict counted entries that can't raise the launch sheet: denied writes, unknowns
+  and activity-detail types. That pointed at the wrong cause and hid "no single type explains it".
+  - `HealthAccessEntry.couldRaiseLaunchSheet` (the sheet's own request, and it would ask or has no
+    answer) now decides the verdict.
+  - The others are still listed. Unknowns get their own count ("N types couldn't be checked").
+- **N2:** HealthKit refuses some requests with an Objective-C exception that `try?` can't catch,
+  and the launch report runs before the sheet that would settle things. One such crash would have
+  repeated at every launch.
+  - `LaunchHealthSheetRecord.beginAttempt()` marks a report as under way, and `endAttempt()`
+    clears it.
+  - An attempt that never finished keeps the report off at launch for good on that install,
+    saving a "Skipped" note instead. The sheet still shows, and the Sync Log's Check still runs
+    the report by hand.
+  - Writes now go through `shareableAlone`, the route pairing for writes.
+- **N3:** the order test's activity-detail read now sorts first by name, so only the sheet-first
+  rule orders it.
+- **N4:** singular wording ("1 other type answered"); the `.onlyTogether` copy states no cause
+  ("no single type in it would ask on its own"); and the name splitter's digit rule is tested.
+
+Mutation-checked: the verdict reading every flagged entry fails `onlyTheSheetsOwnSuspectsDecideTheVerdict`,
+and dropping sheet-first fails the order test. The SyncKit access tests (7) pass, and so do
+`LaunchHealthSheetRecordTests` (including the attempt guard) and `ManualSyncTypesTests`.

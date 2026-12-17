@@ -29,27 +29,30 @@ import Testing
         #expect(HealthAccessEntry.displayName(for: "HKQuantityTypeIdentifierFlightsClimbed") == "Flights Climbed")
         #expect(HealthAccessEntry.displayName(for: "HKQuantityTypeIdentifierRespiratoryRate") == "Respiratory Rate")
         #expect(HealthAccessEntry.displayName(for: "SomethingElse") == "SomethingElse")
+        // A digit ends a word too (review N4: VO2 Max is an override now).
+        #expect(HealthAccessEntry.displayName(for: "HKQuantityTypeIdentifierLevel2Max") == "Level2 Max")
     }
 
     // catches: the case the check exists for -- allowed in Settings, yet
     // HealthKit would still raise a sheet -- missed or listed below other
-    // types; the sheet's request not leading the activity detail's; a read
-    // listed before a write (the read sorts first by name, so only the
-    // writes-first rule puts it second -- review F6); or a settled type
-    // listed.
+    // types; a read listed before a write (the sheet's read sorts before the
+    // write by name, so only the writes-first rule orders them -- review
+    // F6); the activity detail's read listed before the sheet's (it sorts
+    // first by name, so only the sheet-first rule orders them -- review N3);
+    // or a settled type listed.
     @Test func theOrderPutsTheSuspectsFirstAndLeavesSettledTypesOut() {
         let report = HealthAccessReport(wholeRequestWouldAsk: .yes, entries: [
             entry("HKQuantityTypeIdentifierStepCount", .write, .allowed, .no),
-            entry("HKQuantityTypeIdentifierActiveEnergyBurned", .read, .hidden, .yes),
-            entry("HKQuantityTypeIdentifierFlightsClimbed", .read, .hidden, .yes, .activityDetail),
+            entry("HKQuantityTypeIdentifierActiveEnergyBurned", .read, .hidden, .yes, .activityDetail),
+            entry("HKQuantityTypeIdentifierHeartRate", .read, .hidden, .yes),
             entry("HKQuantityTypeIdentifierBodyMass", .write, .notAsked, .yes),
             entry("HKQuantityTypeIdentifierRespiratoryRate", .write, .allowed, .yes),
         ])
         #expect(report.needingAttention.map(\.id) == [
             "sheet:write:HKQuantityTypeIdentifierRespiratoryRate",
             "sheet:write:HKQuantityTypeIdentifierBodyMass",
-            "sheet:read:HKQuantityTypeIdentifierActiveEnergyBurned",
-            "activityDetail:read:HKQuantityTypeIdentifierFlightsClimbed",
+            "sheet:read:HKQuantityTypeIdentifierHeartRate",
+            "activityDetail:read:HKQuantityTypeIdentifierActiveEnergyBurned",
         ])
         #expect(report.settledCount == 1)
         #expect(report.needingAttention.first?.allowedButStillAsked == true)
@@ -77,6 +80,22 @@ import Testing
         #expect(HealthAccessReport(wholeRequestWouldAsk: .yes, entries: [asks]).verdict == .sheetWouldShow)
         #expect(HealthAccessReport(wholeRequestWouldAsk: .no, entries: [asks]).verdict == .sheetWouldNotShow)
         #expect(HealthAccessReport(wholeRequestWouldAsk: .unknown, entries: [settled]).verdict == .unknown)
+    }
+
+    // catches (review N1): a type that can't raise the launch sheet -- a
+    // write the user turned off, one HealthKit can't answer for, or the
+    // activity detail's read -- taken as its cause, which hid the "no single
+    // type explains it" case for anyone who denied a type or never opened
+    // an activity.
+    @Test func onlyTheSheetsOwnSuspectsDecideTheVerdict() {
+        let report = HealthAccessReport(wholeRequestWouldAsk: .yes, entries: [
+            entry("HKQuantityTypeIdentifierHeight", .write, .denied, .no),
+            entry("HKQuantityTypeIdentifierBodyFatPercentage", .read, .hidden, .unknown),
+            entry("HKQuantityTypeIdentifierFlightsClimbed", .read, .hidden, .yes, .activityDetail),
+        ])
+        #expect(report.verdict == .onlyTogether)
+        #expect(report.needingAttention.count == 3)
+        #expect(report.text.contains("1 type couldn't be checked."))
     }
 
     // catches: the saved launch report dropping the verdict, a type's line
@@ -109,6 +128,9 @@ import HealthKit
         #expect(HealthKitAuth.readableAlone(route) == [route, HKObjectType.workoutType()])
         let steps = HKQuantityType(.stepCount)
         #expect(HealthKitAuth.readableAlone(steps) == [steps])
+        // Review N2: the same for a write, should a route ever join a share set.
+        #expect(HealthKitAuth.shareableAlone(route) == [route, HKObjectType.workoutType()])
+        #expect(HealthKitAuth.shareableAlone(steps) == [steps])
     }
 }
 #endif
