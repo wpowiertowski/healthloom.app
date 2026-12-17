@@ -124,10 +124,6 @@ public actor BackfillCoordinator {
     private var backoffWait: Task<Void, Never>?
     /// `retryNow()` ended the wait: the loop starts counting afresh.
     private var retryRequested = false
-    /// How many times each type's history was restarted
-    /// (`restartHistory(for:)`). A chunk compares the count from before its
-    /// pull with the one after: a restart in between owns the cursor.
-    private var historyRestarts: [GoogleDataType: Int] = [:]
 
     public init(
         types: [GoogleDataType],
@@ -167,33 +163,42 @@ public actor BackfillCoordinator {
 
     public func currentHorizon() -> BackfillHorizon { horizon }
 
+    /// Nil while a restart is pending: that history is to be walked again.
     public func completedHorizon(for type: GoogleDataType) -> BackfillHorizon? {
-        horizonStore.completedHorizon(for: type)
+        horizonStore.isRestartPending(for: type) ? nil : horizonStore.completedHorizon(for: type)
     }
 
     public var isPausedNow: Bool { isPaused }
 
-    /// Walks `type`'s history again from the start (WP-62): clears its
-    /// completed-horizon record and its cursor, so the next round begins
-    /// at `min(lastSyncedAt, now)` and walks back to the horizon. For a
-    /// type whose mapping changed after its history was imported (HRV
+    /// Walks `type`'s history again from the start (WP-62): the next round
+    /// begins at `min(lastSyncedAt, now)` and walks back to the horizon.
+    /// For a type whose mapping changed after its history was imported (HRV
     /// moved from in-app rows to Apple Health); the existence diff skips
-    /// anything already written. Throws if the cursor can't be read or
-    /// saved, leaving the completed record in place.
+    /// anything already written.
     ///
-    /// A chunk of `type` may be in flight (WP-130): it read the cursor
-    /// before this reset and would save its own advance over it, so the
-    /// walk went on from the middle of the history and the newer stretch
-    /// was never walked again. The restart is counted (`historyRestarts`)
-    /// and the chunk, finding the count moved, leaves the cursor cleared.
-    public func restartHistory(for type: GoogleDataType) throws {
-        historyRestarts[type, default: 0] += 1
-        let context = ModelContext(modelContainer)
-        if let state = try fetchSyncState(for: type, context: context), state.backfillCursor != nil {
-            state.backfillCursor = nil
-            try context.save()
-        }
+    /// Only marks the restart (WP-130); the type's next chunk applies it
+    /// (`applyPendingRestart`). Clearing the cursor here, through a context
+    /// of its own, didn't hold: a chunk or an incremental sync of the type
+    /// in flight has the `SyncState` row in hand from before, and its next
+    /// save writes that whole row back, old cursor included. The walk then
+    /// went on from the middle of the history and the newer stretch was
+    /// never walked again, with the one-time migrations that call this
+    /// already marked done. A chunk holds the type's claim, so nothing else
+    /// has the row when it applies the mark.
+    public func restartHistory(for type: GoogleDataType) {
+        horizonStore.setRestartPending(true, for: type)
+    }
+
+    /// Applies a restart `restartHistory(for:)` marked: clears the cursor
+    /// and the completed record, then the mark -- last, so a failed save
+    /// (or a kill in between) leaves it for the next chunk. Call under the
+    /// type's claim, with the chunk's own freshly fetched `syncState`.
+    private func applyPendingRestart(for type: GoogleDataType, syncState: SyncState, context: ModelContext) throws {
+        guard horizonStore.isRestartPending(for: type) else { return }
+        syncState.backfillCursor = nil
+        try context.save()
         horizonStore.setCompletedHorizon(nil, for: type)
+        horizonStore.setRestartPending(false, for: type)
     }
 
     public func pause() {
@@ -335,11 +340,16 @@ public actor BackfillCoordinator {
         // risk here since this never creates a row.
         let syncState = try? fetchSyncState(for: type, context: context)
         let horizonDate = horizon.horizonDate(now: now)
-        let completed = horizonStore.completedHorizon(for: type)
-        let isComplete = syncState?.backfillCursor == nil
+        // A pending restart (WP-130) reads as a walk not yet begun: the
+        // cursor and the completed record still stored are the ones the
+        // next chunk clears.
+        let restartPending = horizonStore.isRestartPending(for: type)
+        let completed = restartPending ? nil : horizonStore.completedHorizon(for: type)
+        let cursor = restartPending ? nil : syncState?.backfillCursor
+        let isComplete = cursor == nil
             && (completed?.coversAtLeastAsMuchHistoryAs(horizon) ?? false)
         let reachedDate: Date?
-        if let cursor = syncState?.backfillCursor {
+        if let cursor {
             reachedDate = cursor
         } else if let completed {
             reachedDate = completed.horizonDate(now: now)
@@ -450,6 +460,15 @@ public actor BackfillCoordinator {
         } catch {
             return .failed(SyncLogRedactor.redact(String(describing: error)))
         }
+        // WP-130: a restart marked since the last chunk, applied before
+        // anything reads the cursor or the completed record. A failed save
+        // fails the chunk, like any other, with the mark kept.
+        do {
+            try applyPendingRestart(for: type, syncState: syncState, context: context)
+        } catch {
+            context.rollback()
+            return .failed(SyncLogRedactor.redact(String(describing: error)))
+        }
         let horizonDate = horizon.horizonDate(now: now)
         let completed = horizonStore.completedHorizon(for: type)
 
@@ -518,20 +537,12 @@ public actor BackfillCoordinator {
 
         let chunkEnd = frontier
         let chunkStart = max(horizonDate, chunkEnd.addingTimeInterval(-configuration.chunkDuration))
-        let restartsBefore = historyRestarts[type, default: 0]
 
         do {
             let itemCount = try await pullMapWrite(type: type, start: chunkStart, end: chunkEnd, context: context)
 
-            // WP-130: the history was restarted during the pull. This
-            // chunk's window came from the cursor the restart cleared, so
-            // its advance (and a completion) no longer stands: the cursor
-            // stays cleared and the next round starts from the present.
-            // What the chunk wrote stays; the new walk's existence diff
-            // skips it.
-            let restarted = historyRestarts[type, default: 0] != restartsBefore
-            let reachedHorizon = chunkStart <= horizonDate && !restarted
-            if reachedHorizon || restarted {
+            let reachedHorizon = chunkStart <= horizonDate
+            if reachedHorizon {
                 // This chunk reached the horizon -- fully caught up.
                 syncState.backfillCursor = nil
             } else {
