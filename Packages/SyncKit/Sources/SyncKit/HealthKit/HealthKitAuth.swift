@@ -229,6 +229,64 @@ public final class HealthKitAuth: Sendable {
         return status == .shouldRequest
     }
 
+    /// WP-119: what HealthKit says about each type in the exact sets
+    /// `requestShareAndRead` asks for (the same `shareAndReadRequest`), one
+    /// entry per type, plus its answer for the whole request -- the Sync
+    /// Log's Apple Health access check. Asks without prompting. A write
+    /// type carries its recorded answer (`authorizationStatus(for:)`); a read
+    /// type's is hidden by HealthKit. Each type is also asked about alone,
+    /// so a sheet that keeps coming back names the type behind it.
+    public func accessReport(
+        share: [GoogleDataType],
+        read: [GoogleDataType],
+        includingWorkoutShare: Bool = false
+    ) async throws(HealthKitAuthError) -> HealthAccessReport {
+        let (toShare, toRead) = try shareAndReadRequest(
+            share: share, read: read, includingWorkoutShare: includingWorkoutShare
+        )
+        guard isAvailable else { throw .healthDataUnavailable }
+        let store = store
+        func wouldAsk(share: Set<HKSampleType>, read: Set<HKObjectType>) async -> HealthAccessEntry.WouldAsk {
+            guard let status = try? await store.statusForAuthorizationRequest(toShare: share, read: read) else {
+                return .unknown
+            }
+            switch status {
+            case .shouldRequest: return .yes
+            case .unnecessary: return .no
+            case .unknown: return .unknown
+            @unknown default: return .unknown
+            }
+        }
+        var entries: [HealthAccessEntry] = []
+        for type in toShare {
+            let permission: HealthAccessEntry.Permission
+            switch store.authorizationStatus(for: type) {
+            case .sharingAuthorized: permission = .allowed
+            case .sharingDenied: permission = .denied
+            case .notDetermined: permission = .notAsked
+            @unknown default: permission = .notAsked
+            }
+            entries.append(HealthAccessEntry(
+                typeIdentifier: type.identifier,
+                access: .write,
+                permission: permission,
+                wouldAsk: await wouldAsk(share: [type], read: [])
+            ))
+        }
+        for type in toRead {
+            entries.append(HealthAccessEntry(
+                typeIdentifier: type.identifier,
+                access: .read,
+                permission: .hidden,
+                wouldAsk: await wouldAsk(share: [], read: [type])
+            ))
+        }
+        return HealthAccessReport(
+            wholeRequestWouldAsk: await wouldAsk(share: toShare, read: toRead),
+            entries: entries
+        )
+    }
+
     /// The exact sets `requestShareAndRead` asks for -- shared with
     /// `needsShareAndReadRequest` so the "still unasked?" check can never
     /// ask about a different set than the sheet requests. Validates every

@@ -249,6 +249,17 @@ final class SyncPreferences {
         return needs ?? false
     }
 
+    /// WP-119: what HealthKit says about each type `requestHealthSharing`
+    /// asks for -- the Sync Log's Apple Health access check. The same sets,
+    /// so it reports on exactly what the sheet and the launch check ask.
+    static func healthAccessReport(_ auth: HealthKitAuth) async throws(HealthKitAuthError) -> HealthAccessReport {
+        try await auth.accessReport(
+            share: healthKitWritableTypes,
+            read: healthKitReadTypes,
+            includingWorkoutShare: true
+        )
+    }
+
     /// The manual-Sync-Now type list (round-6 item 9): every SYNCABLE
     /// type (not just the P0 four — an enabled non-P0 row must update
     /// on demand, not only on background wake), minus disabled. Reads

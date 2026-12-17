@@ -9061,3 +9061,30 @@ for an admin password nobody saw, and every simulator command hung behind it.
 > Decided (owner): back to 27.2 for now. It is reinstalled with `xcodes`, which also takes it out
 > of App Store updates, and App Store auto-updates are off. A move to 27.3 will be a planned bump
 > across CI, Xcode Cloud and the crane image.
+
+## WP-119 — An Apple Health access check in the Sync Log
+
+Owner report: the Health permission sheet came back after every new build for Flights Climbed and
+Respiratory Rate (write), although Settings → Health showed both allowed. The launch catch-up
+(`catchUpHealthSharing`) shows the sheet when HealthKit reports the whole request set as
+`.shouldRequest`. One status for the set can't say which type HealthKit counts as unasked, or why.
+- **`HealthKitAuth.accessReport`** is a thin adapter over the exact sets `requestShareAndRead`
+  asks for (`shareAndReadRequest`). For each write type it reads `authorizationStatus(for:)`
+  and `statusForAuthorizationRequest` on that type alone. For each read type it reads the
+  request status only, since HealthKit hides read answers. It also reports the whole set's answer.
+- **`HealthAccessReport` / `HealthAccessEntry`** are pure values in SyncKit:
+  - Apple Health-style names ("Flights Climbed").
+  - `needsAttention` (would ask, or never answered).
+  - `allowedButStillAsked`, the inconsistent case. It lists first.
+  - a summary line per type, and a text form.
+- **The Sync Log** gets an "Apple Health Access" section (`HealthAccessSection`).
+  - The check runs only when tapped, at about one HealthKit call per type.
+  - It says whether the launch check would show the sheet, lists the types that would bring it
+    back, and counts the rest.
+  - `SyncPreferences.healthAccessReport` uses the same sets as the sheet and the launch check.
+
+**Tests:** `HealthAccessReportTests` covers the names, the flagging and order (allowed-but-asked
+first, settled types out), and the text. The HealthKit queries are an untestable thin adapter. A
+fresh simulator, where nothing has been asked, lists every type and "would show the sheet".
+
+Next: the owner runs the check on the phone where the sheet keeps returning.
