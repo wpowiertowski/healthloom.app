@@ -9764,3 +9764,39 @@ Tests, the first two mutation-checked (sibling deletion switched off fails both)
 - `WatchConflictResolverTests.aLaterWorkoutOverOnePartResplitsTheWholePoint` (through the engine);
 - `WatchConflictResolverTests.cleanupTakesSiblingPartsOnlyOfAPointTheWindowHoldsWhole`;
 - `GoogleDataPointDecodingTests.aDerivedIDGivesBackItsPointsInterval`.
+
+## WP-132 — A token refresh answered after a revoke is dropped
+
+From the 2026-12-17 code review, finding 6.
+
+`GoogleAuthManager.revokeRefreshToken` clears the Keychain and the cache, then waits on Google's
+revocation request. The actor is reentrant, and Disconnect & wipe doesn't wait for a sync's token
+refresh. A refresh already waiting on its response resumed afterwards, cached the new access
+token and wrote it (and a rotated refresh token, when Google sent one) to the Keychain. Landing
+after the wipe's keychain step, that token outlived a wipe that had reported every key deleted.
+
+- Changes of the grant are counted (`grantChanges`): a revoke, first thing in
+  `revokeRefreshToken` before any suspension, and a new consent as it takes effect.
+- `performRefresh` reads the count before anything else and drops the answer if it moved:
+  nothing cached, nothing stored, `.missingRefreshToken` thrown.
+- It checks again after storing, for a revoke that ran during the Keychain writes, and then takes
+  out what it just cached and wrote.
+
+**Review round 1** (F1-F6 all taken):
+- **F1** (blocker): a refresh that started while the revoke was still reading or deleting the
+  stored token read that token, took its count after the revoke's bump, and stored its answer
+  after the wipe. No refresh starts while a revoke is in flight (`revokesInFlight`), and the
+  count is read before the stored token. `refreshDuringARevokeIsRefused` pins it.
+- **F2:** the second guard had no test of its own: `revokeDuringARefreshsWritesClearsThem`.
+- **F3:** a new consent didn't invalidate a refresh of the old grant, whose answer then
+  overwrote the new grant's tokens (and a late `invalid_grant` would have cleared it). The count
+  moves on a consent too. `refreshAnsweredAfterANewConsentIsDropped` pins it. Not covered: a
+  consent landing during the old refresh's own Keychain writes.
+- **F4:** a consent whose code exchange was out when the grant was revoked stores nothing
+  (`.consentCancelled`): `consentAnsweredAfterARevokeIsDropped`.
+- **F5:** the revoke clears the cache first thing, so a revoke that fails at the Keychain no
+  longer leaves the manager serving its cached token.
+- **F6:** the tests' wait for the held call is bounded.
+
+Test (`GoogleAuthManagerTests`), mutation-checked (both guards loosened fails it):
+`refreshAnsweredAfterRevokeIsDropped`.

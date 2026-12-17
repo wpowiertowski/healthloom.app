@@ -37,6 +37,25 @@ public actor GoogleAuthManager {
     /// of starting their own refresh (WP-04 step 3: "single-flight").
     private var refreshTask: Task<String, Error>?
 
+    /// How the stored grant last changed under a request in flight
+    /// (WP-132): removed by `revokeRefreshToken`, or replaced by a new
+    /// consent.
+    private enum GrantChange {
+        case revoked
+        case consented
+    }
+
+    /// Counts every such change. A refresh, or a consent, reads it before
+    /// its requests and again after: if it moved, the tokens in hand belong
+    /// to a grant that is gone or superseded, and they are dropped.
+    private var grantChanges = 0
+    private var lastGrantChange: GrantChange?
+    /// Revokes between their first line and their return. No refresh starts
+    /// meanwhile: it would read the stored token the revoke is about to
+    /// delete, and a count taken after the revoke's own bump would never
+    /// see it move.
+    private var revokesInFlight = 0
+
     public init(
         config: GoogleAuthConfig,
         httpSession: any HTTPSession,
@@ -132,11 +151,23 @@ public actor GoogleAuthManager {
     }
 
     private func performRefresh() async throws(GoogleAuthError) -> String {
+        // WP-132. Both before the first suspension, so no revoke can slip
+        // between them and the stored token's read.
+        guard revokesInFlight == 0 else { throw .missingRefreshToken }
+        let grantBefore = grantChanges
         guard let refreshToken = try await loadRefreshToken() else {
             throw .missingRefreshToken
         }
         let request = buildTokenRequest(.refreshToken(refreshToken))
         let (data, response) = try await send(request)
+        // The grant was revoked, or replaced by a new consent, while this
+        // request was out (the actor is reentrant, and Disconnect & wipe
+        // doesn't wait for a sync's refresh). Its answer is dropped:
+        // caching it, and writing it to the Keychain below, put a token
+        // back after the wipe had reported every key deleted. Before the
+        // `invalid_grant` arm too, which would clear a grant consented
+        // meanwhile.
+        guard grantChanges == grantBefore else { throw .missingRefreshToken }
         guard response.statusCode == 200 else {
             if let errorBody = try? JSONDecoder().decode(TokenErrorResponse.self, from: data),
                errorBody.error == "invalid_grant" {
@@ -166,6 +197,14 @@ public actor GoogleAuthManager {
         // -- the previous loud version failed whole background runs with a
         // valid in-memory token in hand.
         try? await tokenStore.setAccessToken(decoded.accessToken)
+        // The same, for a revoke that ran while the tokens were being
+        // stored: what this refresh just cached and wrote is taken out.
+        // After a new consent instead, nothing is cleared: that would take
+        // the new grant with it.
+        guard grantChanges == grantBefore else {
+            if lastGrantChange == .revoked { await clearTokens() }
+            throw .missingRefreshToken
+        }
         return decoded.accessToken
     }
 
@@ -203,6 +242,7 @@ public actor GoogleAuthManager {
     /// and a failed userinfo call likewise stores nothing, so a transient
     /// failure can't leave an unverified account fully authenticated.
     func completeConsent(code: String, codeVerifier: String, redirectURI: String) async throws(GoogleAuthError) {
+        let grantBefore = grantChanges
         let request = buildTokenRequest(.authorizationCode(code: code, verifier: codeVerifier, redirectURI: redirectURI))
         let (data, response) = try await send(request)
         guard response.statusCode == 200 else {
@@ -228,6 +268,16 @@ public actor GoogleAuthManager {
             throw .workspaceAccountUnsupported
         }
 
+        // WP-132: a revoke ran while the code was being exchanged (a wipe
+        // begun mid-consent). Nothing is stored for a grant the user has
+        // just removed.
+        guard grantChanges == grantBefore else { throw .consentCancelled }
+        // From here this grant is the one: a refresh of the old grant still
+        // in flight drops its answer (`performRefresh`).
+        grantChanges += 1
+        lastGrantChange = .consented
+        let grantStored = grantChanges
+
         applyTokenResponse(decoded)
         do {
             try await tokenStore.setRefreshToken(refreshToken)
@@ -239,6 +289,11 @@ public actor GoogleAuthManager {
         // from the in-memory token; a refused Keychain write just means the
         // next launch refreshes from the stored refresh token again.
         try? await tokenStore.setAccessToken(decoded.accessToken)
+        // A revoke during those writes: take out what was just stored.
+        guard grantChanges == grantStored else {
+            await clearTokens()
+            throw .consentCancelled
+        }
     }
 
     /// Revokes the stored refresh token (WP-35 disconnect-and-wipe).
@@ -251,10 +306,23 @@ public actor GoogleAuthManager {
     /// this device, expiring on its own — while the wipe proceeds.
     /// NEVER restored: once cleared, the secret is not written back on
     /// any path (a failed server call must not resurrect the
-    /// credential). The wipe's keychain step clears the same keys again
+    /// credential), a token refresh in flight included (WP-132,
+    /// `grantChanges`). The wipe's keychain step clears the same keys again
     /// for defense in depth. Callers continue the wipe on
     /// `.revocationFailed` (log only); the token is already unusable.
     public func revokeRefreshToken() async throws(GoogleAuthError) -> RevocationOutcome {
+        // First, before any suspension: a refresh or consent in flight
+        // from here on drops its answer, no refresh starts until this
+        // returns, and the cached token is gone even if the Keychain calls
+        // below throw (the wipe's keychain step then deletes the keys
+        // itself, and nothing here may go on serving the cached one).
+        grantChanges += 1
+        lastGrantChange = .revoked
+        revokesInFlight += 1
+        defer { revokesInFlight -= 1 }
+        cachedAccessToken = nil
+        cachedExpiry = nil
+        grantedScopes = []
         let stored: String?
         do {
             stored = try await tokenStore.refreshToken()
@@ -268,9 +336,6 @@ public actor GoogleAuthManager {
         } catch {
             throw .tokenStorageFailure
         }
-        cachedAccessToken = nil
-        cachedExpiry = nil
-        grantedScopes = []
         let (_, response) = try await send(buildRevocationRequest(refreshToken))
         guard response.statusCode == 200 else { throw .revocationFailed(status: response.statusCode) }
         return .revoked
