@@ -81,10 +81,32 @@ public nonisolated struct BackfillConfiguration: Sendable, Equatable {
     /// here rather than inventing a parallel one -- see this package's
     /// `BackfillCoordinator.swift` header for why).
     public var interChunkDelay: TimeInterval
+    /// The longest wait between rounds while no round imports anything
+    /// (`delay(afterRoundsWithoutProgress:)`).
+    public var maxRetryDelay: TimeInterval
 
-    public init(chunkDuration: TimeInterval = 30 * 24 * 3600, interChunkDelay: TimeInterval = 2.0) {
+    public init(
+        chunkDuration: TimeInterval = 30 * 24 * 3600,
+        interChunkDelay: TimeInterval = 2.0,
+        maxRetryDelay: TimeInterval = 120
+    ) {
         self.chunkDuration = chunkDuration
         self.interChunkDelay = interChunkDelay
+        self.maxRetryDelay = maxRetryDelay
+    }
+
+    /// How long the background walk waits before its next round, after
+    /// `rounds` rounds in a row that imported no chunk (WP-129).
+    /// `interChunkDelay` while chunks are landing; doubling from there for
+    /// each round that only failed or waited, up to `maxRetryDelay`. A round
+    /// that fails (offline, the Google grant gone) runs each type's Apple
+    /// Health queries before the request that fails, and at a flat
+    /// `interChunkDelay` it did so every two seconds for as long as the app
+    /// lived. Never shorter than `interChunkDelay`, whatever the cap.
+    nonisolated func delay(afterRoundsWithoutProgress rounds: Int) -> TimeInterval {
+        guard rounds > 0 else { return interChunkDelay }
+        let doubled = interChunkDelay * pow(2, Double(rounds))
+        return max(interChunkDelay, min(doubled, maxRetryDelay))
     }
 }
 

@@ -103,5 +103,173 @@ import Testing
         // was skipped/wasted and no chunk was ever pulled twice.
         #expect(rounds == 14)
     }
+
+    // MARK: - WP-129: failing rounds back off
+
+    /// Records each wait and returns at once, until `parkAfter` waits: then
+    /// it parks (cancellably), so the test can stop the loop there.
+    actor ParkingSleeper: BackoffSleeper {
+        private(set) var waits: [Double] = []
+        private let parkAfter: Int
+        init(parkAfter: Int) { self.parkAfter = parkAfter }
+        /// Parks that ended by cancellation, not by running out.
+        private(set) var cancelledParks = 0
+        func sleep(seconds: Double) async throws {
+            waits.append(seconds)
+            guard waits.count >= parkAfter else { return }
+            do {
+                try await Task.sleep(for: .seconds(60))
+            } catch {
+                cancelledParks += 1
+                throw error
+            }
+        }
+    }
+
+    // catches: a failure that lasts (offline, the Google grant gone)
+    // retried every two seconds for as long as the app lives.
+    @Test func roundsThatOnlyFailWaitLongerEachTime() async throws {
+        let container = try CoreModel.makeContainer(inMemory: true)
+        let mock = MockGoogleReconcileClient()
+        mock.setScript(type: .steps, pageToken: nil, results: [.failure(.transport("URLError"))])
+        let sleeper = ParkingSleeper(parkAfter: 5)
+        let coordinator = BackfillCoordinator(
+            types: [.steps],
+            client: mock,
+            writer: HealthKitWriter(store: MockHealthStore()),
+            modelContainer: container,
+            clock: TestSyncClock(Self.fixedNow),
+            sleeper: sleeper,
+            horizonStore: InMemoryBackfillHorizonRecordStore(),
+            configuration: BackfillConfiguration(interChunkDelay: 2, maxRetryDelay: 20),
+            horizon: .days90
+        )
+        await coordinator.start()
+        let started = Date.now
+        while await sleeper.waits.count < 5 {
+            await Task.yield()
+            if Date.now.timeIntervalSince(started) > 10 {
+                Issue.record("the loop never reached its fifth wait")
+                break
+            }
+        }
+        await coordinator.stop()
+        #expect(await sleeper.waits == [4, 8, 16, 20, 20])
+        // `stop()` ended the wait itself (the wipe awaits `stop()`): it
+        // didn't sit out the parked minute.
+        #expect(await sleeper.cancelledParks == 1)
+    }
+
+    // catches: a walk that is importing slowed down by an earlier failure,
+    // or by one type failing beside another that imports.
+    @Test func aRoundThatImportsWaitsTheInterChunkDelay() async throws {
+        let container = try CoreModel.makeContainer(inMemory: true)
+        let mock = MockGoogleReconcileClient()
+        // Steps fails twice, then imports; weight always fails.
+        let empty = Page(points: [], nextPageToken: nil)
+        mock.setScript(type: .steps, pageToken: nil, results: [
+            .failure(.transport("URLError")), .failure(.transport("URLError")), .success(empty),
+        ])
+        mock.setScript(type: .weight, pageToken: nil, results: [.failure(.transport("URLError"))])
+        let sleeper = ParkingSleeper(parkAfter: 4)
+        let coordinator = BackfillCoordinator(
+            types: [.steps, .weight],
+            client: mock,
+            writer: HealthKitWriter(store: MockHealthStore()),
+            modelContainer: container,
+            clock: TestSyncClock(Self.fixedNow),
+            sleeper: sleeper,
+            horizonStore: InMemoryBackfillHorizonRecordStore(),
+            configuration: BackfillConfiguration(interChunkDelay: 2, maxRetryDelay: 120),
+            horizon: .year1
+        )
+        await coordinator.start()
+        let started = Date.now
+        while await sleeper.waits.count < 4 {
+            await Task.yield()
+            if Date.now.timeIntervalSince(started) > 10 {
+                Issue.record("the loop never reached its fourth wait")
+                break
+            }
+        }
+        await coordinator.stop()
+        #expect(await sleeper.waits == [4, 8, 2, 2])
+        // The same for a plain inter-chunk wait.
+        #expect(await sleeper.cancelledParks == 1)
+    }
+
+    // catches: Resume, a horizon change or opening the screen ignored for
+    // as long as the loop's wait lasts -- `start()` does nothing while the
+    // loop lives, and it lives through a wait of up to two minutes.
+    @Test func retryNowEndsABackoffWaitAndStartsCountingAfresh() async throws {
+        let container = try CoreModel.makeContainer(inMemory: true)
+        let mock = MockGoogleReconcileClient()
+        mock.setScript(type: .steps, pageToken: nil, results: [.failure(.transport("URLError"))])
+        // Parks from its first wait: every wait here ends only by cancellation.
+        let sleeper = ParkingSleeper(parkAfter: 1)
+        let coordinator = BackfillCoordinator(
+            types: [.steps],
+            client: mock,
+            writer: HealthKitWriter(store: MockHealthStore()),
+            modelContainer: container,
+            clock: TestSyncClock(Self.fixedNow),
+            sleeper: sleeper,
+            horizonStore: InMemoryBackfillHorizonRecordStore(),
+            configuration: BackfillConfiguration(interChunkDelay: 2, maxRetryDelay: 120),
+            horizon: .days90
+        )
+        func settle(_ what: String, waits: Int) async {
+            let started = Date.now
+            while await sleeper.waits.count < waits {
+                await Task.yield()
+                if Date.now.timeIntervalSince(started) > 10 {
+                    Issue.record("watchdog: \(what)")
+                    return
+                }
+            }
+        }
+        await coordinator.start()
+        await settle("the first wait", waits: 1)
+        #expect(mock.callCount(type: .steps, pageToken: nil) == 1)
+
+        await coordinator.retryNow()
+        await settle("the round after retryNow", waits: 2)
+        #expect(mock.callCount(type: .steps, pageToken: nil) == 2)
+
+        await coordinator.resume()
+        await settle("the round after resume", waits: 3)
+        await coordinator.setHorizon(.year1)
+        await settle("the round after a horizon change", waits: 4)
+
+        await coordinator.stop()
+        // Each woken loop counted afresh: one failed round, so 4 s again.
+        #expect(await sleeper.waits == [4, 4, 4, 4])
+    }
+
+    // catches: rounds that only waited on an incremental sync growing the
+    // wait, or a round that tried and failed (or was stopped) not growing it.
+    @Test func onlyRoundsThatTriedAndGotNowhereCount() {
+        let window = Self.fixedNow.addingTimeInterval(-3600)...Self.fixedNow
+        func after(_ outcomes: BackfillChunkOutcome...) -> Int {
+            let types: [GoogleDataType] = [.steps, .weight, .sleep]
+            return BackfillCoordinator.roundsWithoutProgress(
+                after: Dictionary(uniqueKeysWithValues: zip(types, outcomes)), was: 3
+            )
+        }
+        #expect(after(.suspendedBusy, .alreadyDone) == 3)
+        #expect(after(.suspendedBusy, .suspendedDisabled, .suspendedNeedsPermission) == 3)
+        #expect(after(.failed("x"), .suspendedBusy) == 4)
+        #expect(after(.suspendedCancelled, .alreadyDone) == 4)
+        #expect(after(.failed("x"), .processedChunk(window: window, itemCount: 0)) == 0)
+    }
+
+    // catches: a delay under the inter-chunk throttle, or one past its cap
+    // after many failing rounds.
+    @Test func theDelayDoublesFromTheInterChunkDelayUpToItsCap() {
+        let configuration = BackfillConfiguration(interChunkDelay: 2, maxRetryDelay: 120)
+        #expect((0...7).map(configuration.delay(afterRoundsWithoutProgress:)) == [2, 4, 8, 16, 32, 64, 120, 120])
+        #expect(configuration.delay(afterRoundsWithoutProgress: 10_000) == 120)
+        #expect(BackfillConfiguration(interChunkDelay: 5, maxRetryDelay: 1).delay(afterRoundsWithoutProgress: 3) == 5)
+    }
 }
 #endif

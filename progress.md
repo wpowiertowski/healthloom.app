@@ -9641,3 +9641,47 @@ refresh failed and each type's row read as unauthorized, as if the Google connec
 
 Tests (`ResilienceTests`): `offlineTokenRefreshIsTransport`, `revokedGrantIsUnauthorized`,
 `tokenFailureMapping`.
+
+## WP-129 — Backfill rounds that only fail wait longer each time
+
+From the 2026-12-17 code review, finding 3.
+
+Once Historical Backfill had been opened, its loop retried every type every 2 seconds
+(`interChunkDelay`) for as long as a failure lasted and the app lived. Each retry of a type ran
+its watch-coverage query and a 30-day Apple Health existence query before the request that
+failed. Offline, or with the Google grant gone, that never stopped.
+
+- `BackfillConfiguration.delay(afterRoundsWithoutProgress:)` is the pure rule: `interChunkDelay`
+  while chunks land, doubling for each round in a row that imported none, up to `maxRetryDelay`
+  (2 minutes). Never under `interChunkDelay`.
+- `runLoop` counts rounds without progress (`roundsWithoutProgress(after:was:)`) and resets on
+  the first one that imports. One type failing beside another that imports doesn't slow the walk.
+- Unchanged: the loop still exits on the stable outcomes (done, disabled, needs permission),
+  and `stop()` still cancels the wait.
+- Not done: asking Google before the existence query. The page walk takes the existence set as
+  its input, so reordering means restructuring `PagePipeline`; with the backoff the cost of a
+  lasting failure is one round every 2 minutes.
+
+**Review round 1** (all taken):
+- **F1:** nothing woke the loop from a long wait. `start()` does nothing while the loop lives,
+  so Resume, a horizon change and reopening the screen did nothing for up to 2 minutes.
+  `retryNow()` ends a backing-off wait and starts the count afresh; `resume()`, `setHorizon(_:)`
+  and `BackfillView`'s `.task` call it. The view's 1.5 s poll doesn't. It leaves the plain
+  inter-chunk wait (the quota throttle) and a chunk in flight alone.
+  `retryNowEndsABackoffWaitAndStartsCountingAfresh` pins it.
+- **F2:** a round where every type left was held by an incremental sync counted as no progress.
+  Only a round that tried and got nowhere counts now (a failure, or a stop such as a locked
+  phone); a round that only waited leaves the count as it was.
+  `onlyRoundsThatTriedAndGotNowhereCount` pins it.
+- **F3:** `delay(afterRoundsWithoutProgress:)` is internal; nothing outside SyncKit calls it.
+- **F4:** the exponent bound guarded nothing (`pow` saturates and the cap absorbs it); removed.
+
+**Review round 2** (signed off):
+- **N1.1** (taken): `stop()` cancelling the wait had no test; with the cancellation handler
+  removed the suite stayed green, a minute slower. The two loop tests now expect the parked wait
+  to end by cancellation.
+- **N1.2, N1.3** (next touch): `retryNow()` leaving the plain wait alone, and the trailing clear
+  of the held wait, are right in the code and not yet pinned.
+
+Tests (`BackfillRoundRobinTests`): `roundsThatOnlyFailWaitLongerEachTime`,
+`aRoundThatImportsWaitsTheInterChunkDelay`, `theDelayDoublesFromTheInterChunkDelayUpToItsCap`.

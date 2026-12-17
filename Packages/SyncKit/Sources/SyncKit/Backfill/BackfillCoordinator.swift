@@ -119,6 +119,11 @@ public actor BackfillCoordinator {
     /// `runLoopGeneration` (which concurrent stops also bump).
     private var retiredLoop: Task<Void, Never>?
     private var retiredGeneration = 0
+    /// The loop's wait while it is backing off (`retryNow()` cancels it);
+    /// nil during the plain inter-chunk wait and outside any wait.
+    private var backoffWait: Task<Void, Never>?
+    /// `retryNow()` ended the wait: the loop starts counting afresh.
+    private var retryRequested = false
 
     public init(
         types: [GoogleDataType],
@@ -186,7 +191,23 @@ public actor BackfillCoordinator {
 
     public func resume() async {
         isPaused = false
+        retryNow()
         await start()
+    }
+
+    /// Ends a wait the loop is holding because its last rounds imported
+    /// nothing, so the next round starts now (WP-129). For what the user
+    /// just did: tapped Resume, changed the horizon, opened the Backfill
+    /// screen. `start()` does nothing while the loop lives, and the loop
+    /// lives through its wait -- up to `maxRetryDelay`, during which those
+    /// taps did nothing. Leaves the plain inter-chunk wait alone (that one
+    /// is the quota throttle) and never touches a chunk in flight, which
+    /// `stop()` would cancel.
+    public func retryNow() {
+        guard let wait = backoffWait else { return }
+        backoffWait = nil
+        retryRequested = true
+        wait.cancel()
     }
 
     /// WP-15 step 3: "chosen horizon changeable (extending re-opens the
@@ -198,6 +219,7 @@ public actor BackfillCoordinator {
     /// coordinator never deletes previously-imported history.
     public func setHorizon(_ newHorizon: BackfillHorizon) {
         horizon = newHorizon
+        retryNow()
     }
 
     /// Quiesce probe (round-10 item 1): a latched wipe stops new loops
@@ -608,6 +630,9 @@ public actor BackfillCoordinator {
     public var isLoopRunning: Bool { runLoopTask != nil }
 
     private func runLoop(generation: Int) async {
+        // Rounds in a row that imported no chunk (WP-129): the wait before
+        // the next round grows with it (`BackfillConfiguration.delay`).
+        var roundsWithoutProgress = 0
         while !Task.isCancelled, !isPaused {
             if await isFullyDone() { break }
             let results = await runRound()
@@ -626,7 +651,15 @@ public actor BackfillCoordinator {
                 $0 == .alreadyDone || $0 == .suspendedDisabled || $0 == .suspendedNeedsPermission
             }
             if idle { break }
-            try? await sleeper.sleep(seconds: configuration.interChunkDelay)
+            // WP-129: the transient states retry, but ever more slowly
+            // while nothing lands -- a failure that lasts (offline, the
+            // Google grant gone) is transient only in name.
+            roundsWithoutProgress = Self.roundsWithoutProgress(after: results, was: roundsWithoutProgress)
+            await waitForNextRound(seconds: configuration.delay(afterRoundsWithoutProgress: roundsWithoutProgress), backingOff: roundsWithoutProgress > 0)
+            if retryRequested {
+                retryRequested = false
+                roundsWithoutProgress = 0
+            }
         }
         // Identity-checked: only the current generation clears the handle.
         // A stale loop (cancelled by `stop()`, resumed late from its
@@ -636,6 +669,43 @@ public actor BackfillCoordinator {
         if generation == runLoopGeneration {
             runLoopTask = nil
         }
+    }
+
+    /// The count of rounds in a row without progress, after a round with
+    /// `results`. Back to zero when a chunk imported. One more when the
+    /// round tried and got nowhere: a type failed, or was stopped (a locked
+    /// phone). Unchanged when the round only waited -- every type left is
+    /// held by an incremental sync, which costs no Apple Health query and
+    /// ends on its own; counted, a minutes-long sync left Backfill idle for
+    /// up to `maxRetryDelay` after it ended.
+    nonisolated static func roundsWithoutProgress(
+        after results: [GoogleDataType: BackfillChunkOutcome], was count: Int
+    ) -> Int {
+        var triedAndGotNowhere = false
+        for outcome in results.values {
+            switch outcome {
+            case .processedChunk: return 0
+            case .failed, .suspendedCancelled: triedAndGotNowhere = true
+            case .alreadyDone, .suspendedBusy, .suspendedPaused, .suspendedDisabled, .suspendedNeedsPermission: break
+            }
+        }
+        return triedAndGotNowhere ? count + 1 : count
+    }
+
+    /// The wait between rounds. A backing-off wait runs in a task the actor
+    /// holds, so `retryNow()` can end it; `stop()`'s cancellation of the
+    /// loop reaches it through the handler.
+    private func waitForNextRound(seconds: Double, backingOff: Bool) async {
+        let wait = Task { [sleeper] in
+            _ = try? await sleeper.sleep(seconds: seconds)
+        }
+        if backingOff { backoffWait = wait }
+        await withTaskCancellationHandler {
+            await wait.value
+        } onCancel: {
+            wait.cancel()
+        }
+        if backingOff { backoffWait = nil }
     }
 
     // MARK: - Pull -> map -> conflict-filter -> write/upsert (one chunk window)
