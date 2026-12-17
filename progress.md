@@ -9676,5 +9676,12 @@ failed. Offline, or with the Google grant gone, that never stopped.
 - **F3:** `delay(afterRoundsWithoutProgress:)` is internal; nothing outside SyncKit calls it.
 - **F4:** the exponent bound guarded nothing (`pow` saturates and the cap absorbs it); removed.
 
+**Review round 2** (signed off):
+- **N1.1** (taken): `stop()` cancelling the wait had no test; with the cancellation handler
+  removed the suite stayed green, a minute slower. The two loop tests now expect the parked wait
+  to end by cancellation.
+- **N1.2, N1.3** (next touch): `retryNow()` leaving the plain wait alone, and the trailing clear
+  of the held wait, are right in the code and not yet pinned.
+
 Tests (`BackfillRoundRobinTests`): `roundsThatOnlyFailWaitLongerEachTime`,
 `aRoundThatImportsWaitsTheInterChunkDelay`, `theDelayDoublesFromTheInterChunkDelayUpToItsCap`.

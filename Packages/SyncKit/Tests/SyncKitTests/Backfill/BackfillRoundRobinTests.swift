@@ -112,9 +112,17 @@ import Testing
         private(set) var waits: [Double] = []
         private let parkAfter: Int
         init(parkAfter: Int) { self.parkAfter = parkAfter }
+        /// Parks that ended by cancellation, not by running out.
+        private(set) var cancelledParks = 0
         func sleep(seconds: Double) async throws {
             waits.append(seconds)
-            if waits.count >= parkAfter { try await Task.sleep(for: .seconds(60)) }
+            guard waits.count >= parkAfter else { return }
+            do {
+                try await Task.sleep(for: .seconds(60))
+            } catch {
+                cancelledParks += 1
+                throw error
+            }
         }
     }
 
@@ -147,6 +155,9 @@ import Testing
         }
         await coordinator.stop()
         #expect(await sleeper.waits == [4, 8, 16, 20, 20])
+        // `stop()` ended the wait itself (the wipe awaits `stop()`): it
+        // didn't sit out the parked minute.
+        #expect(await sleeper.cancelledParks == 1)
     }
 
     // catches: a walk that is importing slowed down by an earlier failure,
@@ -183,6 +194,8 @@ import Testing
         }
         await coordinator.stop()
         #expect(await sleeper.waits == [4, 8, 2, 2])
+        // The same for a plain inter-chunk wait.
+        #expect(await sleeper.cancelledParks == 1)
     }
 
     // catches: Resume, a horizon change or opening the screen ignored for
