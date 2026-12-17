@@ -14,13 +14,19 @@ struct LaunchHealthSheetRecord {
     private static let dateKey = "com.healthloom.diagnostics.launchHealthSheet.date"
     private static let attemptKey = "com.healthloom.diagnostics.launchHealthSheet.attempting"
 
-    /// Saved instead of a report when the last attempt never finished.
-    static let skippedText = "Skipped: the check before the last permission sheet didn't finish, so it isn't run at launch again."
+    /// Saved instead of a report when this build's last attempt never finished.
+    static let skippedText = "Skipped: the check before the last permission sheet didn't finish on this build, so it isn't run at launch again until the next one."
 
     private let defaults: UserDefaults
+    /// The app build (`CFBundleVersion`) an unfinished attempt is pinned to.
+    private let build: String
 
-    init(defaults: UserDefaults = .standard) {
+    init(
+        defaults: UserDefaults = .standard,
+        build: String = Bundle.main.infoDictionary?["CFBundleVersion"] as? String ?? "unknown"
+    ) {
         self.defaults = defaults
+        self.build = build
     }
 
     /// The last report saved, with when.
@@ -36,16 +42,19 @@ struct LaunchHealthSheetRecord {
         defaults.set(date, forKey: Self.dateKey)
     }
 
-    /// Marks a launch report as under way; false when the last one never
-    /// finished (review N2). HealthKit refuses some requests with an
+    /// Marks a launch report as under way; false when this build's last one
+    /// never finished (review N2). HealthKit refuses some requests with an
     /// Objective-C exception that `try?` can't catch, and the report runs
     /// before the sheet that would settle things: one such crash would
-    /// otherwise repeat at every launch. A false answer leaves the mark set,
-    /// so the report stays off at launch for good on this install; the Sync
-    /// Log's Check still runs it by hand.
+    /// otherwise repeat at every launch. The mark is the build, so a new
+    /// build tries again (review round 3): the sheet comes back after new
+    /// builds, so that report matters most, and an attempt cut short by
+    /// the app being swiped away mustn't switch it off for good. A real
+    /// exception costs at most one crashed launch per build; the Sync Log's
+    /// Check still runs the report by hand.
     func beginAttempt() -> Bool {
-        guard !defaults.bool(forKey: Self.attemptKey) else { return false }
-        defaults.set(true, forKey: Self.attemptKey)
+        guard defaults.string(forKey: Self.attemptKey) != build else { return false }
+        defaults.set(build, forKey: Self.attemptKey)
         return true
     }
 

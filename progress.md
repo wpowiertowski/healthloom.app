@@ -9153,3 +9153,17 @@ On a simulator the check runs to completion and lists both requests' types.
 Mutation-checked: the verdict reading every flagged entry fails `onlyTheSheetsOwnSuspectsDecideTheVerdict`,
 and dropping sheet-first fails the order test. The SyncKit access tests (7) pass, and so do
 `LaunchHealthSheetRecordTests` (including the attempt guard) and `ManualSyncTypesTests`.
+
+**Review round 3** (signs off after these; both taken):
+- **F6 regressed with N3:** in the reshaped order test the write already sorted before the read,
+  so the writes-first rule was untested again. The sheet's read is now Blood Oxygen and the
+  activity detail's is Active Energy. Removing either ordering rule fails the test (both
+  mutation-checked).
+- **The launch guard expires with the build.** The attempt mark is now the `CFBundleVersion` it
+  ran on, so a new build tries again.
+  - The report right after a new build is the one that matters, since that is when the sheet
+    returns.
+  - An attempt cut short by the app being swiped away no longer switches the report off for
+    good.
+  - A real HealthKit exception costs at most one crashed launch per build.
+  - `aNewBuildTriesAgain` pins it.

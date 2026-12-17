@@ -35,23 +35,24 @@ import Testing
 
     // catches: the case the check exists for -- allowed in Settings, yet
     // HealthKit would still raise a sheet -- missed or listed below other
-    // types; a read listed before a write (the sheet's read sorts before the
-    // write by name, so only the writes-first rule orders them -- review
-    // F6); the activity detail's read listed before the sheet's (it sorts
-    // first by name, so only the sheet-first rule orders them -- review N3);
-    // or a settled type listed.
+    // types; a read listed before a write (the sheet's read, "Blood Oxygen",
+    // sorts before the write, "Weight", by name, so only the writes-first
+    // rule orders them -- review F6); the activity detail's read listed
+    // before the sheet's ("Active Energy" sorts before "Blood Oxygen", so
+    // only the sheet-first rule orders them -- review N3); or a settled
+    // type listed.
     @Test func theOrderPutsTheSuspectsFirstAndLeavesSettledTypesOut() {
         let report = HealthAccessReport(wholeRequestWouldAsk: .yes, entries: [
             entry("HKQuantityTypeIdentifierStepCount", .write, .allowed, .no),
             entry("HKQuantityTypeIdentifierActiveEnergyBurned", .read, .hidden, .yes, .activityDetail),
-            entry("HKQuantityTypeIdentifierHeartRate", .read, .hidden, .yes),
+            entry("HKQuantityTypeIdentifierOxygenSaturation", .read, .hidden, .yes),
             entry("HKQuantityTypeIdentifierBodyMass", .write, .notAsked, .yes),
             entry("HKQuantityTypeIdentifierRespiratoryRate", .write, .allowed, .yes),
         ])
         #expect(report.needingAttention.map(\.id) == [
             "sheet:write:HKQuantityTypeIdentifierRespiratoryRate",
             "sheet:write:HKQuantityTypeIdentifierBodyMass",
-            "sheet:read:HKQuantityTypeIdentifierHeartRate",
+            "sheet:read:HKQuantityTypeIdentifierOxygenSaturation",
             "activityDetail:read:HKQuantityTypeIdentifierActiveEnergyBurned",
         ])
         #expect(report.settledCount == 1)
