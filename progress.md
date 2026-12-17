@@ -9038,3 +9038,26 @@ Mutation-checked. Each of these fails its test:
 
   > Decided: that the run outlives onboarding rests on `AppEnvironment` owning it (WP-53). The
   > UI test proves only that the run is mid-flight at Continue and that it recorded a result.
+- **Device check (owner, 2026-12-16, TestFlight build from 5ea2594):** the setup screen shows the
+  first sync's progress, Continue reaches the app while it runs, and the sync keeps going in the
+  background when the user switches apps. F6 is closed.
+
+## WP-118 — A gap between onboarding's stacked buttons
+
+Owner feedback: on the first setup screen, Get Started and Privacy Policy touched. The scaffold's
+outer stack has no spacing, so every step with two actions had the same problem, Connect Google's
+Agree / Continue without Google included.
+- `OnboardingScaffold` now stacks its actions with `actionSpacing` (12 pt) between them. That is
+  one change for every step.
+- The Welcome snapshots are re-recorded, and a normal run matches them.
+- Also from the WP-117 review: two SettingsView comments now say which consent path each control
+  takes. A type toggle asks only for a missing scope, so with every scope already granted it
+  asks nothing and leaves the skip set.
+
+**Xcode note (2026-12-16):** the App Store auto-updated griffin's Xcode from 27.2 to 27.3 at
+06:22. The first `simctl` call then started 27.3's first-launch component install, which waited
+for an admin password nobody saw, and every simulator command hung behind it.
+
+> Decided (owner): back to 27.2 for now. It is reinstalled with `xcodes`, which also takes it out
+> of App Store updates, and App Store auto-updates are off. A move to 27.3 will be a planned bump
+> across CI, Xcode Cloud and the crane image.
