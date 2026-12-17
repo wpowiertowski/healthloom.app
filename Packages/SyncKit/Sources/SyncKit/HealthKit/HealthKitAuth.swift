@@ -236,10 +236,14 @@ public final class HealthKitAuth: Sendable {
     /// type carries its recorded answer (`authorizationStatus(for:)`); a read
     /// type's is hidden by HealthKit. Each type is also asked about alone,
     /// so a sheet that keeps coming back names the type behind it.
+    /// `activityDetailRead` is the activity detail's separate read request
+    /// (review F3): reported alongside, never part of the whole-set answer,
+    /// which is the sheet's own.
     public func accessReport(
         share: [GoogleDataType],
         read: [GoogleDataType],
-        includingWorkoutShare: Bool = false
+        includingWorkoutShare: Bool = false,
+        activityDetailRead: Set<HKObjectType> = []
     ) async throws(HealthKitAuthError) -> HealthAccessReport {
         let (toShare, toRead) = try shareAndReadRequest(
             share: share, read: read, includingWorkoutShare: includingWorkoutShare
@@ -278,13 +282,31 @@ public final class HealthKitAuth: Sendable {
                 typeIdentifier: type.identifier,
                 access: .read,
                 permission: .hidden,
-                wouldAsk: await wouldAsk(share: [], read: [type])
+                wouldAsk: await wouldAsk(share: [], read: Self.readableAlone(type))
+            ))
+        }
+        for type in activityDetailRead {
+            entries.append(HealthAccessEntry(
+                typeIdentifier: type.identifier,
+                access: .read,
+                permission: .hidden,
+                wouldAsk: await wouldAsk(share: [], read: Self.readableAlone(type)),
+                request: .activityDetail
             ))
         }
         return HealthAccessReport(
             wholeRequestWouldAsk: await wouldAsk(share: toShare, read: toRead),
             entries: entries
         )
+    }
+
+    /// `type` as HealthKit accepts it in a request on its own: a workout
+    /// route must come with the workout type. Asked about alone, HealthKit
+    /// raises an exception (`_throwIfParentTypeNotRequestedForSharing`) that
+    /// terminates the app -- the access check crashed on its first run
+    /// with the activity detail's set (WP-119).
+    nonisolated static func readableAlone(_ type: HKObjectType) -> Set<HKObjectType> {
+        type == HKSeriesType.workoutRoute() ? [type, HKObjectType.workoutType()] : [type]
     }
 
     /// The exact sets `requestShareAndRead` asks for -- shared with

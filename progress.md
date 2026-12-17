@@ -9088,3 +9088,44 @@ first, settled types out), and the text. The HealthKit queries are an untestable
 fresh simulator, where nothing has been asked, lists every type and "would show the sheet".
 
 Next: the owner runs the check on the phone where the sheet keeps returning.
+
+**Review round 1** (approve WP-118; WP-119 can't answer the question as built; all taken):
+- **F1 (high):** the launch catch-up shows the sheet before the Sync Log can be opened, and
+  answering it settles every type, so a later check can't see what raised it.
+  - The catch-up now saves the report (`LaunchHealthSheetRecord`, text only) the moment it
+    decides to show the sheet.
+  - The Sync Log shows it as "Before the last permission sheet at launch, (date)".
+- **F2:** a type HealthKit can't answer for, or a write the user didn't allow, now counts as
+  needing attention.
+  - A `Verdict` is the one conclusion. It includes "only when the types are requested together",
+    for when the whole set asks but no single type does, so the screen can't contradict itself.
+- **F3:** the report also covers the activity detail's separate read request
+  (`ActivityDetailProvider.readTypes`), tagged "activity detail".
+  - The lead suspect: Flights Climbed and Respiratory Rate are the only types the launch sheet
+    asks to write but only the activity detail asks to read.
+  - If the phone confirms it, the fix is to ask both directions in one request (a separate WP).
+- **F4:** the names now match Apple Health's settings where they differ: Recovery HRV, Weight,
+  Steps, Blood Oxygen, Resting Energy, Cardio Fitness, Water, Sleep, Workouts, Workout Routes.
+- **F5:** `HealthAccessReport.text` is what the catch-up saves and the Sync Log shows. The
+  initializers are internal.
+- **F6:** the order test now fails if writes stop coming before reads (the read sorts first
+  by name).
+- **F7:** `SyncPreferences.healthSharingRequest` is the one request definition. The sheet, the
+  launch check and the report read it. The source-scan pin now checks it.
+- **Found while capturing:** asking HealthKit about the workout route type alone raises an
+  exception that terminates the app (`_throwIfParentTypeNotRequestedForSharing`). The first run
+  with the activity detail's set crashed. `HealthKitAuth.readableAlone` asks about a route
+  together with the workout type, and a test pins it.
+
+Mutation-checked:
+- dropping writes-before-reads fails the order test;
+- not flagging an unknown type fails its test;
+- the route rule is pinned by `aWorkoutRouteIsAskedAboutWithItsWorkoutType`.
+
+The SyncKit access tests (6), `LaunchHealthSheetRecordTests` and the SyncPreferences suites pass.
+On a simulator the check runs to completion and lists both requests' types.
+
+**For the owner, on the next TestFlight build:**
+1. Settings → Sync Log: read "Before the last permission sheet at launch", if the sheet appeared.
+2. Tap Check, open an activity, tap Check again.
+3. Relaunch.

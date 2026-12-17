@@ -36,32 +36,70 @@ nonisolated public struct HealthAccessEntry: Sendable, Equatable, Identifiable {
         case unknown
     }
 
+    /// Which of HealthLoom's two permission requests asks for the type: the
+    /// sheet (onboarding, Settings, the launch catch-up) or the activity
+    /// detail's own read request (`ActivityDetailProvider.readTypes`).
+    /// Review F3: a type the sheet asks to write but only the detail asks to
+    /// read (Flights Climbed, Respiratory Rate) is the lead suspect.
+    public enum Request: String, Sendable, Equatable {
+        case sheet
+        case activityDetail
+    }
+
     /// HealthKit's identifier, e.g. `HKQuantityTypeIdentifierFlightsClimbed`.
     public let typeIdentifier: String
     public let access: Access
     public let permission: Permission
     public let wouldAsk: WouldAsk
+    public let request: Request
 
-    public init(typeIdentifier: String, access: Access, permission: Permission, wouldAsk: WouldAsk) {
+    init(typeIdentifier: String, access: Access, permission: Permission, wouldAsk: WouldAsk, request: Request = .sheet) {
         self.typeIdentifier = typeIdentifier
         self.access = access
         self.permission = permission
         self.wouldAsk = wouldAsk
+        self.request = request
     }
 
-    public var id: String { "\(access.rawValue):\(typeIdentifier)" }
+    public var id: String { "\(request.rawValue):\(access.rawValue):\(typeIdentifier)" }
 
-    /// The type would bring the sheet back: HealthKit would ask about it, or
-    /// has no answer recorded for it.
-    public var needsAttention: Bool { wouldAsk == .yes || permission == .notAsked }
+    /// Worth showing: HealthKit would ask about it, has no answer for it,
+    /// can't say (review F2: an unknown is not "answered"), or reports a
+    /// write the user didn't allow -- the "Settings says otherwise" case.
+    public var needsAttention: Bool {
+        wouldAsk != .no || permission == .notAsked || permission == .denied
+    }
 
     /// The case the report exists for: the user allowed the type, yet
     /// HealthKit would still ask about it.
     public var allowedButStillAsked: Bool { permission == .allowed && wouldAsk == .yes }
 
-    /// "Flights Climbed" from `HKQuantityTypeIdentifierFlightsClimbed`; the
-    /// workout type reads "Workouts". Unknown shapes come back unchanged.
+    /// The name Apple Health's settings show for the type where it differs
+    /// from the identifier (review F4: the owner compares this list with
+    /// Settings → Health), else a readable form of HealthKit's identifier
+    /// ("Flights Climbed" from `HKQuantityTypeIdentifierFlightsClimbed`).
     public var displayName: String { Self.displayName(for: typeIdentifier) }
+
+    /// Apple Health's names for the identifiers HealthLoom asks about whose
+    /// readable form differs. iOS 27 names the RMSSD type "Recovery HRV".
+    static let appleHealthNames: [String: String] = [
+        "HKQuantityTypeIdentifierHeartRateVariabilityRMSSD": "Recovery HRV",
+        "HKQuantityTypeIdentifierHeartRateVariabilitySDNN": "Heart Rate Variability",
+        "HKQuantityTypeIdentifierBodyMass": "Weight",
+        "HKQuantityTypeIdentifierStepCount": "Steps",
+        "HKQuantityTypeIdentifierOxygenSaturation": "Blood Oxygen",
+        "HKQuantityTypeIdentifierBasalEnergyBurned": "Resting Energy",
+        "HKQuantityTypeIdentifierActiveEnergyBurned": "Active Energy",
+        "HKQuantityTypeIdentifierDistanceWalkingRunning": "Walking + Running Distance",
+        "HKQuantityTypeIdentifierDistanceCycling": "Cycling Distance",
+        "HKQuantityTypeIdentifierDistanceSwimming": "Swimming Distance",
+        "HKQuantityTypeIdentifierDistanceRowing": "Rowing Distance",
+        "HKQuantityTypeIdentifierVO2Max": "Cardio Fitness",
+        "HKQuantityTypeIdentifierDietaryWater": "Water",
+        "HKCategoryTypeIdentifierSleepAnalysis": "Sleep",
+        "HKWorkoutTypeIdentifier": "Workouts",
+        "HKWorkoutRouteTypeIdentifier": "Workout Routes",
+    ]
 
     static let identifierPrefixes = [
         "HKQuantityTypeIdentifier", "HKCategoryTypeIdentifier", "HKCorrelationTypeIdentifier",
@@ -69,7 +107,7 @@ nonisolated public struct HealthAccessEntry: Sendable, Equatable, Identifiable {
     ]
 
     static func displayName(for identifier: String) -> String {
-        if identifier == "HKWorkoutTypeIdentifier" { return "Workouts" }
+        if let name = appleHealthNames[identifier] { return name }
         guard let prefix = identifierPrefixes.first(where: identifier.hasPrefix) else { return identifier }
         let name = identifier.dropFirst(prefix.count)
         guard !name.isEmpty else { return identifier }
@@ -88,7 +126,7 @@ nonisolated public struct HealthAccessEntry: Sendable, Equatable, Identifiable {
 
     /// One line for the Sync Log.
     public var summary: String {
-        let direction = access == .write ? "write" : "read"
+        let direction = (access == .write ? "write" : "read") + (request == .activityDetail ? ", activity detail" : "")
         if allowedButStillAsked {
             return "\(displayName) (\(direction)): allowed, but Apple Health would still ask"
         }
@@ -111,16 +149,17 @@ nonisolated public struct HealthAccessReport: Sendable, Equatable {
     public let wholeRequestWouldAsk: HealthAccessEntry.WouldAsk
     public let entries: [HealthAccessEntry]
 
-    public init(wholeRequestWouldAsk: HealthAccessEntry.WouldAsk, entries: [HealthAccessEntry]) {
+    init(wholeRequestWouldAsk: HealthAccessEntry.WouldAsk, entries: [HealthAccessEntry]) {
         self.wholeRequestWouldAsk = wholeRequestWouldAsk
         self.entries = entries
     }
 
-    /// The types that would bring the sheet back: allowed-but-asked first,
-    /// then writes before reads, then by name.
+    /// The types worth showing: allowed-but-asked first, then the sheet's
+    /// request before the activity detail's, writes before reads, by name.
     public var needingAttention: [HealthAccessEntry] {
         entries.filter(\.needsAttention).sorted { lhs, rhs in
             if lhs.allowedButStillAsked != rhs.allowedButStillAsked { return lhs.allowedButStillAsked }
+            if lhs.request != rhs.request { return lhs.request == .sheet }
             if lhs.access != rhs.access { return lhs.access == .write }
             return lhs.displayName < rhs.displayName
         }
@@ -129,11 +168,48 @@ nonisolated public struct HealthAccessReport: Sendable, Equatable {
     /// How many types HealthKit has settled.
     public var settledCount: Int { entries.count - needingAttention.count }
 
-    /// The report as plain text, for the Sync Log's export.
+    /// What the report says overall -- one source for the Sync Log and the
+    /// saved launch report. Review F2: the whole request asking while no
+    /// single type would is its own finding, not "all answered".
+    public var verdict: Verdict {
+        switch (wholeRequestWouldAsk, needingAttention.isEmpty) {
+        case (.no, true): return .allAnswered
+        case (.yes, true): return .onlyTogether
+        case (.yes, false): return .sheetWouldShow
+        case (.no, false): return .sheetWouldNotShow
+        case (.unknown, _): return .unknown
+        }
+    }
+
+    public enum Verdict: String, Sendable, Equatable {
+        case allAnswered
+        case onlyTogether
+        case sheetWouldShow
+        case sheetWouldNotShow
+        case unknown
+
+        public var text: String {
+            switch self {
+            case .allAnswered:
+                return "Apple Health has an answer for every type. No permission sheet should appear."
+            case .onlyTogether:
+                return "At launch, HealthLoom would show the permission sheet, but no single type explains it: Apple Health only asks when the types are requested together."
+            case .sheetWouldShow:
+                return "At launch, HealthLoom would show the permission sheet."
+            case .sheetWouldNotShow:
+                return "At launch, HealthLoom would not show the permission sheet."
+            case .unknown:
+                return "Apple Health couldn't say whether the permission sheet would show."
+            }
+        }
+    }
+
+    /// The report as plain text: the launch catch-up saves it the moment it
+    /// decides to show the sheet (review F1), and the Sync Log shows it.
     public var text: String {
-        var lines = ["Apple Health access: the whole request would ask: \(wholeRequestWouldAsk.rawValue)"]
-        lines += needingAttention.map { "  \($0.summary) [\($0.typeIdentifier)]" }
-        lines.append("  \(settledCount) other type(s) answered")
+        var lines = [verdict.text]
+        lines += needingAttention.map { "\($0.summary) [\($0.typeIdentifier)]" }
+        lines.append("\(settledCount) other types answered.")
         return lines.joined(separator: "\n")
     }
 }

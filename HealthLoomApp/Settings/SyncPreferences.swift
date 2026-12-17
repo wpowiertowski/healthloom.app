@@ -227,14 +227,23 @@ final class SyncPreferences {
     /// through here, so no two of them can ask for different sets.
     static func requestHealthSharing(_ auth: HealthKitAuth) async throws(HealthKitAuthError) {
         try await auth.requestShareAndRead(
-            share: healthKitWritableTypes,
-            read: healthKitReadTypes,
-            // Workout saves (and their distance attachments) need share
-            // types no `GoogleDataType` maps to -- unioned into the same
-            // sheet, derived from the writer's table.
-            includingWorkoutShare: true
+            share: healthSharingRequest.share,
+            read: healthSharingRequest.read,
+            includingWorkoutShare: healthSharingRequest.includingWorkoutShare
         )
     }
+
+    /// THE sheet's request, once (WP-119 review F7): the sheet, the launch
+    /// check and the Sync Log's access report all read it, so the report
+    /// can't describe a different set from the one the sheet asks for.
+    /// Workout saves (and their distance attachments) need share types no
+    /// `GoogleDataType` maps to -- unioned into the same sheet, derived from
+    /// the writer's table (`includingWorkoutShare`).
+    static let healthSharingRequest = (
+        share: healthKitWritableTypes,
+        read: healthKitReadTypes,
+        includingWorkoutShare: true
+    )
 
     /// Whether `requestHealthSharing` would still ask about any type: a type
     /// the request gained after this install last asked is never prompted
@@ -242,21 +251,23 @@ final class SyncPreferences {
     /// prompting; false whenever HealthKit can't say.
     static func healthSharingNeedsRequest(_ auth: HealthKitAuth) async -> Bool {
         let needs = try? await auth.needsShareAndReadRequest(
-            share: healthKitWritableTypes,
-            read: healthKitReadTypes,
-            includingWorkoutShare: true
+            share: healthSharingRequest.share,
+            read: healthSharingRequest.read,
+            includingWorkoutShare: healthSharingRequest.includingWorkoutShare
         )
         return needs ?? false
     }
 
     /// WP-119: what HealthKit says about each type `requestHealthSharing`
-    /// asks for -- the Sync Log's Apple Health access check. The same sets,
-    /// so it reports on exactly what the sheet and the launch check ask.
+    /// asks for, plus the activity detail's own read request (review F3) --
+    /// the Sync Log's Apple Health access check and the launch catch-up's
+    /// saved report.
     static func healthAccessReport(_ auth: HealthKitAuth) async throws(HealthKitAuthError) -> HealthAccessReport {
         try await auth.accessReport(
-            share: healthKitWritableTypes,
-            read: healthKitReadTypes,
-            includingWorkoutShare: true
+            share: healthSharingRequest.share,
+            read: healthSharingRequest.read,
+            includingWorkoutShare: healthSharingRequest.includingWorkoutShare,
+            activityDetailRead: ActivityDetailProvider.readTypes
         )
     }
 

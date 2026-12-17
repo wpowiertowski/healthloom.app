@@ -1,8 +1,9 @@
 // HealthAccessReportTests.swift
 //
-// WP-119: the Sync Log's Apple Health access check -- which types it flags
-// and how it names them. The HealthKit queries behind it are a thin adapter
-// (`HealthKitAuth.accessReport`) with nothing to test off a device.
+// WP-119: the Sync Log's Apple Health access check -- which types it shows,
+// in what order, how it names them and what it concludes. The HealthKit
+// queries behind it are a thin adapter (`HealthKitAuth.accessReport`) with
+// nothing to test off a device.
 
 import Testing
 @testable import SyncKit
@@ -10,59 +11,104 @@ import Testing
 @Suite struct HealthAccessReportTests {
     private func entry(
         _ identifier: String, _ access: HealthAccessEntry.Access,
-        _ permission: HealthAccessEntry.Permission, _ wouldAsk: HealthAccessEntry.WouldAsk
+        _ permission: HealthAccessEntry.Permission, _ wouldAsk: HealthAccessEntry.WouldAsk,
+        _ request: HealthAccessEntry.Request = .sheet
     ) -> HealthAccessEntry {
-        HealthAccessEntry(typeIdentifier: identifier, access: access, permission: permission, wouldAsk: wouldAsk)
+        HealthAccessEntry(typeIdentifier: identifier, access: access, permission: permission, wouldAsk: wouldAsk, request: request)
     }
 
-    // catches: the report naming HealthKit's raw identifiers instead of the
-    // names Apple Health shows, or mangling a name it doesn't recognize.
+    // catches (review F4): the report naming a type differently from Apple
+    // Health's settings, which the owner compares it with -- the RMSSD type
+    // is "Recovery HRV" there -- or mangling a name it doesn't recognize.
     @Test func typesAreNamedAsAppleHealthNamesThem() {
+        #expect(HealthAccessEntry.displayName(for: "HKQuantityTypeIdentifierHeartRateVariabilityRMSSD") == "Recovery HRV")
+        #expect(HealthAccessEntry.displayName(for: "HKQuantityTypeIdentifierBodyMass") == "Weight")
+        #expect(HealthAccessEntry.displayName(for: "HKQuantityTypeIdentifierStepCount") == "Steps")
+        #expect(HealthAccessEntry.displayName(for: "HKWorkoutTypeIdentifier") == "Workouts")
+        #expect(HealthAccessEntry.displayName(for: "HKWorkoutRouteTypeIdentifier") == "Workout Routes")
         #expect(HealthAccessEntry.displayName(for: "HKQuantityTypeIdentifierFlightsClimbed") == "Flights Climbed")
         #expect(HealthAccessEntry.displayName(for: "HKQuantityTypeIdentifierRespiratoryRate") == "Respiratory Rate")
-        #expect(HealthAccessEntry.displayName(for: "HKQuantityTypeIdentifierVO2Max") == "VO2 Max")
-        #expect(HealthAccessEntry.displayName(for: "HKCategoryTypeIdentifierSleepAnalysis") == "Sleep Analysis")
-        #expect(HealthAccessEntry.displayName(for: "HKWorkoutTypeIdentifier") == "Workouts")
         #expect(HealthAccessEntry.displayName(for: "SomethingElse") == "SomethingElse")
     }
 
     // catches: the case the check exists for -- allowed in Settings, yet
-    // HealthKit would still raise a sheet -- missed, or listed below
-    // ordinary unanswered types; or a settled type flagged.
-    @Test func allowedButStillAskedLeadsAndSettledTypesDont() {
+    // HealthKit would still raise a sheet -- missed or listed below other
+    // types; the sheet's request not leading the activity detail's; a read
+    // listed before a write (the read sorts first by name, so only the
+    // writes-first rule puts it second -- review F6); or a settled type
+    // listed.
+    @Test func theOrderPutsTheSuspectsFirstAndLeavesSettledTypesOut() {
         let report = HealthAccessReport(wholeRequestWouldAsk: .yes, entries: [
             entry("HKQuantityTypeIdentifierStepCount", .write, .allowed, .no),
-            entry("HKQuantityTypeIdentifierHeartRate", .read, .hidden, .yes),
+            entry("HKQuantityTypeIdentifierActiveEnergyBurned", .read, .hidden, .yes),
+            entry("HKQuantityTypeIdentifierFlightsClimbed", .read, .hidden, .yes, .activityDetail),
             entry("HKQuantityTypeIdentifierBodyMass", .write, .notAsked, .yes),
-            entry("HKQuantityTypeIdentifierFlightsClimbed", .write, .allowed, .yes),
-            entry("HKQuantityTypeIdentifierHeight", .write, .denied, .no),
+            entry("HKQuantityTypeIdentifierRespiratoryRate", .write, .allowed, .yes),
         ])
-        #expect(report.needingAttention.map(\.typeIdentifier) == [
-            "HKQuantityTypeIdentifierFlightsClimbed",
-            "HKQuantityTypeIdentifierBodyMass",
-            "HKQuantityTypeIdentifierHeartRate",
+        #expect(report.needingAttention.map(\.id) == [
+            "sheet:write:HKQuantityTypeIdentifierRespiratoryRate",
+            "sheet:write:HKQuantityTypeIdentifierBodyMass",
+            "sheet:read:HKQuantityTypeIdentifierActiveEnergyBurned",
+            "activityDetail:read:HKQuantityTypeIdentifierFlightsClimbed",
         ])
-        #expect(report.settledCount == 2)
-        #expect(report.needingAttention.first?.summary == "Flights Climbed (write): allowed, but Apple Health would still ask")
+        #expect(report.settledCount == 1)
+        #expect(report.needingAttention.first?.allowedButStillAsked == true)
     }
 
-    // catches: a type with no answer recorded passing as settled because
-    // HealthKit's per-type request status said "unnecessary".
-    @Test func anUnansweredTypeNeedsAttentionWhateverTheRequestStatus() {
-        let unanswered = entry("HKQuantityTypeIdentifierRespiratoryRate", .write, .notAsked, .no)
-        #expect(unanswered.needsAttention)
-        #expect(unanswered.summary == "Respiratory Rate (write): never answered")
+    // catches (review F2): a type HealthKit can't answer for, or a write the
+    // user didn't allow, passing as "answered"; an unanswered type passing
+    // because its own request status said "unnecessary".
+    @Test func unknownDeniedAndUnansweredTypesAreShown() {
+        #expect(entry("HKQuantityTypeIdentifierHeight", .read, .hidden, .unknown).needsAttention)
+        #expect(entry("HKQuantityTypeIdentifierHeight", .write, .denied, .no).needsAttention)
+        #expect(entry("HKQuantityTypeIdentifierHeight", .write, .notAsked, .no).needsAttention)
+        #expect(!entry("HKQuantityTypeIdentifierHeight", .write, .allowed, .no).needsAttention)
+        #expect(!entry("HKQuantityTypeIdentifierHeight", .read, .hidden, .no).needsAttention)
     }
 
-    // catches: the export dropping the identifiers needed to look a type up,
-    // or the whole-request answer the launch check acts on.
-    @Test func theTextCarriesTheWholeAnswerAndEachIdentifier() {
+    // catches (review F2): the whole request asking while no single type
+    // would reading as "every type answered" -- the screen contradicting
+    // itself -- and the plain cases mislabeled.
+    @Test func theVerdictFollowsTheWholeRequestAndTheTypes() {
+        let settled = entry("HKQuantityTypeIdentifierStepCount", .write, .allowed, .no)
+        let asks = entry("HKQuantityTypeIdentifierFlightsClimbed", .write, .allowed, .yes)
+        #expect(HealthAccessReport(wholeRequestWouldAsk: .no, entries: [settled]).verdict == .allAnswered)
+        #expect(HealthAccessReport(wholeRequestWouldAsk: .yes, entries: [settled]).verdict == .onlyTogether)
+        #expect(HealthAccessReport(wholeRequestWouldAsk: .yes, entries: [asks]).verdict == .sheetWouldShow)
+        #expect(HealthAccessReport(wholeRequestWouldAsk: .no, entries: [asks]).verdict == .sheetWouldNotShow)
+        #expect(HealthAccessReport(wholeRequestWouldAsk: .unknown, entries: [settled]).verdict == .unknown)
+    }
+
+    // catches: the saved launch report dropping the verdict, a type's line
+    // or the identifier needed to look it up.
+    @Test func theTextCarriesTheVerdictEachLineAndEachIdentifier() {
         let report = HealthAccessReport(wholeRequestWouldAsk: .yes, entries: [
             entry("HKQuantityTypeIdentifierFlightsClimbed", .write, .allowed, .yes),
             entry("HKQuantityTypeIdentifierStepCount", .write, .allowed, .no),
         ])
-        #expect(report.text.contains("the whole request would ask: yes"))
-        #expect(report.text.contains("[HKQuantityTypeIdentifierFlightsClimbed]"))
-        #expect(report.text.contains("1 other type(s) answered"))
+        let lines = report.text.split(separator: "\n").map(String.init)
+        guard let flagged = report.needingAttention.first else {
+            Issue.record("Flights Climbed should be flagged")
+            return
+        }
+        #expect(lines.first == HealthAccessReport.Verdict.sheetWouldShow.text)
+        #expect(lines.contains { $0.hasPrefix(flagged.summary) && $0.hasSuffix("[HKQuantityTypeIdentifierFlightsClimbed]") })
+        #expect(lines.count == 3)
     }
 }
+
+#if canImport(HealthKit)
+import HealthKit
+
+@Suite struct HealthAccessReadableAloneTests {
+    // catches (WP-119): asking HealthKit about the workout route type on its
+    // own -- HealthKit raises an exception for a route requested without its
+    // workout type, and the access check crashed the app on its first run.
+    @Test func aWorkoutRouteIsAskedAboutWithItsWorkoutType() {
+        let route = HKSeriesType.workoutRoute()
+        #expect(HealthKitAuth.readableAlone(route) == [route, HKObjectType.workoutType()])
+        let steps = HKQuantityType(.stepCount)
+        #expect(HealthKitAuth.readableAlone(steps) == [steps])
+    }
+}
+#endif

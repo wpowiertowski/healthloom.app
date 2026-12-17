@@ -79,6 +79,11 @@ struct RootView: View {
         guard completion != nil else { return }
         let auth = appEnvironment.healthKitAuth
         guard await SyncPreferences.healthSharingNeedsRequest(auth) else { return }
+        // WP-119 review F1: what HealthKit says about each type, saved before
+        // the sheet settles it, so the Sync Log can show what raised it.
+        if let report = try? await SyncPreferences.healthAccessReport(auth) {
+            LaunchHealthSheetRecord().save(report.text, at: .now)
+        }
         // A failure changes nothing here: the affected types' rows say they
         // need Apple Health access (`.needsPermission`), and Settings keeps
         // the manual path.
