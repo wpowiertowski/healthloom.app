@@ -254,6 +254,13 @@ nonisolated struct GoogleDataTypeSchema: Sendable {
 }
 
 extension GoogleDataType {
+    /// Whether the type is one summary per civil day (the `.date` time
+    /// shape): its filter is a day, and its interval is that day in the
+    /// phone's zone (WP-127, `PagePipeline.existenceWindow`).
+    nonisolated public var isDailySummary: Bool {
+        GoogleDataTypeSchema.schema(for: self)?.time == .date
+    }
+
     /// Whether Google returns this type as data points at all (WP-62).
     /// `food`, `total_calories` and `calories_in_heart_rate_zone` don't;
     /// asking for them fails with `.notAvailableFromGoogle` every time, so
