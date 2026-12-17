@@ -9641,3 +9641,26 @@ refresh failed and each type's row read as unauthorized, as if the Google connec
 
 Tests (`ResilienceTests`): `offlineTokenRefreshIsTransport`, `revokedGrantIsUnauthorized`,
 `tokenFailureMapping`.
+
+## WP-129 — Backfill rounds that only fail wait longer each time
+
+From the 2026-12-17 code review, finding 3.
+
+Once Historical Backfill had been opened, its loop retried every type every 2 seconds
+(`interChunkDelay`) for as long as a failure lasted and the app lived. Each retry of a type ran
+its watch-coverage query and a 30-day Apple Health existence query before the request that
+failed. Offline, or with the Google grant gone, that never stopped.
+
+- `BackfillConfiguration.delay(afterRoundsWithoutProgress:)` is the pure rule: `interChunkDelay`
+  while chunks land, doubling for each round in a row that imported none, up to `maxRetryDelay`
+  (2 minutes). Never under `interChunkDelay`.
+- `runLoop` counts rounds without an imported chunk (`importedAChunk`) and resets on the first
+  one that imports. One type failing beside another that imports doesn't slow the walk.
+- Unchanged: the loop still exits on the stable outcomes (done, disabled, needs permission),
+  and `stop()` still cancels the wait.
+- Not done: asking Google before the existence query. The page walk takes the existence set as
+  its input, so reordering means restructuring `PagePipeline`; with the backoff the cost of a
+  lasting failure is one round every 2 minutes.
+
+Tests (`BackfillRoundRobinTests`): `roundsThatOnlyFailWaitLongerEachTime`,
+`aRoundThatImportsWaitsTheInterChunkDelay`, `theDelayDoublesFromTheInterChunkDelayUpToItsCap`.

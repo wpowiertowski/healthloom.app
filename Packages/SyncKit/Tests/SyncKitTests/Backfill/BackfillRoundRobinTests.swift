@@ -103,5 +103,95 @@ import Testing
         // was skipped/wasted and no chunk was ever pulled twice.
         #expect(rounds == 14)
     }
+
+    // MARK: - WP-129: failing rounds back off
+
+    /// Records each wait and returns at once, until `parkAfter` waits: then
+    /// it parks (cancellably), so the test can stop the loop there.
+    actor ParkingSleeper: BackoffSleeper {
+        private(set) var waits: [Double] = []
+        private let parkAfter: Int
+        init(parkAfter: Int) { self.parkAfter = parkAfter }
+        func sleep(seconds: Double) async throws {
+            waits.append(seconds)
+            if waits.count >= parkAfter { try await Task.sleep(for: .seconds(60)) }
+        }
+    }
+
+    // catches: a failure that lasts (offline, the Google grant gone)
+    // retried every two seconds for as long as the app lives.
+    @Test func roundsThatOnlyFailWaitLongerEachTime() async throws {
+        let container = try CoreModel.makeContainer(inMemory: true)
+        let mock = MockGoogleReconcileClient()
+        mock.setScript(type: .steps, pageToken: nil, results: [.failure(.transport("URLError"))])
+        let sleeper = ParkingSleeper(parkAfter: 5)
+        let coordinator = BackfillCoordinator(
+            types: [.steps],
+            client: mock,
+            writer: HealthKitWriter(store: MockHealthStore()),
+            modelContainer: container,
+            clock: TestSyncClock(Self.fixedNow),
+            sleeper: sleeper,
+            horizonStore: InMemoryBackfillHorizonRecordStore(),
+            configuration: BackfillConfiguration(interChunkDelay: 2, maxRetryDelay: 20),
+            horizon: .days90
+        )
+        await coordinator.start()
+        let started = Date.now
+        while await sleeper.waits.count < 5 {
+            await Task.yield()
+            if Date.now.timeIntervalSince(started) > 10 {
+                Issue.record("the loop never reached its fifth wait")
+                break
+            }
+        }
+        await coordinator.stop()
+        #expect(await sleeper.waits == [4, 8, 16, 20, 20])
+    }
+
+    // catches: a walk that is importing slowed down by an earlier failure,
+    // or by one type failing beside another that imports.
+    @Test func aRoundThatImportsWaitsTheInterChunkDelay() async throws {
+        let container = try CoreModel.makeContainer(inMemory: true)
+        let mock = MockGoogleReconcileClient()
+        // Steps fails twice, then imports; weight always fails.
+        let empty = Page(points: [], nextPageToken: nil)
+        mock.setScript(type: .steps, pageToken: nil, results: [
+            .failure(.transport("URLError")), .failure(.transport("URLError")), .success(empty),
+        ])
+        mock.setScript(type: .weight, pageToken: nil, results: [.failure(.transport("URLError"))])
+        let sleeper = ParkingSleeper(parkAfter: 4)
+        let coordinator = BackfillCoordinator(
+            types: [.steps, .weight],
+            client: mock,
+            writer: HealthKitWriter(store: MockHealthStore()),
+            modelContainer: container,
+            clock: TestSyncClock(Self.fixedNow),
+            sleeper: sleeper,
+            horizonStore: InMemoryBackfillHorizonRecordStore(),
+            configuration: BackfillConfiguration(interChunkDelay: 2, maxRetryDelay: 120),
+            horizon: .year1
+        )
+        await coordinator.start()
+        let started = Date.now
+        while await sleeper.waits.count < 4 {
+            await Task.yield()
+            if Date.now.timeIntervalSince(started) > 10 {
+                Issue.record("the loop never reached its fourth wait")
+                break
+            }
+        }
+        await coordinator.stop()
+        #expect(await sleeper.waits == [4, 8, 2, 2])
+    }
+
+    // catches: a delay under the inter-chunk throttle, or one that
+    // overflows after many failing rounds.
+    @Test func theDelayDoublesFromTheInterChunkDelayUpToItsCap() {
+        let configuration = BackfillConfiguration(interChunkDelay: 2, maxRetryDelay: 120)
+        #expect((0...7).map(configuration.delay(afterRoundsWithoutProgress:)) == [2, 4, 8, 16, 32, 64, 120, 120])
+        #expect(configuration.delay(afterRoundsWithoutProgress: 10_000) == 120)
+        #expect(BackfillConfiguration(interChunkDelay: 5, maxRetryDelay: 1).delay(afterRoundsWithoutProgress: 3) == 5)
+    }
 }
 #endif

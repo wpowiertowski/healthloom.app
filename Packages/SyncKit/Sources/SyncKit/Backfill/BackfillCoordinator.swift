@@ -608,6 +608,9 @@ public actor BackfillCoordinator {
     public var isLoopRunning: Bool { runLoopTask != nil }
 
     private func runLoop(generation: Int) async {
+        // Rounds in a row that imported no chunk (WP-129): the wait before
+        // the next round grows with it (`BackfillConfiguration.delay`).
+        var roundsWithoutProgress = 0
         while !Task.isCancelled, !isPaused {
             if await isFullyDone() { break }
             let results = await runRound()
@@ -626,7 +629,11 @@ public actor BackfillCoordinator {
                 $0 == .alreadyDone || $0 == .suspendedDisabled || $0 == .suspendedNeedsPermission
             }
             if idle { break }
-            try? await sleeper.sleep(seconds: configuration.interChunkDelay)
+            // WP-129: the transient states retry, but ever more slowly
+            // while nothing lands -- a failure that lasts (offline, the
+            // Google grant gone) is transient only in name.
+            roundsWithoutProgress = Self.importedAChunk(results) ? 0 : roundsWithoutProgress + 1
+            try? await sleeper.sleep(seconds: configuration.delay(afterRoundsWithoutProgress: roundsWithoutProgress))
         }
         // Identity-checked: only the current generation clears the handle.
         // A stale loop (cancelled by `stop()`, resumed late from its
@@ -635,6 +642,13 @@ public actor BackfillCoordinator {
         // never admit a second concurrent loop.
         if generation == runLoopGeneration {
             runLoopTask = nil
+        }
+    }
+
+    /// Whether a round moved any type's walk: at least one chunk imported.
+    nonisolated static func importedAChunk(_ results: [GoogleDataType: BackfillChunkOutcome]) -> Bool {
+        results.values.contains { outcome in
+            if case .processedChunk = outcome { true } else { false }
         }
     }
 
