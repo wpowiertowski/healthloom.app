@@ -238,6 +238,16 @@ extension ForegroundSync {
         return nil
     }
 
+    /// WP-123: the app opened -- runs Sync Now when `SyncOnOpen` says one
+    /// is due. Through `startManualSync`, so the same gates and types apply,
+    /// and a run already under way (a resumed one, the Data tab's) is left
+    /// alone rather than doubled.
+    @discardableResult
+    func syncOnOpen(onboarded: Bool, newestSync: Date?, now: Date = Date()) -> Task<Void, Never>? {
+        guard SyncOnOpen.isDue(onboarded: onboarded, newestSync: newestSync, now: now) else { return nil }
+        return startManualSync(whileRunning: .skip)
+    }
+
     /// Starts what a run left waiting: a request a cut-short run couldn't
     /// serve (iOS ran out of background time before it could start), or
     /// the types the phone's lock held back (WP-89) -- those only while the
@@ -259,5 +269,23 @@ extension ForegroundSync {
         stoppedByLock = []
         guard !types.isEmpty else { return nil }
         return start(types: types)
+    }
+}
+
+/// WP-123: when opening the app starts a Google sync on its own. The owner
+/// asked for it with no setting: background refresh runs when iOS allows,
+/// so opening the app after a while could show old numbers until Sync Now.
+enum SyncOnOpen {
+    /// How old the last sync may be before opening the app syncs again.
+    static let staleAfter: TimeInterval = 30 * 60
+
+    /// Due once onboarding has finished (before that, Google may not be
+    /// connected and onboarding runs the first sync itself) and the last
+    /// sync is more than `staleAfter` old, or there has been none. A last
+    /// sync in the future (the clock moved back) is not stale.
+    static func isDue(onboarded: Bool, newestSync: Date?, now: Date) -> Bool {
+        guard onboarded else { return false }
+        guard let newestSync else { return true }
+        return now.timeIntervalSince(newestSync) > staleAfter
     }
 }

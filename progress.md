@@ -9338,3 +9338,31 @@ To check on the phone after the build:
 - **N2** (deferred): `KnowledgeStore.healthKitAuth` has no reader left; removing it touches nine
   construction sites, so it waits for that file's next change.
 - **N3:** wording and import order.
+
+## WP-123 — Opening the app syncs Google when the last sync is over half an hour old
+
+The owner asked for it with no setting. Background refresh runs only when iOS allows, so opening
+the app after a while could show old numbers until the user tapped Sync Now.
+
+- `SyncOnOpen.isDue(onboarded:newestSync:now:)` is the pure rule. It is due once onboarding has
+  finished and the newest sync is more than `staleAfter` (30 minutes) old, or there has been none.
+  - Not before onboarding finishes: Google may not be connected yet, and onboarding runs the first
+    sync itself.
+  - A last sync dated in the future (the clock moved back) isn't stale.
+- `ForegroundSync.syncOnOpen` runs Sync Now's own entry (`startManualSync(whileRunning: .skip)`),
+  so the wipe, Google-skipped and type gates apply. A run already under way (a resumed one, or the
+  Data tab's) is left alone rather than doubled or queued.
+- `HealthLoomApp` calls it when the scene becomes active, outside UI-test launches, after
+  `resumeRequestedSync`, so a resumed run is the one that goes ahead.
+- "Last sync" is one definition, `Sequence<SyncState>.newestSyncedAt` (CoreModel), now shared by
+  Today's header, the morning insight's gate and the sync on open.
+
+Tests (`SyncOnOpenTests`):
+- The rule's table, including the boundary, never-synced, a future date and not-onboarded.
+- The newest-across-types read.
+- A due open runs Sync Now's types and a fresh one does nothing.
+- An open during a run neither starts nor queues a second, and a closed gate blocks it.
+
+Mutation-checked: dropping the onboarding guard fails the table test; `.runAfter` in place of
+`.skip` fails the no-doubling test. Restored and checked with cmp. `SyncOnOpenTests`,
+`ForegroundSyncTests` and `TodayHeaderModelTests` (30) pass with zero warnings.

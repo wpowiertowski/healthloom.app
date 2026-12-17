@@ -170,6 +170,14 @@ struct HealthLoomApp: App {
                     )
                 }
                 appEnvironment.cloudSyncMonitor.start()
+                // WP-123: a Google sync when the last one is over half an
+                // hour old. After `resumeRequestedSync`, so a resumed run
+                // is the one that goes ahead.
+                let syncStates = (try? container.mainContext.fetch(FetchDescriptor<SyncState>())) ?? []
+                appEnvironment.foregroundSync.syncOnOpen(
+                    onboarded: OnboardingCompletion().isCompleted,
+                    newestSync: syncStates.newestSyncedAt
+                )
                 if appEnvironment.foregroundReconcileIfDue() {
                     Task {
                         await appEnvironment.cloudSync.syncNow()

@@ -205,7 +205,7 @@ struct MorningInsightRunner {
         let context = ModelContext(container)
         let states = (try? context.fetch(FetchDescriptor<SyncState>())) ?? []
         return syncFreshSince5am(
-            lastSync: states.compactMap(\.lastSyncedAt).max(),
+            lastSync: states.newestSyncedAt,
             now: now,
             calendar: calendar
         )
