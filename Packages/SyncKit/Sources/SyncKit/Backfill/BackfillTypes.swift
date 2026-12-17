@@ -103,10 +103,9 @@ public nonisolated struct BackfillConfiguration: Sendable, Equatable {
     /// Health queries before the request that fails, and at a flat
     /// `interChunkDelay` it did so every two seconds for as long as the app
     /// lived. Never shorter than `interChunkDelay`, whatever the cap.
-    public nonisolated func delay(afterRoundsWithoutProgress rounds: Int) -> TimeInterval {
+    nonisolated func delay(afterRoundsWithoutProgress rounds: Int) -> TimeInterval {
         guard rounds > 0 else { return interChunkDelay }
-        // The exponent is bounded so the doubling can't overflow.
-        let doubled = interChunkDelay * pow(2, Double(min(rounds, 32)))
+        let doubled = interChunkDelay * pow(2, Double(rounds))
         return max(interChunkDelay, min(doubled, maxRetryDelay))
     }
 }

@@ -57,6 +57,9 @@ struct BackfillView: View {
             }
         }
         .task {
+            // Opening the screen is asking to see it move: end a wait the
+            // loop holds after rounds that got nowhere (WP-129).
+            await appEnvironment.backfillCoordinator.retryNow()
             await appEnvironment.backfillCoordinator.start()
             await refresh()
             while !Task.isCancelled {
