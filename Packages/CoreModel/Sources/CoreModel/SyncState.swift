@@ -77,3 +77,10 @@ public final class SyncState {
         self.itemCount = itemCount
     }
 }
+
+public extension Sequence where Element == SyncState {
+    /// When HealthLoom last synced anything: the newest `lastSyncedAt` across
+    /// the rows, `nil` before any sync. THE "last sync" -- Today's header,
+    /// the morning insight's gate and the sync on open (WP-123) all read it.
+    var newestSyncedAt: Date? { compactMap(\.lastSyncedAt).max() }
+}

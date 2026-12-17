@@ -131,9 +131,25 @@ struct HealthLoomApp: App {
                 CloudSyncBackgroundFlush.run(appEnvironment.cloudSync)
             }
             guard phase == .active else { return }
-            // A Health grant's re-sync that iOS cut short (WP-88), or the
-            // types the phone's lock held back (WP-89).
-            appEnvironment.foregroundSync.resumeRequestedSync()
+            let foregroundSync = appEnvironment.foregroundSync
+            let isUITest = appEnvironment.launchConfiguration.isUITest
+            let googleAuthManager = appEnvironment.googleAuthManager
+            let modelContainer = appEnvironment.modelContainer
+            Task {
+                // WP-123: the types whose last sync is over half an hour old
+                // -- first, so a resumed run of a few lock-held types can't
+                // keep the rest stale. Cheap checks first.
+                let onboarded = !isUITest && OnboardingCompletion().isCompleted
+                if onboarded, !foregroundSync.isRunning {
+                    let googleConnected = await googleAuthManager.hasStoredRefreshToken()
+                    let syncStates = (try? modelContainer.mainContext.fetch(FetchDescriptor<SyncState>())) ?? []
+                    foregroundSync.syncOnOpen(onboarded: onboarded, googleConnected: googleConnected, syncStates: syncStates)
+                }
+                // A Health grant's re-sync that iOS cut short (WP-88), or the
+                // types the phone's lock held back (WP-89). While the sync on
+                // open runs, its end resumes them.
+                foregroundSync.resumeRequestedSync()
+            }
             Task {
                 await InsightRunnerHost.runIfDue()
             }

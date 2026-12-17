@@ -207,7 +207,7 @@ struct TodayView: View {
 
     private var syncStatus: TodaySyncStatus {
         TodaySyncStatus.make(
-            lastSyncedAt: syncStates.compactMap(\.lastSyncedAt).max(),
+            lastSyncedAt: syncStates.newestSyncedAt,
             deviceLabel: localSamples.first?.source,
             now: Date()
         )
