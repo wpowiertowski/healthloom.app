@@ -9454,3 +9454,79 @@ https://claude.ai/artifact/ThygghznBk68RLrW8PfbMp
 
 **Review round 2** (ships; both taken): the intro's gate is the pure `TipStore.showsIntro(slot:)`
 with a table test (N2), and `configContract` requires each product to carry App Store copy (N3).
+
+## WP-125 — The Apple cloud (PCC) tier, ready for its entitlement
+
+The owner asked to use Apple's Private Cloud Compute for a larger model than the on-device one.
+The iOS 27.2 SDK offers no size choice:
+- PCC is one model (`PrivateCloudComputeLanguageModel`), Apple's largest an app can use.
+- On-device, the system already picks the bigger `coreAdvanced3` variant where the phone supports
+  it (`SystemLanguageModel.default`'s read-only `variant`).
+
+The AI Models PCC row, its consent sheet, quota line and insight routing existed. Production hid
+the tier because Apple must grant the managed `com.apple.developer.private-cloud-compute`
+entitlement, and a signed app without it crashes on its first PCC prompt. The owner hasn't
+applied yet (decision 2026-12-17).
+
+- **`PCCCoachSession`:** the tier's session, `makeProviderSession` over
+  `PrivateCloudComputeLanguageModel()`. It needs no key; the Apple Account carries the daily
+  quota. PCC's errors map to `CoachError` at the source, on both the respond and stream paths:
+  - a reached quota becomes `.rateLimited(retryAfter: resetDate)`;
+  - a network failure or service outage becomes `.tierUnavailable` with one named line each.
+- **`PCCEntitlement.isGranted`** (false) is THE switch. It makes PCC a production live tier
+  (`productionLiveTiers`) and wires its provider (`AppEnvironment.liveCoachProviders`, which also
+  builds `wiredCoachTiers`).
+  - `theSwitchFollowsTheEntitlementsFile` holds it equal to the key's presence in
+    `HealthLoom.entitlements`, so the two turn on together.
+- **Going live** (the "flip"):
+  1. Apple grants the entitlement.
+  2. Add `com.apple.developer.private-cloud-compute: true` under `entitlements.properties` in
+     `project.yml`, run `make xcode`, and set `PCCEntitlement.isGranted`. The test fails until
+     both are done. `HealthLoom.entitlements` is generated, so editing it directly is lost.
+  3. Name Apple Private Cloud Compute in the privacy policy (chat, and opted-in insights). Do it
+     at the flip, not during Google's review.
+  4. Size the PCC budget from its real `contextSize` (`PrivateCloudComputeLanguageModel
+     .contextSize`) with the on-device half-split (WP-100/102), instead of the 32K design figure.
+  5. Add the before/after serving-model test (WP-38): the provider builds a `PCCCoachSession`.
+  6. Device check: a chat turn, an Apple cloud insight, and a reached quota.
+
+Tests (`PCCTierTests`):
+- the switch follows the entitlements file;
+- the tier is live and wired exactly when entitled;
+- PCC's three errors map, and other errors pass through;
+- both answer paths map, keeping the text before a failure.
+
+Mutation-checked, each restored and checked with cmp:
+- the flag turned on without the entitlement fails the file test;
+- dropping the stream's mapping fails the answer-paths test.
+
+**Review round 1** (ships as a scaffold that stays off):
+- **F1** (taken): morning insights skipped the quota. The runner calls the factory directly, past
+  the chat orchestrator's quota route, so an exhausted quota failed every sync's retry and no
+  insight came that day. `InsightTierRouter.route` takes `pccQuotaExhausted` and falls back to
+  on-device (D14.3). `exhaustedQuotaFallsBack` pins it (mutation-checked).
+- **F2** (taken, as a step): the privacy policy names only Anthropic. Naming Apple PCC is
+  going-live step 3.
+- **F3** (taken): a reached quota read "busy, wait a moment". A `rateLimited` with a future reset
+  time now says when ("has reached its limit until 6:00 PM"). `aReachedQuotaSaysWhenItResets`
+  pins it (mutation-checked).
+- **F4** (step): sizing the budget from the real `contextSize` is going-live step 4.
+- **F5** (taken): AI Models read PCC's quota even when the tier wasn't live. It reads it only
+  when the tier is live.
+- **F6** (taken): the steps name `project.yml`, the source of the generated entitlements file.
+- **F7** (taken): the guided-generation arm, used by Apple cloud insights, has a test.
+- **F8** (step): the WP-38 serving-model test is going-live step 5.
+- **F9** (taken): the outage lines no longer repeat "isn't available right now" inside the
+  message that wraps them.
+- Owner-facing: nothing changes on the phone until Apple grants the entitlement. The SDK offers
+  no model-size choice; PCC's reasoning level (`ContextOptions.ReasoningLevel`) is the one
+  remaining "bigger" dial, offered to the owner as an option.
+
+**Review round 2** (ships; both taken):
+- **N1:** the F1 fix read PCC's quota on every insight run, in the unentitled build too. The gate
+  now lives in the catalog: `ModelCatalog.pccQuota(liveTiers:read:)` asks Apple only for a live
+  tier, for every caller. AI Models' own guard is gone. `pccQuotaIsUnreadWhileNotLive` pins it.
+  A first version of that test passed with the gate removed (on the Mac host the real read also
+  returns `.ok`), so the rule takes its reader as a parameter; mutation-checked.
+- **N2:** `aReachedQuotaSaysWhenItResets` checks the time-only form for today and the date for
+  another day (mutation-checked). `PCCProbe` is private.

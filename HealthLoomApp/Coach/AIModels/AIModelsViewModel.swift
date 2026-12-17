@@ -319,6 +319,8 @@ final class AIModelsViewModel {
                 bannerMessage = "Couldn't read stored keys: \(error.localizedDescription)"
             }
         }
+        // A tier that isn't live reads `.ok` without asking Apple
+        // (`ModelCatalog.live`, WP-125); its row is hidden anyway.
         let quota = deps.catalog.pccQuota()
         // Guarded (not unconditional): notifying with an unchanged value
         // would still regenerate the accessibility tree under settling

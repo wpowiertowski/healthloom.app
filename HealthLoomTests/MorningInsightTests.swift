@@ -128,31 +128,43 @@ struct InsightSchedulerTests {
 struct InsightTierRouterTests {
     @Test("PCC needs row toggle, tier, consent-gated enablement, and the separate opt-in")
     func pccNeedsAllFour() {
-        #expect(InsightTierRouter.route(pccRowOn: true, pccTierEnabled: true, viaCloudOptIn: true, onDeviceAvailable: true)
+        #expect(InsightTierRouter.route(pccRowOn: true, pccTierEnabled: true, viaCloudOptIn: true, pccQuotaExhausted: false, onDeviceAvailable: true)
             == .privateCloudCompute)
         // Missing opt-in falls back to on-device — never widens silently.
-        #expect(InsightTierRouter.route(pccRowOn: true, pccTierEnabled: true, viaCloudOptIn: false, onDeviceAvailable: true)
+        #expect(InsightTierRouter.route(pccRowOn: true, pccTierEnabled: true, viaCloudOptIn: false, pccQuotaExhausted: false, onDeviceAvailable: true)
             == .onDevice)
-        #expect(InsightTierRouter.route(pccRowOn: true, pccTierEnabled: false, viaCloudOptIn: true, onDeviceAvailable: true)
+        #expect(InsightTierRouter.route(pccRowOn: true, pccTierEnabled: false, viaCloudOptIn: true, pccQuotaExhausted: false, onDeviceAvailable: true)
             == .onDevice)
+    }
+
+    // catches (WP-125 review F1): an exhausted Apple cloud quota still
+    // routing the insight to PCC -- it fails, every later sync retries it,
+    // and no insight comes that day while on-device could have served it
+    // (D14.3).
+    @Test("an exhausted PCC quota falls back to on-device")
+    func exhaustedQuotaFallsBack() {
+        #expect(InsightTierRouter.route(pccRowOn: true, pccTierEnabled: true, viaCloudOptIn: true, pccQuotaExhausted: true, onDeviceAvailable: true)
+            == .onDevice)
+        #expect(InsightTierRouter.route(pccRowOn: true, pccTierEnabled: true, viaCloudOptIn: true, pccQuotaExhausted: true, onDeviceAvailable: false)
+            == nil)
     }
 
     @Test("row switched off routes away from PCC")
     func rowOffRoutesAwayFromPCC() {
         // Round-7 item 2: catalog + opt-in are not enough — a
         // switched-off row serves on-device, never PCC overnight.
-        #expect(InsightTierRouter.route(pccRowOn: false, pccTierEnabled: true, viaCloudOptIn: true, onDeviceAvailable: true)
+        #expect(InsightTierRouter.route(pccRowOn: false, pccTierEnabled: true, viaCloudOptIn: true, pccQuotaExhausted: false, onDeviceAvailable: true)
             == .onDevice)
-        #expect(InsightTierRouter.route(pccRowOn: false, pccTierEnabled: true, viaCloudOptIn: true, onDeviceAvailable: false)
+        #expect(InsightTierRouter.route(pccRowOn: false, pccTierEnabled: true, viaCloudOptIn: true, pccQuotaExhausted: false, onDeviceAvailable: false)
             == nil)
     }
 
     @Test("nothing available routes nowhere")
     func noTier() {
-        #expect(InsightTierRouter.route(pccRowOn: true, pccTierEnabled: false, viaCloudOptIn: false, onDeviceAvailable: false)
+        #expect(InsightTierRouter.route(pccRowOn: true, pccTierEnabled: false, viaCloudOptIn: false, pccQuotaExhausted: false, onDeviceAvailable: false)
             == nil)
         // PCC alone still serves when on-device is down.
-        #expect(InsightTierRouter.route(pccRowOn: true, pccTierEnabled: true, viaCloudOptIn: true, onDeviceAvailable: false)
+        #expect(InsightTierRouter.route(pccRowOn: true, pccTierEnabled: true, viaCloudOptIn: true, pccQuotaExhausted: false, onDeviceAvailable: false)
             == .privateCloudCompute)
     }
 }

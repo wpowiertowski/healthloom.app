@@ -71,13 +71,32 @@ final class AppEnvironment {
     ].filter(SyncPreferences.syncableTypes.contains)
 
     /// The coach tiers live in a production build. WP-85: Claude is live
-    /// (BYO key, consent-gated like every off-device tier); PCC waits on its
-    /// entitlement. WP-115: Google's data disclosure promises that the coach's
+    /// (BYO key, consent-gated like every off-device tier). WP-125: PCC goes
+    /// live with its entitlement (`PCCEntitlement.isGranted`). WP-115:
+    /// Google's data disclosure promises that the coach's
     /// data reaches a cloud AI provider only after the user chooses it and
     /// agrees (`GoogleDataDisclosure.uses`), so every off-device tier here
     /// must ask for consent naming its destination (`TierConsentCopy`) -- a
     /// test checks each one. Name a new provider in the privacy policy too.
-    static let productionLiveTiers: Set<ModelTier> = [.onDevice, .claude]
+    static let productionLiveTiers: Set<ModelTier> =
+        PCCEntitlement.isGranted ? [.onDevice, .privateCloudCompute, .claude] : [.onDevice, .claude]
+
+    /// The off-device tiers the live coach factory serves (WP-125): Claude
+    /// always, the Apple cloud only while entitled -- an unentitled build
+    /// keeps it fail-closed, never one prompt away from a crash.
+    static func liveCoachProviders(
+        keys: any CloudKeyStoring,
+        settings: TierSettingsStore
+    ) -> [ModelTier: CoachSessionFactory.Provider] {
+        var providers: [ModelTier: CoachSessionFactory.Provider] = [.claude: claudeProvider(keys: keys, settings: settings)]
+        if PCCEntitlement.isGranted {
+            providers[.privateCloudCompute] = CoachSessionFactory.Provider(
+                configuration: { "" },
+                build: { _, instructions, tools in PCCCoachSession(instructions: instructions, tools: tools) }
+            )
+        }
+        return providers
+    }
 
     /// WP-15 (implementation-plan.md): every type the historical-backfill
     /// walk covers -- deliberately the broad P1 set, not just `p0Types`:
@@ -572,16 +591,16 @@ final class AppEnvironment {
         // and Release.
         let coachSessionFactory: CoachSessionFactory
         // Tiers the factory serves (the chat orchestrator's map holds only
-        // these). Claude is wired in the live mode only: the UI-test modes
+        // these). Claude and, while entitled, the Apple cloud are wired in
+        // the live mode only (WP-125, `liveCoachProviders`): the UI-test modes
         // script on-device and leave every cloud tier fail-closed.
         let wiredCoachTiers: Set<ModelTier>
         let availabilityChecker: any CoachAvailabilityChecking
         switch launchConfiguration.coachSessionMode {
         case .live:
-            coachSessionFactory = CoachSessionFactory(
-                providers: [.claude: Self.claudeProvider(keys: cloudKeys, settings: tierSettings)]
-            )
-            wiredCoachTiers = [.onDevice, .claude]
+            let providers = Self.liveCoachProviders(keys: cloudKeys, settings: tierSettings)
+            coachSessionFactory = CoachSessionFactory(providers: providers)
+            wiredCoachTiers = Set(providers.keys).union([.onDevice])
             availabilityChecker = LiveCoachAvailabilityChecker()
         case .scripted:
             // Round-10 item 11: tier-AWARE scripted factory — on-device
@@ -660,6 +679,7 @@ final class AppEnvironment {
                     pccRowOn: tierSettings.isTurnedOn(.privateCloudCompute),
                     pccTierEnabled: modelCatalog.isEnabled(.privateCloudCompute),
                     viaCloudOptIn: insightPrefs.insightsViaCloud,
+                    pccQuotaExhausted: { if case .exhausted = modelCatalog.pccQuota() { true } else { false } }(),
                     onDeviceAvailable: await availabilityChecker.current() == .available
                 )
             },

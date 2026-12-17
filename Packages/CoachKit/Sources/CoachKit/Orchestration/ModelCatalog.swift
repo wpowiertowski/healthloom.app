@@ -110,7 +110,7 @@ public struct ModelCatalog: Sendable {
             hasConsent: hasConsent,
             hasKey: hasKey,
             pccAvailable: { Self.livePCCAvailability() },
-            pccQuota: { Self.livePCCQuota() },
+            pccQuota: { Self.pccQuota(liveTiers: liveTiers, read: Self.livePCCQuota) },
             liveTiers: liveTiers,
             onDeviceContextSize: { Self.liveOnDeviceContextSize() }
         )
@@ -142,6 +142,14 @@ public struct ModelCatalog: Sendable {
         }
 #endif
         return false
+    }
+
+    /// WP-125 review N1: a PCC tier that isn't live never asks Apple's
+    /// servers -- an unentitled build has no business reading the quota,
+    /// from AI Models or the overnight insight router. `read` runs only for
+    /// a live tier.
+    static func pccQuota(liveTiers: Set<ModelTier>, read: () -> PCCQuota) -> PCCQuota {
+        liveTiers.contains(.privateCloudCompute) ? read() : .ok
     }
 
     private static func livePCCQuota() -> PCCQuota {

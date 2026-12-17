@@ -12,6 +12,20 @@ import Testing
 @Suite("ModelCatalog gating")
 @MainActor
 struct ModelCatalogTests {
+    // catches (WP-125 review N1): the live catalog asking Apple's servers
+    // for PCC's quota while the tier isn't live -- every AI Models visit
+    // and every overnight insight run of an unentitled build would.
+    @Test("a tier that isn't live reads its PCC quota without asking Apple")
+    @MainActor
+    func pccQuotaIsUnreadWhileNotLive() {
+        var reads = 0
+        let exhausted = PCCQuota.exhausted(resetDate: nil)
+        #expect(ModelCatalog.pccQuota(liveTiers: [.onDevice, .claude]) { reads += 1; return exhausted } == .ok)
+        #expect(reads == 0)
+        #expect(ModelCatalog.pccQuota(liveTiers: [.onDevice, .privateCloudCompute]) { reads += 1; return exhausted } == exhausted)
+        #expect(reads == 1)
+    }
+
     /// Ladder contract (R-table fold): only the rows with behavioral
     /// weight -- key-gated tiers map into the `provider.*` Keychain
     /// namespace, keyless tiers map nowhere, every off-device hop needs
