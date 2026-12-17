@@ -54,6 +54,52 @@ import Testing
         #expect(outcome.itemCount == 1)
     }
 
+    // catches: a daily summary written in another zone, ending before this
+    // run's window starts, missed by the existence query -- the day the
+    // window opens in is written a second time under the same ID (WP-127).
+    @Test func aDailySummaryWrittenInAnotherZoneIsNotWrittenAgain() async throws {
+        // The first run's window opens 10 days back (7 d + 72 h lookback).
+        let windowStart = Self.fixedNow.addingTimeInterval(-10 * 24 * 3600)
+        let id = "daily_resting_heart_rate/2026-06-30"
+        // The stored copy: the day as a zone further east saw it.
+        let stored = TypeMapperFixtures.restingHeartRatePoint(
+            id: id, start: windowStart.addingTimeInterval(-25 * 3600), end: windowStart.addingTimeInterval(-3600)
+        )
+        guard case .quantity(let storedSample) = TypeMapper.map(stored) else {
+            Issue.record("the stored copy didn't map to a sample")
+            return
+        }
+        let store = MockHealthStore()
+        store.seed(storedSample, isAppWritten: true)
+        // The same day as today's zone sees it, returned for the window's
+        // first civil day.
+        let mock = MockGoogleReconcileClient()
+        mock.leadingOverlap = 24 * 3600
+        mock.setPage(type: .dailyRestingHeartRate, pageToken: nil, page: Page(points: [
+            TypeMapperFixtures.restingHeartRatePoint(
+                id: id, start: windowStart.addingTimeInterval(-2 * 3600), end: windowStart.addingTimeInterval(22 * 3600)
+            ),
+        ], nextPageToken: nil))
+        let engine = try Self.engine(mock, store: store)
+
+        let outcome = await engine.sync(type: .dailyRestingHeartRate)
+
+        #expect(outcome.status == .ok)
+        #expect(store.sampleCount(ofType: HKQuantityType(.restingHeartRate)) == 1)
+    }
+
+    // catches: every type's existence query widened (a slower query for the
+    // dense streams), or the daily summary's not widened enough to reach a
+    // copy from the far side of the date line.
+    @Test func onlyADailySummarysExistenceWindowIsWidened() {
+        let start = Self.fixedNow.addingTimeInterval(-3600), end = Self.fixedNow
+        let steps = PagePipeline.existenceWindow(for: .steps, start: start, end: end)
+        #expect(steps.start == start && steps.end == end)
+        let daily = PagePipeline.existenceWindow(for: .dailyRestingHeartRate, start: start, end: end)
+        #expect(start.timeIntervalSince(daily.start) == 50 * 3600)
+        #expect(daily.end.timeIntervalSince(end) == 50 * 3600)
+    }
+
     // catches: the backfill check-then-run race -- a claim granted while an
     // incremental run of the type is in flight lets both write its window.
     @Test func aClaimIsRefusedWhileAnIncrementalRunIsInFlight() async throws {

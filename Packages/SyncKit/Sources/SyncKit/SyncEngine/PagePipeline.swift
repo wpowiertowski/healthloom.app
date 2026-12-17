@@ -116,6 +116,22 @@ nonisolated struct PagePipeline: Sendable {
         object.metadata?[HKMetadataKeyExternalUUID] as? String
     }
 
+    /// The span the "already written" query covers for a run's window
+    /// (WP-127). The window itself, except for a daily summary: its filter
+    /// takes whole civil days, so Google returns the day the window opens
+    /// in, and the copy already in Apple Health spans that day in the zone
+    /// the phone was in when it was written. After a flight west that copy
+    /// can end before the window starts; missed by the query, the day was
+    /// written a second time under the same ID. A day each way, plus the
+    /// 26 hours the world's zones span, covers any stored copy of any day
+    /// the filter can return.
+    static func existenceWindow(for type: GoogleDataType, start: Date, end: Date) -> (start: Date, end: Date) {
+        guard type.isDailySummary else { return (start, end) }
+        return (start.addingTimeInterval(-dailySummaryReach), end.addingTimeInterval(dailySummaryReach))
+    }
+
+    static let dailySummaryReach: TimeInterval = (24 + 26) * 3600
+
     let conflictFilter: any ConflictFiltering
     let writer: HealthKitWriter
 

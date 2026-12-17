@@ -394,8 +394,11 @@ public actor SyncEngine {
                 // `processPage` so a point appearing in more than one page of
                 // the same window still can't be double-written within a
                 // single run.
+                // The window, widened for a daily summary
+                // (`PagePipeline.existenceWindow`).
+                let known = PagePipeline.existenceWindow(for: type, start: windowStart, end: windowEnd)
                 knownExternalIDs = try await writer.existingExternalIDs(
-                    type: hkSampleType, start: windowStart, end: windowEnd
+                    type: hkSampleType, start: known.start, end: known.end
                 )
             }
 

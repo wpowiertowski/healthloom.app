@@ -674,7 +674,8 @@ public actor BackfillCoordinator {
 
         var knownExternalIDs: Set<String> = []
         if let hkSampleType {
-            knownExternalIDs = try await writer.existingExternalIDs(type: hkSampleType, start: start, end: end)
+            let known = PagePipeline.existenceWindow(for: type, start: start, end: end)
+            knownExternalIDs = try await writer.existingExternalIDs(type: hkSampleType, start: known.start, end: known.end)
         }
 
         var totalItemCount = 0

@@ -9585,7 +9585,22 @@ different milliseconds, a new ID, and a second sample in Apple Health for each d
 - `GoogleHealthClientConfig.civilTimeZone` defaults to `.autoupdatingCurrent`. `.current` is a
   snapshot, and the client lives as long as the app, so civil filters stayed in the launch zone.
 - One-time cost, by the forward-looking rule: resting-heart-rate days written by earlier builds
-  carry the old IDs, so the days in the first run's 72 h lookback are written once more.
+  carry the old IDs. The first run's lookback (72 h, so four civil days) is written once more,
+  and so is any day of that history walked again (a reinstall, or a Backfill of resting heart
+  rate still under way at the upgrade).
+
+**Review round 1** (signed off; all taken):
+- **F1:** after a flight west the day a window opens in was still written twice, now under one
+  ID. The filter takes whole civil days, and the stored copy spans the day in the zone it was
+  written in, so it can end before the window starts and the existence query missed it.
+  `PagePipeline.existenceWindow` widens that query for a daily summary
+  (`GoogleDataType.isDailySummary`) by 50 hours each way, in the engine and in Backfill. The
+  fetch is unchanged. `aDailySummaryWrittenInAnotherZoneIsNotWrittenAgain` pins it through the
+  engine.
+- **F2:** the one-time cost above is stated in full.
+- **F3, F4:** the ID test names its two zones instead of indexing; the default-zone test says it
+  is a pin.
+- **F5:** the `date` object is read in one place (`civilDate(of:)`).
 
 Tests (`GoogleDataPointDecodingTests`): `dailySummaryIDIsItsCivilDateInAnyZone`,
 `theDefaultCivilZoneFollowsThePhone`.

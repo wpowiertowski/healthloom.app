@@ -313,9 +313,9 @@ nonisolated public struct GoogleHealthClient: Sendable {
             else { throw .decodingFailed("\(label): missing sampleTime.physicalTime") }
             return (time, time)
         case .date:
-            guard let date = body["date"] as? [String: Any],
-                  let year = date["year"] as? Int, let month = date["month"] as? Int, let day = date["day"] as? Int
-            else { throw .decodingFailed("\(label): missing date") }
+            guard let (year, month, day) = Self.civilDate(of: body) else {
+                throw .decodingFailed("\(label): missing date")
+            }
             var calendar = Calendar(identifier: .gregorian)
             calendar.timeZone = config.civilTimeZone
             guard let start = calendar.date(from: DateComponents(year: year, month: month, day: day)),
@@ -324,6 +324,16 @@ nonisolated public struct GoogleHealthClient: Sendable {
             // A daily summary spans its civil day.
             return (start, end)
         }
+    }
+
+    /// A daily summary's `date` {year, month, day}: read once, for its
+    /// interval (`times`) and its ID (`pointID`), so the two can't come to
+    /// read it differently.
+    static func civilDate(of body: [String: Any]) -> (year: Int, month: Int, day: Int)? {
+        guard let date = body["date"] as? [String: Any],
+              let year = date["year"] as? Int, let month = date["month"] as? Int, let day = date["day"] as? Int
+        else { return nil }
+        return (year, month, day)
     }
 
     /// Stable across syncs, which is what the pipeline's "already written"
@@ -340,8 +350,7 @@ nonisolated public struct GoogleHealthClient: Sendable {
         for key in ["dataPointName", "name"] {
             if let name = raw[key] as? String, !name.isEmpty { return name }
         }
-        if schema.time == .date, let date = body["date"] as? [String: Any],
-           let year = date["year"] as? Int, let month = date["month"] as? Int, let day = date["day"] as? Int {
+        if schema.time == .date, let (year, month, day) = civilDate(of: body) {
             return String(format: "%@/%04d-%02d-%02d", schema.type.rawValue, year, month, day)
         }
         var id = "\(schema.type.rawValue)/\(Int64(start.timeIntervalSince1970 * 1000))-\(Int64(end.timeIntervalSince1970 * 1000))"
