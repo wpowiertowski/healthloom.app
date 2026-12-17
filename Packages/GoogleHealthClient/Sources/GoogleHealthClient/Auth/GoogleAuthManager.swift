@@ -37,6 +37,12 @@ public actor GoogleAuthManager {
     /// of starting their own refresh (WP-04 step 3: "single-flight").
     private var refreshTask: Task<String, Error>?
 
+    /// How many times the grant was revoked (`revokeRefreshToken`). A
+    /// refresh compares the count from before its request with the one
+    /// after: a revoke in between means its tokens belong to a grant the
+    /// user removed, and they are dropped (WP-132).
+    private var revocations = 0
+
     public init(
         config: GoogleAuthConfig,
         httpSession: any HTTPSession,
@@ -135,8 +141,15 @@ public actor GoogleAuthManager {
         guard let refreshToken = try await loadRefreshToken() else {
             throw .missingRefreshToken
         }
+        let revocationsBefore = revocations
         let request = buildTokenRequest(.refreshToken(refreshToken))
         let (data, response) = try await send(request)
+        // WP-132: the grant was revoked while this request was out (the
+        // actor is reentrant, and Disconnect & wipe doesn't wait for a
+        // sync's refresh). Its answer is dropped: caching it, and writing
+        // it to the Keychain below, put a token back after the wipe had
+        // reported every key deleted.
+        guard revocations == revocationsBefore else { throw .missingRefreshToken }
         guard response.statusCode == 200 else {
             if let errorBody = try? JSONDecoder().decode(TokenErrorResponse.self, from: data),
                errorBody.error == "invalid_grant" {
@@ -166,6 +179,12 @@ public actor GoogleAuthManager {
         // -- the previous loud version failed whole background runs with a
         // valid in-memory token in hand.
         try? await tokenStore.setAccessToken(decoded.accessToken)
+        // The same, for a revoke that ran while the tokens were being
+        // stored: what this refresh just cached and wrote is taken out.
+        guard revocations == revocationsBefore else {
+            await clearTokens()
+            throw .missingRefreshToken
+        }
         return decoded.accessToken
     }
 
@@ -251,10 +270,14 @@ public actor GoogleAuthManager {
     /// this device, expiring on its own — while the wipe proceeds.
     /// NEVER restored: once cleared, the secret is not written back on
     /// any path (a failed server call must not resurrect the
-    /// credential). The wipe's keychain step clears the same keys again
+    /// credential), a token refresh in flight included (WP-132,
+    /// `revocations`). The wipe's keychain step clears the same keys again
     /// for defense in depth. Callers continue the wipe on
     /// `.revocationFailed` (log only); the token is already unusable.
     public func revokeRefreshToken() async throws(GoogleAuthError) -> RevocationOutcome {
+        // First, before any suspension: a refresh in flight from here on
+        // drops its answer (`performRefresh`).
+        revocations += 1
         let stored: String?
         do {
             stored = try await tokenStore.refreshToken()

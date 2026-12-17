@@ -295,6 +295,51 @@ struct GoogleAuthManagerTests {
         #expect(try await tokenStore.accessToken() == nil)
     }
 
+    // MARK: - WP-132: a refresh in flight when the grant is revoked
+
+    /// Holds the token endpoint's answer until the test opens it.
+    actor HeldResponse {
+        private var entered = false
+        private var isOpen = false
+        func enter() async {
+            entered = true
+            while !isOpen { await Task.yield() }
+        }
+        func waitUntilEntered() async {
+            while !entered { await Task.yield() }
+        }
+        func open() { isOpen = true }
+    }
+
+    // catches: a sync's token refresh, answered after Disconnect & wipe
+    // revoked the grant, caching its token and writing it (and a rotated
+    // refresh token) back to the Keychain the wipe had cleared.
+    @Test("a refresh answered after a revoke stores and serves nothing")
+    func refreshAnsweredAfterRevokeIsDropped() async throws {
+        let held = HeldResponse()
+        let tokenEndpoint = Self.testConfig.tokenEndpoint
+        let http = RecordingHTTPSession { request, _ in
+            guard request.url?.absoluteString == tokenEndpoint else {
+                return (Data(), httpResponse(statusCode: 200)) // the revocation
+            }
+            await held.enter()
+            return (Self.tokenResponseJSON(accessToken: "late-access", refreshToken: "late-refresh"), httpResponse(statusCode: 200))
+        }
+        let tokenStore = FakeTokenStore(refreshToken: "stored-refresh")
+        let manager = GoogleAuthManager(config: Self.testConfig, httpSession: http, tokenStore: tokenStore)
+
+        let refresh = Task { try await manager.validAccessToken() }
+        await held.waitUntilEntered()
+        #expect(try await manager.revokeRefreshToken() == .revoked)
+        await held.open()
+
+        await #expect(throws: GoogleAuthError.missingRefreshToken) { try await refresh.value }
+        #expect(try await tokenStore.refreshToken() == nil)
+        #expect(try await tokenStore.accessToken() == nil)
+        // Nothing cached either: the next call has no grant to refresh from.
+        await #expect(throws: GoogleAuthError.missingRefreshToken) { try await manager.validAccessToken() }
+    }
+
     // MARK: - Incremental scopes
 
     @Test("missingHealthScopes reflects scopes granted by the most recent refresh")

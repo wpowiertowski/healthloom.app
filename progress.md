@@ -9764,3 +9764,22 @@ Tests, the first two mutation-checked (sibling deletion switched off fails both)
 - `WatchConflictResolverTests.aLaterWorkoutOverOnePartResplitsTheWholePoint` (through the engine);
 - `WatchConflictResolverTests.cleanupTakesSiblingPartsOnlyOfAPointTheWindowHoldsWhole`;
 - `GoogleDataPointDecodingTests.aDerivedIDGivesBackItsPointsInterval`.
+
+## WP-132 — A token refresh answered after a revoke is dropped
+
+From the 2026-12-17 code review, finding 6.
+
+`GoogleAuthManager.revokeRefreshToken` clears the Keychain and the cache, then waits on Google's
+revocation request. The actor is reentrant, and Disconnect & wipe doesn't wait for a sync's token
+refresh. A refresh already waiting on its response resumed afterwards, cached the new access
+token and wrote it (and a rotated refresh token, when Google sent one) to the Keychain. Landing
+after the wipe's keychain step, that token outlived a wipe that had reported every key deleted.
+
+- Revokes are counted (`revocations`), first thing in `revokeRefreshToken`, before any suspension.
+- `performRefresh` reads the count before its request and drops the answer if it moved: nothing
+  cached, nothing stored, `.missingRefreshToken` thrown.
+- It checks again after storing, for a revoke that ran during the Keychain writes, and then takes
+  out what it just cached and wrote.
+
+Test (`GoogleAuthManagerTests`), mutation-checked (both guards loosened fails it):
+`refreshAnsweredAfterRevokeIsDropped`.
