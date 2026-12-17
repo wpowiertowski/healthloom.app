@@ -319,7 +319,7 @@ struct SettingsView: View {
                         // one row per tier (TipJarViews.swift). No ask when
                         // there's nothing to tap (review F2: a past tipper
                         // with an empty catalogue sees only the thanks).
-                        if slot != .noProducts {
+                        if TipStore.showsIntro(slot: slot) {
                             TipJarIntro()
                             ThemedRowDivider()
                         }

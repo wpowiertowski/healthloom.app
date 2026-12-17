@@ -516,6 +516,14 @@ final class TipStore {
         return true
     }
 
+    /// WP-124 (review F2): whether the section opens with its ask (the
+    /// intro). Not when the catalogue settled empty: a past tipper sees
+    /// only their thanks, with nothing to tap.
+    nonisolated static func showsIntro(slot: TipSectionSlot) -> Bool {
+        if case .noProducts = slot { return false }
+        return true
+    }
+
     /// Slot decision for the tip section (round-4 item 3 — the pure
     /// half of the rule; the View renders the slot, then the
     /// `.failed` error + retry block underneath when tiers persist).

@@ -9451,3 +9451,6 @@ https://claude.ai/artifact/ThygghznBk68RLrW8PfbMp
 - **F5** (not taken, unreachable): the view drops a product whose ID isn't a tier, which
   `Product.products(for:)` never returns. Exposing typed tiers from `TipStore` can wait for
   that file's next change.
+
+**Review round 2** (ships; both taken): the intro's gate is the pure `TipStore.showsIntro(slot:)`
+with a table test (N2), and `configContract` requires each product to carry App Store copy (N3).

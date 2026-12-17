@@ -118,6 +118,7 @@ struct TipStoreTests {
             // WP-124 review F4: the fixture's description is the App Store
             // copy, and the app shows `thanks` -- one line per tier.
             let localizations = try #require(product["localizations"] as? [[String: Any]])
+            #expect(!localizations.isEmpty, "\(id) has no App Store copy")
             for localization in localizations {
                 #expect(localization["description"] as? String == TipProductID(rawValue: id)?.thanks)
             }
@@ -509,6 +510,16 @@ struct TipStoreTests {
         #expect(TipStore.showsSection(slot: .noProducts, tipCount: 2))
         for slot in [TipSectionSlot.tiers, .spinner, .errorAlone] {
             #expect(TipStore.showsSection(slot: slot, tipCount: 0), "\(slot)")
+        }
+    }
+
+    // catches (WP-124 review F2): the intro asking for a tip with nothing to
+    // tap (a past tipper, empty catalogue), or missing above the tiers, the
+    // spinner or the error.
+    @Test func theIntroAsksOnlyWithSomethingToFollow() {
+        #expect(!TipStore.showsIntro(slot: .noProducts))
+        for slot in [TipSectionSlot.tiers, .spinner, .errorAlone] {
+            #expect(TipStore.showsIntro(slot: slot), "\(slot)")
         }
     }
 
