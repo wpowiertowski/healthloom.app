@@ -7,7 +7,7 @@
 // purchase lane is impossible until Apple fixes the framework. What IS
 // proven here, all live and hermetic:
 // - the committed Tips.storekit config contracts the tier IDs, the
-//   Consumable type, and the 0.99/2.99/6.99 prices (parsed from the file
+//   Consumable type, the 0.99/2.99/6.99/14.99 prices and the descriptions (parsed from the file
 //   in the test bundle) — PLUS one raw-literal canary (round-2 item 9)
 //   so an enum+fixture drift that defeats every derived assertion still
 //   fails here;
@@ -57,6 +57,7 @@
 import Foundation
 import StoreKit
 import Testing
+import UIKit
 @testable import HealthLoom
 
 /// Structural store fixture (round-2 item 10): owns the store AND its
@@ -114,16 +115,25 @@ struct TipStoreTests {
             #expect(TipProductID(rawValue: id) != nil, "config ID not in TipProductID: \(id)")
             seen[id] = try #require(product["displayPrice"] as? String)
             #expect(product["type"] as? String == "Consumable")
+            // WP-124 review F4: the fixture's description is the App Store
+            // copy, and the app shows `thanks` -- one line per tier.
+            let localizations = try #require(product["localizations"] as? [[String: Any]])
+            #expect(!localizations.isEmpty, "\(id) has no App Store copy")
+            for localization in localizations {
+                #expect(localization["description"] as? String == TipProductID(rawValue: id)?.thanks)
+            }
         }
         #expect(Set(seen.keys) == Set(TipProductID.allCases.map(\.rawValue)))
         #expect(seen == [
             TipProductID.small.rawValue: "0.99",
             TipProductID.medium.rawValue: "2.99",
             TipProductID.large.rawValue: "6.99",
+            TipProductID.generous.rawValue: "14.99",
         ])
         #expect(TipProductID(rawValue: TipProductID.small.rawValue)?.shortName == "small")
         #expect(TipProductID(rawValue: TipProductID.medium.rawValue)?.shortName == "medium")
         #expect(TipProductID(rawValue: TipProductID.large.rawValue)?.shortName == "large")
+        #expect(TipProductID(rawValue: TipProductID.generous.rawValue)?.shortName == "generous")
         // EXTERNAL CONTRACT ANCHOR (round-2 item 9): exactly one place
         // re-types the ASC product IDs as raw literals — a deliberate,
         // documented exception to AGENTS.md §2. Every assertion above
@@ -135,7 +145,18 @@ struct TipStoreTests {
             "app.healthloom.tip.small",
             "app.healthloom.tip.medium",
             "app.healthloom.tip.large",
+            "app.healthloom.tip.generous",
         ])
+    }
+
+    // catches (WP-124): two tiers sharing a symbol or a line of thanks --
+    // a copy-paste when a tier is added -- or one left blank.
+    @Test("every tier has its own symbol and line")
+    func tiersAreDistinct() {
+        let tiers = TipProductID.allCases
+        #expect(Set(tiers.map(\.symbol)).count == tiers.count)
+        #expect(Set(tiers.map(\.thanks)).count == tiers.count)
+        #expect(tiers.allSatisfy { !$0.thanks.isEmpty && UIImage(systemName: $0.symbol) != nil })
     }
 
     @Test("initial state is unpurchased and idle")
@@ -489,6 +510,16 @@ struct TipStoreTests {
         #expect(TipStore.showsSection(slot: .noProducts, tipCount: 2))
         for slot in [TipSectionSlot.tiers, .spinner, .errorAlone] {
             #expect(TipStore.showsSection(slot: slot, tipCount: 0), "\(slot)")
+        }
+    }
+
+    // catches (WP-124 review F2): the intro asking for a tip with nothing to
+    // tap (a past tipper, empty catalogue), or missing above the tiers, the
+    // spinner or the error.
+    @Test func theIntroAsksOnlyWithSomethingToFollow() {
+        #expect(!TipStore.showsIntro(slot: .noProducts))
+        for slot in [TipSectionSlot.tiers, .spinner, .errorAlone] {
+            #expect(TipStore.showsIntro(slot: slot), "\(slot)")
         }
     }
 

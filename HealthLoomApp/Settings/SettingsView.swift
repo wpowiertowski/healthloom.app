@@ -315,6 +315,14 @@ struct SettingsView: View {
                     ThemedSectionHeader(title: "Tip Jar")
                         .accessibilityIdentifier("settings.tips.header")
                     ThemedPanel {
+                        // WP-124: LumiVault's look -- an introduction, then
+                        // one row per tier (TipJarViews.swift). No ask when
+                        // there's nothing to tap (review F2: a past tipper
+                        // with an empty catalogue sees only the thanks).
+                        if TipStore.showsIntro(slot: slot) {
+                            TipJarIntro()
+                            ThemedRowDivider()
+                        }
                         if appEnvironment.tipStore.tipCount > 0 {
                             Text("Thanks for supporting HealthLoom — \(appEnvironment.tipStore.tipCount) tip\(appEnvironment.tipStore.tipCount == 1 ? "" : "s") so far!")
                                 .font(Theme.font(Theme.Step.caption, .regular, relativeTo: .footnote))
@@ -326,32 +334,21 @@ struct SettingsView: View {
                             if slot != .noProducts { ThemedRowDivider() }
                         }
                         if slot == .tiers {
-                            ForEach(appEnvironment.tipStore.products.sorted(by: { $0.price < $1.price })) { product in
-                                Button {
-                                    Task {
-                                        await appEnvironment.tipStore.purchase(product)
-                                    }
-                                } label: {
-                                    HStack {
-                                        VStack(alignment: .leading, spacing: 2) {
-                                            Text(product.displayName)
-                                                .font(Theme.font(Theme.Step.body, .medium, relativeTo: .subheadline))
-                                                .foregroundStyle(Theme.ink)
-                                            Text(product.description)
-                                                .font(Theme.font(Theme.Step.caption, .regular, relativeTo: .caption))
-                                                .foregroundStyle(Theme.secondary)
+                            let products = appEnvironment.tipStore.products.sorted(by: { $0.price < $1.price })
+                            ForEach(products) { product in
+                                if let tier = TipProductID(rawValue: product.id) {
+                                    TipTierRow(
+                                        tier: tier,
+                                        title: product.displayName,
+                                        price: product.displayPrice,
+                                        isPurchasing: appEnvironment.tipStore.isPurchasing
+                                    ) {
+                                        Task {
+                                            await appEnvironment.tipStore.purchase(product)
                                         }
-                                        Spacer()
-                                        Text(product.displayPrice)
-                                            .font(Theme.font(Theme.Step.body, .regular, relativeTo: .subheadline))
-                                            .foregroundStyle(Theme.secondary)
-                                            .monospacedDigit()
                                     }
-                                    .padding(.horizontal, 16).padding(.vertical, 13)
+                                    if product.id != products.last?.id { ThemedRowDivider() }
                                 }
-                                .buttonStyle(.plain)
-                                .accessibilityIdentifier("settings.tips.\(TipProductID(rawValue: product.id)?.shortName ?? product.id)")
-                                .disabled(appEnvironment.tipStore.isPurchasing)
                             }
                         }
                         if appEnvironment.tipStore.loadState == .failed {
