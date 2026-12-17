@@ -1,0 +1,100 @@
+// PCCTierTests.swift
+//
+// WP-125: the Apple cloud (Private Cloud Compute) tier -- its entitlement
+// switch, its wiring, and its errors in the coach's words.
+
+import CoachKit
+import Foundation
+import FoundationModels
+import Testing
+@testable import HealthLoom
+
+@MainActor
+@Suite struct PCCTierTests {
+    // catches: the flag turned on without the entitlement in
+    // HealthLoom.entitlements (every Apple cloud prompt would crash the
+    // signed app), or the entitlement added while the tier stays dark.
+    @Test func theSwitchFollowsTheEntitlementsFile() throws {
+        let url = URL(fileURLWithPath: #filePath)
+            .deletingLastPathComponent().deletingLastPathComponent()
+            .appendingPathComponent("HealthLoomApp/HealthLoom.entitlements")
+        let plist = try #require(
+            try PropertyListSerialization.propertyList(from: Data(contentsOf: url), format: nil) as? [String: Any]
+        )
+        let entitled = plist[PCCEntitlement.key] as? Bool == true
+        #expect(PCCEntitlement.isGranted == entitled)
+    }
+
+    // catches: PCC live without its session wired (turns fail closed while
+    // the AI Models row offers it), or wired while not entitled (one
+    // prompt from a crash).
+    @Test func theTierIsLiveAndWiredExactlyWhenEntitled() throws {
+        let ephemeral = try EphemeralDefaults(prefix: "pcctier")
+        let providers = AppEnvironment.liveCoachProviders(
+            keys: InMemoryCloudKeyStore(), settings: TierSettingsStore(defaults: ephemeral.defaults)
+        )
+        #expect(AppEnvironment.productionLiveTiers.contains(.privateCloudCompute) == PCCEntitlement.isGranted)
+        #expect((providers[.privateCloudCompute] != nil) == PCCEntitlement.isGranted)
+        #expect(providers[.claude] != nil)
+    }
+
+    // catches: a reached daily quota shown as a generic failure, or without
+    // its reset time; an outage named as something else; a non-PCC error
+    // rewritten instead of left to the orchestrator.
+    @Test func pccErrorsSpeakTheCoachsLanguage() {
+        let reset = Date(timeIntervalSinceReferenceDate: 800_000_000)
+        let quota = PrivateCloudComputeLanguageModel.Error.quotaLimitReached(.init(resetDate: reset, debugDescription: "limit"))
+        #expect(PCCCoachSession.mapped(quota) as? CoachError == .rateLimited(retryAfter: reset))
+        let network = PrivateCloudComputeLanguageModel.Error.networkFailure(.init(debugDescription: "offline"))
+        #expect(PCCCoachSession.mapped(network) as? CoachError
+            == .tierUnavailable(tier: .privateCloudCompute, reason: PCCCoachSession.networkReason))
+        let service = PrivateCloudComputeLanguageModel.Error.serviceUnavailable(.init(debugDescription: "down"))
+        #expect(PCCCoachSession.mapped(service) as? CoachError
+            == .tierUnavailable(tier: .privateCloudCompute, reason: PCCCoachSession.serviceReason))
+        #expect(PCCCoachSession.mapped(StreamBoom()) is StreamBoom)
+    }
+
+    // catches: only `respond` mapped -- the streaming path the chat uses
+    // showing PCC's raw error -- or the text before the failure dropped.
+    @Test func bothAnswerPathsMapTheError() async throws {
+        let quota = PrivateCloudComputeLanguageModel.Error.quotaLimitReached(.init(debugDescription: "limit"))
+        let streaming = PCCCoachSession(session: TestCoachSession(chunks: ["Hi", " there"], failAfterChunks: 1, failure: quota, chunkDelay: .zero))
+        var received: [String] = []
+        do {
+            for try await delta in streaming.stream(to: "q") {
+                received.append(delta)
+            }
+            Issue.record("the stream should fail")
+        } catch {
+            #expect(error as? CoachError == .rateLimited(retryAfter: nil))
+        }
+        #expect(received == ["Hi"])
+
+        let responding = PCCCoachSession(session: FailingSession(error: quota))
+        await #expect(throws: CoachError.rateLimited(retryAfter: nil)) {
+            try await responding.respond(to: "q")
+        }
+    }
+}
+
+/// Fails every answer with `error`.
+private final class FailingSession: CoachSession, @unchecked Sendable {
+    let error: Error
+
+    init(error: Error) {
+        self.error = error
+    }
+
+    var isResponding: Bool { false }
+    func prewarm() {}
+    func contextFit(adding prompt: String) async -> ContextFit? { nil }
+    func servedModelID() async -> String? { nil }
+    func respond(to prompt: String) async throws -> String { throw error }
+    func respond<Content: Generable>(to prompt: String, generating type: Content.Type) async throws -> Content {
+        throw error
+    }
+    func stream(to prompt: String) -> AsyncThrowingStream<String, Error> {
+        let error = error
+        return AsyncThrowingStream { $0.finish(throwing: error) }
+    }
+}

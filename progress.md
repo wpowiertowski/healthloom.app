@@ -9454,3 +9454,42 @@ https://claude.ai/artifact/ThygghznBk68RLrW8PfbMp
 
 **Review round 2** (ships; both taken): the intro's gate is the pure `TipStore.showsIntro(slot:)`
 with a table test (N2), and `configContract` requires each product to carry App Store copy (N3).
+
+## WP-125 — The Apple cloud (PCC) tier, ready for its entitlement
+
+The owner asked to use Apple's Private Cloud Compute for a larger model than the on-device one.
+The iOS 27.2 SDK offers no size choice:
+- PCC is one model (`PrivateCloudComputeLanguageModel`), Apple's largest an app can use.
+- On-device, the system already picks the bigger `coreAdvanced3` variant where the phone supports
+  it (`SystemLanguageModel.default`'s read-only `variant`).
+
+The AI Models PCC row, its consent sheet, quota line and insight routing existed. Production hid
+the tier because Apple must grant the managed `com.apple.developer.private-cloud-compute`
+entitlement, and a signed app without it crashes on its first PCC prompt. The owner hasn't
+applied yet (decision 2026-12-17).
+
+- **`PCCCoachSession`:** the tier's session, `makeProviderSession` over
+  `PrivateCloudComputeLanguageModel()`. It needs no key; the Apple Account carries the daily
+  quota. PCC's errors map to `CoachError` at the source, on both the respond and stream paths:
+  - a reached quota becomes `.rateLimited(retryAfter: resetDate)`;
+  - a network failure or service outage becomes `.tierUnavailable` with one named line each.
+- **`PCCEntitlement.isGranted`** (false) is THE switch. It makes PCC a production live tier
+  (`productionLiveTiers`) and wires its provider (`AppEnvironment.liveCoachProviders`, which also
+  builds `wiredCoachTiers`).
+  - `theSwitchFollowsTheEntitlementsFile` holds it equal to the key's presence in
+    `HealthLoom.entitlements`, so the two turn on together.
+- **Going live:**
+  1. Apple grants the entitlement.
+  2. Add `com.apple.developer.private-cloud-compute = true` to `HealthLoom.entitlements` and flip
+     the flag. The test fails until both are done.
+  3. Run a real Apple cloud turn on a device.
+
+Tests (`PCCTierTests`):
+- the switch follows the entitlements file;
+- the tier is live and wired exactly when entitled;
+- PCC's three errors map, and other errors pass through;
+- both answer paths map, keeping the text before a failure.
+
+Mutation-checked, each restored and checked with cmp:
+- the flag turned on without the entitlement fails the file test;
+- dropping the stream's mapping fails the answer-paths test.
