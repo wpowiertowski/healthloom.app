@@ -319,9 +319,9 @@ final class AIModelsViewModel {
                 bannerMessage = "Couldn't read stored keys: \(error.localizedDescription)"
             }
         }
-        // WP-125 review F5: only a live tier's quota -- an unentitled
-        // build has no business asking Apple's servers about it.
-        let quota: PCCQuota? = deps.catalog.isLive(.privateCloudCompute) ? deps.catalog.pccQuota() : nil
+        // A tier that isn't live reads `.ok` without asking Apple
+        // (`ModelCatalog.live`, WP-125); its row is hidden anyway.
+        let quota = deps.catalog.pccQuota()
         // Guarded (not unconditional): notifying with an unchanged value
         // would still regenerate the accessibility tree under settling
         // UI-test snapshots.

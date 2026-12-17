@@ -93,6 +93,13 @@ import Testing
         )
         #expect(message.contains("reached its limit until"))
         #expect(message.contains(later.formatted(date: .omitted, time: .shortened)))
+        // Today: the time alone. Another day: the date too (review N2).
+        #expect(!message.contains(later.formatted(date: .abbreviated, time: .omitted)))
+        let tomorrow = now.addingTimeInterval(30 * 3600)
+        let nextDay = CoachChatViewModel.replyErrorMessage(
+            CoachError.rateLimited(retryAfter: tomorrow), on: .privateCloudCompute, now: now, calendar: calendar
+        )
+        #expect(nextDay.contains(tomorrow.formatted(date: .abbreviated, time: .omitted)))
         for retryAfter in [nil, now.addingTimeInterval(-60)] {
             let plain = CoachChatViewModel.replyErrorMessage(
                 CoachError.rateLimited(retryAfter: retryAfter), on: .claude, now: now, calendar: calendar
@@ -103,7 +110,7 @@ import Testing
 }
 
 @Generable
-struct PCCProbe {
+private struct PCCProbe {
     var text: String
 }
 

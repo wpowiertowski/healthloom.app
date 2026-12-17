@@ -9521,3 +9521,12 @@ Mutation-checked, each restored and checked with cmp:
 - Owner-facing: nothing changes on the phone until Apple grants the entitlement. The SDK offers
   no model-size choice; PCC's reasoning level (`ContextOptions.ReasoningLevel`) is the one
   remaining "bigger" dial, offered to the owner as an option.
+
+**Review round 2** (ships; both taken):
+- **N1:** the F1 fix read PCC's quota on every insight run, in the unentitled build too. The gate
+  now lives in the catalog: `ModelCatalog.pccQuota(liveTiers:read:)` asks Apple only for a live
+  tier, for every caller. AI Models' own guard is gone. `pccQuotaIsUnreadWhileNotLive` pins it.
+  A first version of that test passed with the gate removed (on the Mac host the real read also
+  returns `.ok`), so the rule takes its reader as a parameter; mutation-checked.
+- **N2:** `aReachedQuotaSaysWhenItResets` checks the time-only form for today and the date for
+  another day (mutation-checked). `PCCProbe` is private.
