@@ -209,7 +209,7 @@ public actor WatchConflictResolver: ConflictFiltering {
                     part.end = slice.end
                     part.value = pure.value * (slice.duration / totalDuration)
                     if suffixed {
-                        part.metadata = part.metadata.derivedUUID(role: "split-\(index)")
+                        part.metadata = part.metadata.derivedUUID(role: MappedMetadata.splitRole(index))
                     }
                     if let hkSample = part.makeHKQuantitySample() {
                         parts.append(hkSample)
@@ -278,6 +278,45 @@ public actor WatchConflictResolver: ConflictFiltering {
 
     // MARK: - Retroactive cleanup (D13.4)
 
+    /// The external IDs a stream cleanup deletes: every conflicting sample,
+    /// and with a conflicting split part the other parts of its point
+    /// (WP-131). A part left behind keeps the point "known" to the page
+    /// pipeline (`PagePipeline.isKnown`'s split-base rule), so the point,
+    /// pulled again, was skipped and what the new coverage left of the
+    /// deleted part was never written back. With every part gone the point
+    /// is resolved afresh against today's coverage.
+    ///
+    /// Only for a point this window returns again and holds whole: one
+    /// that starts at or after `windowStart` and ends by `windowEnd`, read
+    /// from its ID (`GoogleHealthClient.interval(ofDerivedID:)`). The parts
+    /// of an earlier point, or of one whose ID doesn't say, stay: deleted,
+    /// nothing would write them back. So do those of a point running past
+    /// the window's end (a Backfill chunk's): its later parts lie outside
+    /// `records` and outside this run's coverage, so re-split here it would
+    /// be written across them.
+    nonisolated static func cleanupDeleteIDs(
+        conflicting: [AppWrittenSampleRecord],
+        among records: [AppWrittenSampleRecord],
+        windowStart: Date,
+        windowEnd: Date
+    ) -> Set<String> {
+        var deleteIDs = Set(conflicting.map(\.externalID))
+        let returningBases = Set(conflicting.compactMap { record -> String? in
+            guard let base = MappedMetadata.splitBase(ofPartUUID: record.externalID),
+                  let point = GoogleHealthClient.interval(ofDerivedID: base),
+                  point.start >= windowStart, point.end <= windowEnd
+            else { return nil }
+            return base
+        })
+        guard !returningBases.isEmpty else { return deleteIDs }
+        for record in records {
+            if let base = MappedMetadata.splitBase(ofPartUUID: record.externalID), returningBases.contains(base) {
+                deleteIDs.insert(record.externalID)
+            }
+        }
+        return deleteIDs
+    }
+
     private func retroactiveCleanup(
         type: GoogleDataType,
         windowStart: Date,
@@ -307,7 +346,10 @@ public actor WatchConflictResolver: ConflictFiltering {
             // the run as `.needsPermission` every time; the copies stay
             // until the type is allowed again.
             guard await writer.shareAccess(for: sampleType) == .allowed else { return }
-            try await writer.delete(externalIDs: Set(conflicting.map(\.externalID)), type: sampleType)
+            let deleteIDs = Self.cleanupDeleteIDs(
+                conflicting: conflicting, among: records, windowStart: windowStart, windowEnd: windowEnd
+            )
+            try await writer.delete(externalIDs: deleteIDs, type: sampleType)
         } else if type == .exercise {
             let workoutType = HKObjectType.workoutType()
             guard let records = try? await writer.appWrittenSampleRecords(

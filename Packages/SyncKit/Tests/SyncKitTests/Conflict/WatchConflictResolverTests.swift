@@ -479,6 +479,86 @@ nonisolated struct StubWatchPriorityPreference: WatchPriorityPreferenceReading {
         #expect(harness.store.sampleCount(ofType: stepsType) == 0)
     }
 
+    // MARK: - WP-131: a split point's parts go together
+
+    /// The ID the client derives for a point with no API name.
+    static func derivedStepsID(start: Date, end: Date) -> String {
+        "steps/\(Int64(start.timeIntervalSince1970 * 1000))-\(Int64(end.timeIntervalSince1970 * 1000))"
+    }
+
+    // catches: a second watch workout arriving later deleting one part of a
+    // split point while the part left behind keeps the point "known" -- the
+    // steps the new coverage left of the deleted part are never written back.
+    @Test func aLaterWorkoutOverOnePartResplitsTheWholePoint() async throws {
+        // Coverage padded: 09:55-10:45. Steps 09:00-11:30 (1500) split into
+        // 09:00-09:55 and 10:45-11:30.
+        let harness = try Self.makeHarness(windows: [Self.morningRunWindow()])
+        let start = Self.at("09:00:00"), end = Self.at("11:30:00")
+        let point = TypeMapperFixtures.stepsPoint(id: Self.derivedStepsID(start: start, end: end), start: start, end: end, count: 1500)
+        harness.mock.setPage(type: .steps, pageToken: nil, page: Page(points: [point], nextPageToken: nil))
+        let stepsType = HKObjectType.quantityType(forIdentifier: .stepCount)!
+
+        let first = await harness.engine.sync(type: .steps)
+        #expect(first.status == .ok)
+        #expect(harness.store.sampleCount(ofType: stepsType) == 2)
+
+        // A second watch workout 11:00-11:10 lands (padded 10:55-11:15),
+        // inside the second part.
+        harness.coverage.windows = [
+            Self.morningRunWindow(),
+            WatchCoverageWindow(workoutUUID: UUID(), start: Self.at("11:00:00"), end: Self.at("11:10:00")),
+        ]
+        harness.clock.set(Self.fixedNow.addingTimeInterval(3600))
+        let second = await harness.engine.sync(type: .steps)
+
+        #expect(second.status == .ok)
+        let written = harness.store.savedBatches.last ?? []
+        let intervals = written.compactMap { $0 as? HKQuantitySample }
+            .map { DateInterval(start: $0.startDate, end: $0.endDate) }
+            .sorted { $0.start < $1.start }
+        #expect(intervals == [
+            DateInterval(start: Self.at("09:00:00"), end: Self.at("09:55:00")),
+            DateInterval(start: Self.at("10:45:00"), end: Self.at("10:55:00")),
+            DateInterval(start: Self.at("11:15:00"), end: Self.at("11:30:00")),
+        ])
+        #expect(harness.store.sampleCount(ofType: stepsType) == 3)
+    }
+
+    // catches: parts deleted that nothing writes back -- a point from
+    // before the window isn't returned again, nor is one whose ID doesn't
+    // give its interval; a point running past the window's end would be
+    // re-split across parts this run can't see -- and a whole sample's ID
+    // mistaken for a part's. The point starting exactly at the window's
+    // start is returned (`>= since`), so its parts go together.
+    @Test func cleanupTakesSiblingPartsOnlyOfAPointTheWindowHoldsWhole() {
+        let windowStart = Self.at("08:00:00"), windowEnd = Self.at("12:00:00")
+        func record(_ id: String) -> AppWrittenSampleRecord {
+            AppWrittenSampleRecord(externalID: id, start: Self.at("09:00:00"), end: Self.at("09:10:00"))
+        }
+        let inside = Self.derivedStepsID(start: Self.at("09:00:00"), end: Self.at("11:30:00"))
+        let atTheStart = Self.derivedStepsID(start: windowStart, end: Self.at("09:30:00"))
+        let before = Self.derivedStepsID(start: Self.at("07:30:00"), end: Self.at("09:30:00"))
+        let pastTheEnd = Self.derivedStepsID(start: Self.at("11:00:00"), end: Self.at("12:30:00"))
+        let records = [
+            "\(inside)#split-0", "\(inside)#split-1",
+            "\(atTheStart)#split-0", "\(atTheStart)#split-1",
+            "\(before)#split-0", "\(before)#split-1",
+            "\(pastTheEnd)#split-0", "\(pastTheEnd)#split-1",
+            "named-point#split-0", "named-point#split-1",
+            Self.derivedStepsID(start: Self.at("10:00:00"), end: Self.at("10:01:00")),
+        ].map(record)
+        let conflicting = records.filter { $0.externalID.hasSuffix("#split-1") }
+
+        let deleteIDs = WatchConflictResolver.cleanupDeleteIDs(
+            conflicting: conflicting, among: records, windowStart: windowStart, windowEnd: windowEnd
+        )
+        #expect(deleteIDs == [
+            "\(inside)#split-0", "\(inside)#split-1",
+            "\(atTheStart)#split-0", "\(atTheStart)#split-1",
+            "\(before)#split-1", "\(pastTheEnd)#split-1", "named-point#split-1",
+        ])
+    }
+
     // catches: the duplicates already written before WP-55 staying put --
     // an imported Fitbit row overlapping a Hydrow workout must be deleted
     // on the next run and re-linked as a supplement, same as a late watch

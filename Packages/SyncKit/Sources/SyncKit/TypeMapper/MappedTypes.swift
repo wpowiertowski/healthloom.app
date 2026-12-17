@@ -206,6 +206,21 @@ nonisolated public struct MappedMetadata: Sendable, Hashable {
         "\(base)#\(role)"
     }
 
+    /// The role of the `index`-th part of a cumulative sample split around
+    /// watch coverage (`WatchConflictResolver.resolve`).
+    static func splitRole(_ index: Int) -> String { "\(splitRolePrefix)\(index)" }
+    private static let splitRolePrefix = "split-"
+
+    /// The point ID a split part's UUID was derived from, or nil for any
+    /// other UUID. Reads what `suffixedUUID(base:role:)` writes with
+    /// `splitRole`.
+    static func splitBase(ofPartUUID uuid: String) -> String? {
+        guard let range = uuid.range(of: "#\(splitRolePrefix)", options: .backwards),
+              Int(uuid[range.upperBound...]) != nil
+        else { return nil }
+        return String(uuid[..<range.lowerBound])
+    }
+
     public func derivedUUID(role: String) -> MappedMetadata {
         MappedMetadata(
             externalUUID: Self.suffixedUUID(base: externalID, role: role),

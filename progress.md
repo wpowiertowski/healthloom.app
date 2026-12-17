@@ -9729,3 +9729,38 @@ never walked again; the one-time HRV migrations that call it had already marked 
 
 Tests (`BackfillChunkingTests`), both mutation-checked (the comparison made always-false fails
 both): `aRestartDuringAChunkKeepsTheCursorCleared`, `aRestartDuringTheLastChunkIsNotACompletion`.
+
+## WP-131 — A later watch workout over one part of a split point re-splits the whole point
+
+From the 2026-12-17 code review, finding 5.
+
+A cumulative point (steps, distance, energy) that straddles Apple Watch coverage is written as
+parts, each with a `#split-N` ID. When a second watch workout arrived later over one part, the
+retroactive cleanup deleted that part only. The part left behind kept the point "known"
+(`PagePipeline.isKnown`'s split-base rule), so the point, pulled again, was skipped, and what the
+new coverage left of the deleted part was never written back.
+
+- `WatchConflictResolver.cleanupDeleteIDs` adds the other parts of a point to the delete when one
+  of its parts conflicts. With every part gone, the pull resolves the point afresh.
+- Only for a point the window returns again and holds whole: one starting at or after the
+  window's start and ending by its end. The interval is read from the point's ID:
+  `GoogleHealthClient.interval(ofDerivedID:)` reads the `type/startMs-endMs` shape `pointID`
+  writes. Parts of an earlier point, or of a point with an API name, are left as before: deleted,
+  nothing would write them back.
+
+**Review round 1** (signed off; F1 and F2 taken):
+- **F1:** in Backfill, a point running past its chunk's end has later parts outside the chunk's
+  records and coverage; re-split there it could be written across them. The cleanup takes
+  siblings only when the point also ends by the window's end.
+- **F2:** a point starting exactly at the window's start is returned (`>= since`); the unit test
+  now holds that boundary, which a `>` survived before.
+- **F3** (next touch): the mock client returns its page whatever the window, so "returned
+  again" rests on `GoogleDataTypeSchema.filter`, not on an engine test.
+- **F4** (not taken): `PagePipeline` still derives split bases with its own first-`#` read. The
+  two agree on every ID written today.
+- The split role has one home (`MappedMetadata.splitRole`, read back by `splitBase(ofPartUUID:)`).
+
+Tests, the first two mutation-checked (sibling deletion switched off fails both):
+- `WatchConflictResolverTests.aLaterWorkoutOverOnePartResplitsTheWholePoint` (through the engine);
+- `WatchConflictResolverTests.cleanupTakesSiblingPartsOnlyOfAPointTheWindowHoldsWhole`;
+- `GoogleDataPointDecodingTests.aDerivedIDGivesBackItsPointsInterval`.
