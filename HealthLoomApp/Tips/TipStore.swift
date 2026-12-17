@@ -1,11 +1,12 @@
 // TipStore.swift
 //
-// Consumable tip jar (StoreKit 2). Three tiers; product IDs below must be
-// created in App Store Connect with matching tiers once the app record
-// exists (human step):
-//   app.healthloom.tip.small  — Small Tip  ($0.99)
-//   app.healthloom.tip.medium — Medium Tip ($2.99)
-//   app.healthloom.tip.large  — Large Tip  ($6.99)
+// Consumable tip jar (StoreKit 2). Four tiers, LumiVault's (WP-124); product
+// IDs below must be created in App Store Connect with matching tiers once
+// the app record exists (human step):
+//   app.healthloom.tip.small    — Small Tip    ($0.99)
+//   app.healthloom.tip.medium   — Medium Tip   ($2.99)
+//   app.healthloom.tip.large    — Large Tip    ($6.99)
+//   app.healthloom.tip.generous — Generous Tip ($14.99)
 //
 // Lifetime shape: `begin()` (called once at app launch) starts the
 // `Transaction.updates` listener AND finishes any unfinished transactions
@@ -39,7 +40,7 @@ import Foundation
 import Observation
 import StoreKit
 
-/// Product IDs for the three tip tiers. The human creates these exact IDs
+/// Product IDs for the four tip tiers. The human creates these exact IDs
 /// in App Store Connect; `HealthLoomTests/Fixtures/Tips.storekit`
 /// mirrors them for dev/sandbox (wired into the scheme's run action via
 /// project.yml — no manual attach step; the file deliberately lives
@@ -48,6 +49,7 @@ enum TipProductID: String, CaseIterable, Sendable {
     case small = "app.healthloom.tip.small"
     case medium = "app.healthloom.tip.medium"
     case large = "app.healthloom.tip.large"
+    case generous = "app.healthloom.tip.generous"
 
     /// Short tier name for accessibility identifiers
     /// (`settings.tips.small` rather than the full product ID).
@@ -56,6 +58,30 @@ enum TipProductID: String, CaseIterable, Sendable {
         case .small: "small"
         case .medium: "medium"
         case .large: "large"
+        case .generous: "generous"
+        }
+    }
+
+    /// The tier's SF Symbol in the Tip Jar (WP-124, LumiVault's set): the
+    /// cup grows with the tip.
+    var symbol: String {
+        switch self {
+        case .small: "cup.and.saucer"
+        case .medium: "mug"
+        case .large: "takeoutbag.and.cup.and.straw"
+        case .generous: "star.circle"
+        }
+    }
+
+    /// The line under the tier's name (WP-124). The App Store's product
+    /// description isn't shown: one place for the copy, and it renders
+    /// before StoreKit answers in snapshots.
+    var thanks: String {
+        switch self {
+        case .small: "A small token of appreciation"
+        case .medium: "Fuel for healthier syncs"
+        case .large: "Keeps the insights flowing"
+        case .generous: "Above and beyond — thank you!"
         }
     }
 }

@@ -48,6 +48,21 @@
       "productID" : "app.healthloom.tip.large",
       "referenceName" : "Large Tip",
       "type" : "Consumable"
+    },
+    {
+      "displayPrice" : "14.99",
+      "familyShareable" : false,
+      "internalID" : "tip_generous",
+      "localizations" : [
+        {
+          "description" : "Above and beyond — thank you!",
+          "displayName" : "Generous Tip",
+          "locale" : "en_US"
+        }
+      ],
+      "productID" : "app.healthloom.tip.generous",
+      "referenceName" : "Generous Tip",
+      "type" : "Consumable"
     }
   ],
   "settings" : {

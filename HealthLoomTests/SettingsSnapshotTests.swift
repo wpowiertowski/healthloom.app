@@ -83,4 +83,39 @@ struct SettingsSnapshotTests {
         }
         defaults.removePersistentDomain(forName: "snapshot-units")
     }
+
+    // WP-124: the Tip Jar in LumiVault's style -- the introduction and the
+    // four tiers, prices in their capsules -- legible from XS to AXXXL.
+    @Test("tip jar across appearance and content size")
+    @MainActor
+    func tipJar() {
+        let prices: [TipProductID: (String, String)] = [
+            .small: ("Small Tip", "$0.99"), .medium: ("Medium Tip", "$2.99"),
+            .large: ("Large Tip", "$6.99"), .generous: ("Generous Tip", "$14.99"),
+        ]
+        let panel = ThemedPanel {
+            TipJarIntro()
+            ThemedRowDivider()
+            ForEach(TipProductID.allCases, id: \.self) { tier in
+                if let (title, price) = prices[tier] {
+                    TipTierRow(tier: tier, title: title, price: price) {}
+                    if tier != TipProductID.allCases.last { ThemedRowDivider() }
+                }
+            }
+        }
+        let sizes: [(String, ContentSizeCategory)] = [
+            ("XS", .extraSmall),
+            ("AXXXL", .accessibilityExtraExtraExtraLarge),
+        ]
+        for scheme in [ColorScheme.light, .dark] {
+            for (label, size) in sizes {
+                SnapshotAssert.assert(
+                    panel.padding().background(Theme.canvas),
+                    named: "tipJar-\(scheme == .light ? "light" : "dark")-\(label)",
+                    colorScheme: scheme,
+                    sizeCategory: size
+                )
+            }
+        }
+    }
 }

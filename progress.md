@@ -9404,3 +9404,33 @@ Mutation-checked, each restored and checked with cmp:
   and activations can come seconds apart, so every one started a run. `syncOnOpen` now starts at
   most one per `staleAfter`, tracked in memory (`lastOpenSyncAt`).
   `anOpenStartsAtMostOneRunPerHalfHour` pins it (mutation-checked: removing the throttle fails it).
+
+## WP-124 — The Tip Jar in LumiVault's style and tiers
+
+The owner asked for tips set up like LumiVault's, in style and value.
+- **Value:** four consumable tiers, LumiVault's prices. `TipProductID` gains
+  `.generous = "app.healthloom.tip.generous"` ($14.99) beside $0.99, $2.99 and $6.99. The
+  StoreKit fixture gains the product, and the config contract and canary tests name it.
+  **Owner step:** create `app.healthloom.tip.generous` in App Store Connect (Consumable,
+  $14.99, "Generous Tip"), along with the other three if they don't exist yet.
+- **Style** (`HealthLoomApp/Tips/TipJarViews.swift`), with HealthLoom's theme:
+  - `TipJarIntro`: a cup, "Support HealthLoom" and a line on what tips support.
+  - `TipTierRow`: per tier, its own SF Symbol (`TipProductID.symbol`: cup, mug, takeout bag,
+    star), the App Store name, a line of thanks (`TipProductID.thanks`, the copy's one place),
+    and the price in an accent capsule (`accentTint` behind `accentDeep`, the palette's
+    verified pair).
+  - At accessibility text sizes the row stacks (symbol and name, thanks, then the price), so
+    nothing breaks mid-word; the first AXXXL render split words and wrapped "$14.99".
+  - The rows take plain values, not a `Product`, so they render in snapshots without a StoreKit
+    session.
+- **SettingsView** keeps every load state (spinner, failed and retry, pending, thanks count, the
+  WP-94 hide-when-empty rule). It adds the intro as the panel's first row and the new rows with
+  dividers between tiers.
+
+Tests:
+- `tiersAreDistinct`: no two tiers share a symbol or line, and every symbol exists.
+- `configContract` (four tiers and prices) and the ASC canary.
+- `tipJar` snapshots, light and dark at XS and AXXXL.
+
+TipStoreTests and SettingsSnapshotTests: 29 pass with zero warnings. Preview for the owner:
+https://claude.ai/artifact/ThygghznBk68RLrW8PfbMp

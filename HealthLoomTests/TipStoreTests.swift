@@ -57,6 +57,7 @@
 import Foundation
 import StoreKit
 import Testing
+import UIKit
 @testable import HealthLoom
 
 /// Structural store fixture (round-2 item 10): owns the store AND its
@@ -120,10 +121,12 @@ struct TipStoreTests {
             TipProductID.small.rawValue: "0.99",
             TipProductID.medium.rawValue: "2.99",
             TipProductID.large.rawValue: "6.99",
+            TipProductID.generous.rawValue: "14.99",
         ])
         #expect(TipProductID(rawValue: TipProductID.small.rawValue)?.shortName == "small")
         #expect(TipProductID(rawValue: TipProductID.medium.rawValue)?.shortName == "medium")
         #expect(TipProductID(rawValue: TipProductID.large.rawValue)?.shortName == "large")
+        #expect(TipProductID(rawValue: TipProductID.generous.rawValue)?.shortName == "generous")
         // EXTERNAL CONTRACT ANCHOR (round-2 item 9): exactly one place
         // re-types the ASC product IDs as raw literals — a deliberate,
         // documented exception to AGENTS.md §2. Every assertion above
@@ -135,7 +138,18 @@ struct TipStoreTests {
             "app.healthloom.tip.small",
             "app.healthloom.tip.medium",
             "app.healthloom.tip.large",
+            "app.healthloom.tip.generous",
         ])
+    }
+
+    // catches (WP-124): two tiers sharing a symbol or a line of thanks --
+    // a copy-paste when a tier is added -- or one left blank.
+    @Test("every tier has its own symbol and line")
+    func tiersAreDistinct() {
+        let tiers = TipProductID.allCases
+        #expect(Set(tiers.map(\.symbol)).count == tiers.count)
+        #expect(Set(tiers.map(\.thanks)).count == tiers.count)
+        #expect(tiers.allSatisfy { !$0.thanks.isEmpty && UIImage(systemName: $0.symbol) != nil })
     }
 
     @Test("initial state is unpurchased and idle")
