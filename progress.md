@@ -9685,3 +9685,20 @@ failed. Offline, or with the Google grant gone, that never stopped.
 
 Tests (`BackfillRoundRobinTests`): `roundsThatOnlyFailWaitLongerEachTime`,
 `aRoundThatImportsWaitsTheInterChunkDelay`, `theDelayDoublesFromTheInterChunkDelayUpToItsCap`.
+
+## WP-130 — A history restart holds against a backfill chunk in flight
+
+From the 2026-12-17 code review, finding 7.
+
+`BackfillCoordinator.restartHistory(for:)` cleared the cursor through its own context. A chunk of
+the same type already in flight had read the old cursor and, on finishing, saved its own advance
+over the reset. The walk then went on from the middle of the history, and the newer stretch was
+never walked again; the one-time HRV migrations that call it had already marked themselves done.
+
+- Each restart is counted per type (`historyRestarts`). A chunk reads the count before its pull
+  and again after: if it moved, the chunk leaves the cursor cleared and records no completion.
+- What that chunk wrote stays. The restarted walk's existence diff skips it.
+- `restartHistory` stays synchronous on the actor, so its callers are unchanged.
+
+Tests (`BackfillChunkingTests`), both mutation-checked (the comparison made always-false fails
+both): `aRestartDuringAChunkKeepsTheCursorCleared`, `aRestartDuringTheLastChunkIsNotACompletion`.

@@ -124,6 +124,10 @@ public actor BackfillCoordinator {
     private var backoffWait: Task<Void, Never>?
     /// `retryNow()` ended the wait: the loop starts counting afresh.
     private var retryRequested = false
+    /// How many times each type's history was restarted
+    /// (`restartHistory(for:)`). A chunk compares the count from before its
+    /// pull with the one after: a restart in between owns the cursor.
+    private var historyRestarts: [GoogleDataType: Int] = [:]
 
     public init(
         types: [GoogleDataType],
@@ -176,7 +180,14 @@ public actor BackfillCoordinator {
     /// moved from in-app rows to Apple Health); the existence diff skips
     /// anything already written. Throws if the cursor can't be read or
     /// saved, leaving the completed record in place.
+    ///
+    /// A chunk of `type` may be in flight (WP-130): it read the cursor
+    /// before this reset and would save its own advance over it, so the
+    /// walk went on from the middle of the history and the newer stretch
+    /// was never walked again. The restart is counted (`historyRestarts`)
+    /// and the chunk, finding the count moved, leaves the cursor cleared.
     public func restartHistory(for type: GoogleDataType) throws {
+        historyRestarts[type, default: 0] += 1
         let context = ModelContext(modelContainer)
         if let state = try fetchSyncState(for: type, context: context), state.backfillCursor != nil {
             state.backfillCursor = nil
@@ -507,12 +518,20 @@ public actor BackfillCoordinator {
 
         let chunkEnd = frontier
         let chunkStart = max(horizonDate, chunkEnd.addingTimeInterval(-configuration.chunkDuration))
+        let restartsBefore = historyRestarts[type, default: 0]
 
         do {
             let itemCount = try await pullMapWrite(type: type, start: chunkStart, end: chunkEnd, context: context)
 
-            let reachedHorizon = chunkStart <= horizonDate
-            if reachedHorizon {
+            // WP-130: the history was restarted during the pull. This
+            // chunk's window came from the cursor the restart cleared, so
+            // its advance (and a completion) no longer stands: the cursor
+            // stays cleared and the next round starts from the present.
+            // What the chunk wrote stays; the new walk's existence diff
+            // skips it.
+            let restarted = historyRestarts[type, default: 0] != restartsBefore
+            let reachedHorizon = chunkStart <= horizonDate && !restarted
+            if reachedHorizon || restarted {
                 // This chunk reached the horizon -- fully caught up.
                 syncState.backfillCursor = nil
             } else {

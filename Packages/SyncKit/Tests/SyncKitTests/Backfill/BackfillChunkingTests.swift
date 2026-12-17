@@ -107,6 +107,71 @@ actor StopFlag {
         #expect(windows.count == 13)
     }
 
+    // catches: a chunk in flight saving its cursor over a history restart,
+    // so the walk goes on from the middle and the newer stretch is never
+    // walked again (WP-130).
+    @Test func aRestartDuringAChunkKeepsTheCursorCleared() async throws {
+        let container = try CoreModel.makeContainer(inMemory: true)
+        let clock = TestSyncClock(Self.fixedNow)
+        let mock = MockGoogleReconcileClient()
+        mock.setPage(type: .steps, pageToken: nil, page: Page(points: [], nextPageToken: nil))
+        let coordinator = Self.makeCoordinator(client: mock, container: container, clock: clock)
+
+        // One chunk lands: the cursor is 30 days back.
+        guard case .processedChunk(let first, _) = await coordinator.runNextChunk(for: .steps) else {
+            Issue.record("the first chunk didn't process")
+            return
+        }
+        #expect(try BackfillTestFixtures.syncState(container, type: .steps)?.backfillCursor == first.lowerBound)
+
+        // The second is held at its request while the history restarts.
+        let gate = AsyncGate()
+        mock.gate = gate
+        let second = Task { await coordinator.runNextChunk(for: .steps) }
+        await gate.waitUntilEntered()
+        try await coordinator.restartHistory(for: .steps)
+        mock.gate = nil
+        await gate.open()
+        guard case .processedChunk = await second.value else {
+            Issue.record("the held chunk didn't process")
+            return
+        }
+        #expect(try BackfillTestFixtures.syncState(container, type: .steps)?.backfillCursor == nil)
+
+        // The walk begins again at the present.
+        guard case .processedChunk(let again, _) = await coordinator.runNextChunk(for: .steps) else {
+            Issue.record("the restarted walk didn't process")
+            return
+        }
+        #expect(again.upperBound == Self.fixedNow)
+    }
+
+    // catches: a restart during the walk's last chunk recorded as a
+    // completed history, so the restarted walk never runs.
+    @Test func aRestartDuringTheLastChunkIsNotACompletion() async throws {
+        let container = try CoreModel.makeContainer(inMemory: true)
+        let clock = TestSyncClock(Self.fixedNow)
+        let mock = MockGoogleReconcileClient()
+        mock.setPage(type: .steps, pageToken: nil, page: Page(points: [], nextPageToken: nil))
+        let coordinator = Self.makeCoordinator(client: mock, container: container, clock: clock)
+        await coordinator.setHorizon(.days30)
+
+        let gate = AsyncGate()
+        mock.gate = gate
+        let only = Task { await coordinator.runNextChunk(for: .steps) }
+        await gate.waitUntilEntered()
+        try await coordinator.restartHistory(for: .steps)
+        mock.gate = nil
+        await gate.open()
+        _ = await only.value
+
+        #expect(await coordinator.completedHorizon(for: .steps) == nil)
+        guard case .processedChunk = await coordinator.runNextChunk(for: .steps) else {
+            Issue.record("the restarted walk didn't run")
+            return
+        }
+    }
+
     @Test func everyChunkRequestSendsTheExactWindowToTheReconcileClient() async throws {
         let container = try CoreModel.makeContainer(inMemory: true)
         let clock = TestSyncClock(Self.fixedNow)
