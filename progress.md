@@ -9167,3 +9167,26 @@ and dropping sheet-first fails the order test. The SyncKit access tests (7) pass
     good.
   - A real HealthKit exception costs at most one crashed launch per build.
   - `aNewBuildTriesAgain` pins it.
+
+## WP-120 — Every AI Models toggle tap explains itself when its sheet doesn't come
+
+Main's CI failed on 6fe1339 (run 49975867887) after the same tree passed on the PR: one UI test,
+`AIModelsUITests.testClaudeEnableBlockedWithoutKeyThenSaved`, line 164. The first tap on the
+Claude toggle, about a second after the push to AI Models, raised no consent sheet in 10 s.
+
+What the result bundle shows:
+- At the failure the toggle was still off and no sheet was up. The tap point (0.92 across the
+  row) sat on the switch, so the tap never reached it.
+- The screen recording stops partway through the push to AI Models, which suggests the
+  simulator stalled with the tap landing mid-transition. Plausible, not confirmed.
+- Not CodeQL (dispatched at 04:46, five minutes after the failure) and not the run's other
+  jobs (they ran one after another).
+
+It is the same lost tap as WP-111, which guarded only the re-tap after the key sheet. The fix is
+test-only:
+- `tapToggle(_:expecting:)` replaces the bare tap at every toggle tap in `AIModelsUITests`
+  (seven). It waits until the toggle is hittable, taps, and waits for the sheet named.
+- If the sheet doesn't come, it taps once more and fails, saying whether the second tap brought
+  the sheet (the first was lost) or not (the screen is stuck). It never passes on the second tap.
+- WP-111's inline version of the same diagnosis folds into it.
+- The two Claude tests that tapped Accept without waiting for the consent sheet now wait for it.
