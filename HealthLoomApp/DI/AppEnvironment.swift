@@ -679,6 +679,7 @@ final class AppEnvironment {
                     pccRowOn: tierSettings.isTurnedOn(.privateCloudCompute),
                     pccTierEnabled: modelCatalog.isEnabled(.privateCloudCompute),
                     viaCloudOptIn: insightPrefs.insightsViaCloud,
+                    pccQuotaExhausted: { if case .exhausted = modelCatalog.pccQuota() { true } else { false } }(),
                     onDeviceAvailable: await availabilityChecker.current() == .available
                 )
             },

@@ -74,7 +74,37 @@ import Testing
         await #expect(throws: CoachError.rateLimited(retryAfter: nil)) {
             try await responding.respond(to: "q")
         }
+        // The guided arm the Apple cloud insight uses (review F7).
+        await #expect(throws: CoachError.rateLimited(retryAfter: nil)) {
+            _ = try await responding.respond(to: "q", generating: PCCProbe.self)
+        }
     }
+
+    // catches (review F3): a reached daily quota shown as "busy, wait a
+    // moment" while it won't reset for hours, or its reset time lost; a
+    // limit with no (or a past) reset time keeping the plain line.
+    @Test func aReachedQuotaSaysWhenItResets() throws {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = try #require(TimeZone(identifier: "UTC"))
+        let now = Date(timeIntervalSinceReferenceDate: 800_000_000)
+        let later = now.addingTimeInterval(3 * 3600)
+        let message = CoachChatViewModel.replyErrorMessage(
+            CoachError.rateLimited(retryAfter: later), on: .privateCloudCompute, now: now, calendar: calendar
+        )
+        #expect(message.contains("reached its limit until"))
+        #expect(message.contains(later.formatted(date: .omitted, time: .shortened)))
+        for retryAfter in [nil, now.addingTimeInterval(-60)] {
+            let plain = CoachChatViewModel.replyErrorMessage(
+                CoachError.rateLimited(retryAfter: retryAfter), on: .claude, now: now, calendar: calendar
+            )
+            #expect(plain.contains("busy right now"))
+        }
+    }
+}
+
+@Generable
+struct PCCProbe {
+    var text: String
 }
 
 /// Fails every answer with `error`.

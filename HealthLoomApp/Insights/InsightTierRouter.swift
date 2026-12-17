@@ -24,15 +24,22 @@ enum InsightTierRouter {
     ///   - pccTierEnabled: `catalog.isEnabled(.privateCloudCompute)`
     ///     (consent + availability + live, per the WP-29 gates).
     ///   - viaCloudOptIn: the plan's separate `insightsViaCloud` toggle.
+    ///   - pccQuotaExhausted: the day's Apple cloud quota is used up
+    ///     (`ModelCatalog.pccQuota`, WP-125 review F1). The insight runner
+    ///     calls the factory directly, past the chat orchestrator's quota
+    ///     route, so it falls back to on-device here (D14.3) -- otherwise
+    ///     every later sync would retry PCC and fail, and no insight would
+    ///     come that day.
     ///   - onDeviceAvailable: live on-device availability.
     /// - Returns: the serving tier, or nil when nothing may serve.
     static func route(
         pccRowOn: Bool,
         pccTierEnabled: Bool,
         viaCloudOptIn: Bool,
+        pccQuotaExhausted: Bool,
         onDeviceAvailable: Bool
     ) -> ModelTier? {
-        if pccRowOn && pccTierEnabled && viaCloudOptIn {
+        if pccRowOn && pccTierEnabled && viaCloudOptIn && !pccQuotaExhausted {
             return .privateCloudCompute
         }
         if onDeviceAvailable {

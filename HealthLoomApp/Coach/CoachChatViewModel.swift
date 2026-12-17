@@ -602,7 +602,9 @@ final class CoachChatViewModel {
     /// so framework debug text ("Provided 10,890 tokens…") never renders
     /// (D11). A non-`CoachError` (a save or transport failure outside the
     /// orchestrator) keeps the generic line.
-    static func replyErrorMessage(_ error: Error, on tier: ModelTier) -> String {
+    static func replyErrorMessage(
+        _ error: Error, on tier: ModelTier, now: Date = Date(), calendar: Calendar = .current
+    ) -> String {
         guard let coachError = error as? CoachError else {
             return "The coach couldn't reply. \(error.localizedDescription)"
         }
@@ -618,8 +620,16 @@ final class CoachChatViewModel {
             return offerEscalation
                 ? "This conversation got too long for \(tier.displayName) to finish the reply. Switch to a larger tier from the tier menu above, or \(freshStart)"
                 : "This conversation got too long for \(tier.displayName) to finish the reply. You can \(freshStart)"
-        case .rateLimited:
-            return "\(tier.displayName) is busy right now. Wait a moment, then try again."
+        case .rateLimited(let retryAfter):
+            // WP-125 review F3: a daily limit with a reset time (Apple
+            // cloud's quota) says when, instead of "wait a moment".
+            guard let retryAfter, retryAfter > now else {
+                return "\(tier.displayName) is busy right now. Wait a moment, then try again."
+            }
+            let when = calendar.isDate(retryAfter, inSameDayAs: now)
+                ? retryAfter.formatted(date: .omitted, time: .shortened)
+                : retryAfter.formatted(date: .abbreviated, time: .shortened)
+            return "\(tier.displayName) has reached its limit until \(when). Switch tiers from the tier menu above, or try again then."
         case .requestTimeout:
             return "\(tier.displayName) took too long to answer. Try again."
         case .declined:

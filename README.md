@@ -186,7 +186,7 @@ Phases P0–P5 of [implementation-plan.md](implementation-plan.md) are implement
 WP-52–WP-82 from real-device use; [progress.md](progress.md) has the per-package log.
 What remains:
 
-- **Off-device tiers** — PCC goes live with its entitlement (P-1.5): add the key to `HealthLoom.entitlements` and set `PCCEntitlement.isGranted`; the session routing is in place (WP-125), and a device check of a real Apple cloud turn remains. Gemini needs the product decision above. Claude shipped in WP-85; a real-key check on a device is the remaining manual step (test plan §7).
+- **Off-device tiers** — PCC goes live with its entitlement (P-1.5): add the key under `entitlements.properties` in `project.yml`, run `make xcode`, set `PCCEntitlement.isGranted`, and name Apple Private Cloud Compute in the privacy policy. The session routing is in place (WP-125). Remaining at the flip: the before/after serving-model tests (WP-38), sizing the PCC budget from its real `contextSize`, and a device check of a chat turn, an Apple cloud insight and a reached quota. Gemini needs the product decision above. Claude shipped in WP-85; a real-key check on a device is the remaining manual step (test plan §7).
 - **Toolchain** — move CI back to the regular macOS image once it carries Xcode 27, and re-test the self-skipped HealthKit-sheet UI test on the 27.0 runtime.
 - **Launch checklist (WP-38)** — Google OAuth verification for the Restricted scopes (P-1.4), App Review prep and privacy label, graceful-degradation matrix, and a real dual-wear verification day.
 - **Optional** — webhook push freshness (WP-36), Siri & Spotlight via App Intents (WP-39).

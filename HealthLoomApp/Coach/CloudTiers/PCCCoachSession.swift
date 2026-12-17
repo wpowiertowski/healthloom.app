@@ -83,9 +83,11 @@ final class PCCCoachSession: CoachSession {
         }
     }
 
-    /// The copy for an Apple cloud outage, one place for both kinds.
-    static let networkReason = "Couldn't reach Apple's cloud. Check your connection and try again."
-    static let serviceReason = "Apple's cloud isn't available right now. Try again later."
+    /// The copy for an Apple cloud outage, one place for both kinds. It
+    /// renders inside "Apple cloud (PCC) isn't available right now (…)."
+    /// (`CoachChatViewModel.replyErrorMessage`), so it doesn't repeat that.
+    static let networkReason = "couldn't reach Apple's servers; check your connection"
+    static let serviceReason = "Apple's servers aren't responding; try again later"
 
     /// PCC's errors as `CoachError`; anything else passes through for the
     /// orchestrator's own mapping.
@@ -108,9 +110,10 @@ final class PCCCoachSession: CoachSession {
 /// entitlement. THE switch for the Apple cloud tier in production: it makes
 /// PCC a live tier (`AppEnvironment.productionLiveTiers`) and wires its
 /// session. A test holds it equal to the key's presence in
-/// `HealthLoom.entitlements`, so the flag and the entitlement turn on
-/// together -- a build with the flag and no entitlement would crash on the
-/// first Apple cloud prompt.
+/// `HealthLoom.entitlements` (generated from `project.yml`'s
+/// `entitlements.properties` -- add the key there), so the flag and the
+/// entitlement turn on together: a build with the flag and no entitlement
+/// would crash on the first Apple cloud prompt.
 enum PCCEntitlement {
     static let key = "com.apple.developer.private-cloud-compute"
     static let isGranted = false
