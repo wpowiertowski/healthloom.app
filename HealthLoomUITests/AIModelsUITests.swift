@@ -34,24 +34,44 @@ final class AIModelsUITests: XCTestCase {
     /// 49975867887) on the first tap right after the push to AI Models --
     /// the toggle stayed off, no sheet came, and the screen recording
     /// stopped mid-push. Waiting until the toggle is hittable states the
-    /// precondition. If the sheet still doesn't come, the failure says
-    /// whether a second tap brings it (the first tap was lost) or not (the
-    /// screen is stuck). The test fails either way: a second tap that
-    /// works is a diagnosis, never a pass.
+    /// precondition. If the sheet doesn't come within 10 s, the test fails,
+    /// and the message says which of these it was, checked in this order:
+    /// - another sheet came up instead (the app asked for the wrong thing);
+    /// - the toggle turned on with no sheet (the app skipped its gate);
+    /// - the sheet came, late, with no second tap (a slow screen);
+    /// - a second tap brought it (the first tap was lost);
+    /// - nothing did (the screen is stuck).
+    /// It never passes on the extra wait or the second tap: they diagnose.
     @MainActor
     private func tapToggle(
         _ toggle: XCUIElement, expecting sheet: XCUIElement,
         file: StaticString = #filePath, line: UInt = #line
     ) {
-        waitUntilHittable(toggle)
+        waitUntilHittable(toggle, file: file, line: line)
         tapTrailing(toggle)
         guard !sheet.waitForExistence(timeout: 10) else { return }
+        let failure = "\(sheet) did not appear within 10 s of tapping \(toggle)"
+        // Every AI Models sheet's identifier ends in ".sheet".
+        let otherSheet = XCUIApplication().descendants(matching: .any)
+            .matching(NSPredicate(format: "identifier ENDSWITH %@", ".sheet")).firstMatch
+        if otherSheet.exists {
+            XCTFail("\(failure): \"\(otherSheet.identifier)\" came up instead", file: file, line: line)
+            return
+        }
+        let value = toggle.value as? String
+        if value == "1" {
+            XCTFail("\(failure): the toggle turned on with no sheet", file: file, line: line)
+            return
+        }
+        if sheet.waitForExistence(timeout: 10) {
+            XCTFail("\(failure): it came later with no second tap, so the screen was slow", file: file, line: line)
+            return
+        }
         let hittable = toggle.isHittable
-        let value = String(describing: toggle.value)
         tapTrailing(toggle)
         let secondTapWorked = sheet.waitForExistence(timeout: 10)
         XCTFail(
-            "\(sheet) did not appear after tapping \(toggle) (hittable: \(hittable), value: \(value)); "
+            "\(failure) (hittable: \(hittable), value: \(value ?? "nil")); "
                 + (secondTapWorked
                     ? "a second tap brought it, so the first tap was lost or its request was cleared"
                     : "a second tap didn't either, so the screen is stuck"),
@@ -79,14 +99,18 @@ final class AIModelsUITests: XCTestCase {
     /// Waits until the element is hittable -- e.g. a row control again
     /// after a sheet over it finished dismissing.
     @MainActor
-    private func waitUntilHittable(_ element: XCUIElement, timeout: TimeInterval = 10) {
+    private func waitUntilHittable(
+        _ element: XCUIElement, timeout: TimeInterval = 10,
+        file: StaticString = #filePath, line: UInt = #line
+    ) {
         let expectation = XCTNSPredicateExpectation(
             predicate: NSPredicate(format: "hittable == true"),
             object: element
         )
         XCTAssertEqual(
             XCTWaiter.wait(for: [expectation], timeout: timeout), .completed,
-            "waiting for \(element) to become hittable"
+            "waiting for \(element) to become hittable",
+            file: file, line: line
         )
     }
 
@@ -199,9 +223,9 @@ final class AIModelsUITests: XCTestCase {
         // for mid-dismissal (AIModelsSheetRaceTests), and the 2 s absence
         // check above already lets the dismissal finish; `tapToggle` says
         // which way it failed if it happens again. Consent is recorded, so
-        // the key sheet comes back alone.
+        // the key sheet comes back alone: a second consent sheet fails here
+        // as "came up instead".
         tapToggle(toggle, expecting: anyElement["aimodels.key.sheet"])
-        XCTAssertFalse(anyElement["aimodels.consent.sheet"].exists)
 
         // The scenario's validator accepts any key: save stores and enables.
         let field = app.secureTextFields["aimodels.key.field"]

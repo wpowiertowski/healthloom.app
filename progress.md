@@ -9176,7 +9176,7 @@ Claude toggle, about a second after the push to AI Models, raised no consent she
 
 What the result bundle shows:
 - At the failure the toggle was still off and no sheet was up. The tap point (0.92 across the
-  row) sat on the switch, so the tap never reached it.
+  row) sat on the switch, so aiming wasn't the problem: the tap never reached it.
 - The screen recording stops partway through the push to AI Models, which suggests the
   simulator stalled with the tap landing mid-transition. Plausible, not confirmed.
 - Not CodeQL (dispatched at 04:46, five minutes after the failure) and not the run's other
@@ -9190,3 +9190,15 @@ test-only:
   the sheet (the first was lost) or not (the screen is stuck). It never passes on the second tap.
 - WP-111's inline version of the same diagnosis folds into it.
 - The two Claude tests that tapped Accept without waiting for the consent sheet now wait for it.
+
+**Review round 1** (all taken):
+- **F1:** another sheet coming up in place of the expected one read as a lost tap or a stuck
+  screen, and the WP-111 "no second consent sheet" check after the re-tap could no longer fail
+  (one `.sheet(item:)`, so it only ran with the key sheet up). `tapToggle` now checks for any
+  other `.sheet` first and fails "came up instead" without tapping again; the dead check is gone.
+- **F2:** a sheet that was only slow read as a lost first tap, and a toggle that turned on with no
+  sheet read as a stuck screen. Before the second tap, it now fails "turned on with no sheet" if
+  the value is 1, and waits another 10 s without tapping ("the screen was slow").
+- **F3:** `waitUntilHittable` takes the call site's `file:`/`line:`, so a toggle that never
+  becomes hittable fails at the caller, not in the helper.
+- **F4:** the tap-point sentence above now says what it means.
