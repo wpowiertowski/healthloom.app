@@ -131,9 +131,24 @@ struct HealthLoomApp: App {
                 CloudSyncBackgroundFlush.run(appEnvironment.cloudSync)
             }
             guard phase == .active else { return }
-            // A Health grant's re-sync that iOS cut short (WP-88), or the
-            // types the phone's lock held back (WP-89).
-            appEnvironment.foregroundSync.resumeRequestedSync()
+            let foregroundSync = appEnvironment.foregroundSync
+            let isUITest = appEnvironment.launchConfiguration.isUITest
+            let googleAuthManager = appEnvironment.googleAuthManager
+            let modelContainer = appEnvironment.modelContainer
+            Task {
+                // WP-123: the types whose last sync is over half an hour old
+                // -- first, so a resumed run of a few lock-held types can't
+                // keep the rest stale. Cheap checks first.
+                if !isUITest, OnboardingCompletion().isCompleted, !foregroundSync.isRunning {
+                    let googleConnected = await googleAuthManager.hasStoredRefreshToken()
+                    let syncStates = (try? modelContainer.mainContext.fetch(FetchDescriptor<SyncState>())) ?? []
+                    foregroundSync.syncOnOpen(onboarded: true, googleConnected: googleConnected, syncStates: syncStates)
+                }
+                // A Health grant's re-sync that iOS cut short (WP-88), or the
+                // types the phone's lock held back (WP-89). While the sync on
+                // open runs, its end resumes them.
+                foregroundSync.resumeRequestedSync()
+            }
             Task {
                 await InsightRunnerHost.runIfDue()
             }
@@ -170,14 +185,6 @@ struct HealthLoomApp: App {
                     )
                 }
                 appEnvironment.cloudSyncMonitor.start()
-                // WP-123: a Google sync when the last one is over half an
-                // hour old. After `resumeRequestedSync`, so a resumed run
-                // is the one that goes ahead.
-                let syncStates = (try? container.mainContext.fetch(FetchDescriptor<SyncState>())) ?? []
-                appEnvironment.foregroundSync.syncOnOpen(
-                    onboarded: OnboardingCompletion().isCompleted,
-                    newestSync: syncStates.newestSyncedAt
-                )
                 if appEnvironment.foregroundReconcileIfDue() {
                     Task {
                         await appEnvironment.cloudSync.syncNow()

@@ -9339,30 +9339,48 @@ To check on the phone after the build:
   construction sites, so it waits for that file's next change.
 - **N3:** wording and import order.
 
-## WP-123 — Opening the app syncs Google when the last sync is over half an hour old
+## WP-123 — Opening the app syncs the Google types last synced over half an hour ago
 
-The owner asked for it with no setting. Background refresh runs only when iOS allows, so opening
-the app after a while could show old numbers until the user tapped Sync Now.
+The owner asked for it with no setting. Background refresh runs only when iOS allows, and a wake
+that runs out of time syncs only some types. Opening the app after a while could show old numbers
+until the user tapped Sync Now.
 
-- `SyncOnOpen.isDue(onboarded:newestSync:now:)` is the pure rule. It is due once onboarding has
-  finished and the newest sync is more than `staleAfter` (30 minutes) old, or there has been none.
-  - Not before onboarding finishes: Google may not be connected yet, and onboarding runs the first
-    sync itself.
-  - A last sync dated in the future (the clock moved back) isn't stale.
-- `ForegroundSync.syncOnOpen` runs Sync Now's own entry (`startManualSync(whileRunning: .skip)`),
-  so the wipe, Google-skipped and type gates apply. A run already under way (a resumed one, or the
-  Data tab's) is left alone rather than doubled or queued.
-- `HealthLoomApp` calls it when the scene becomes active, outside UI-test launches, after
-  `resumeRequestedSync`, so a resumed run is the one that goes ahead.
-- "Last sync" is one definition, `Sequence<SyncState>.newestSyncedAt` (CoreModel), now shared by
-  Today's header, the morning insight's gate and the sync on open.
+- `SyncOnOpen.dueTypes` is the pure rule. Out of Sync Now's types, it picks each type whose last
+  sync is at least `staleAfter` (30 minutes) old, or never happened, most overdue first. It uses
+  SyncKit's `dueTypes`, the background planner's own rule. It returns nothing:
+  - before onboarding finishes (Google may not be connected, and onboarding runs the first sync);
+  - without a stored Google token (every type would only fail, on every open; the background
+    path stays quiet the same way);
+  - for a type waiting on Apple Health access (`needsPermission`), which a grant syncs.
+- `ForegroundSync.syncOnOpen` starts that subset through Sync Now's gates (`gatesOpen`, shared
+  with `startManualSync`). It does nothing while a run is under way, so it neither doubles nor
+  queues one. It runs under `automaticBackgroundTime`, UIKit's plain assertion: the
+  continued-processing task is for work the user started, and shows a system banner.
+- `HealthLoomApp` calls it when the scene becomes active, outside UI-test launches, with the cheap
+  checks first. It runs *before* `resumeRequestedSync`, so a resumed run of a few lock-held types
+  can't keep the rest stale; that run's end resumes them.
+- "Last sync" for Today's header and the morning insight's gate is one definition,
+  `Sequence<SyncState>.newestSyncedAt` (CoreModel).
+
+**Review round 1** (all taken):
+- **F1:** no stored Google token meant a full failing sync on every activation; now gated.
+- **F2:** per-type staleness replaces "newest across types", which a partial background wake made
+  look fresh (decided by the coder: it is what the owner asked for, fresh numbers on open, and a
+  failing type costs one type's run, not all).
+- **F3:** the plain assertion replaces Sync Now's continued-processing task.
+- **F4:** on-open runs before the lock resume.
+- **F5:** docs, and cheap checks first.
 
 Tests (`SyncOnOpenTests`):
-- The rule's table, including the boundary, never-synced, a future date and not-onboarded.
-- The newest-across-types read.
-- A due open runs Sync Now's types and a fresh one does nothing.
-- An open during a run neither starts nor queues a second, and a closed gate blocks it.
+- the stale types are due, most overdue first, including the inclusive boundary and never-synced;
+- nothing is due without onboarding or a token, or for a type waiting on Health access;
+- the newest-across-types read;
+- an open syncs only the stale types, under the plain assertion;
+- an open neither doubles nor queues a run, and a closed gate blocks it.
 
-Mutation-checked: dropping the onboarding guard fails the table test; `.runAfter` in place of
-`.skip` fails the no-doubling test. Restored and checked with cmp. `SyncOnOpenTests`,
-`ForegroundSyncTests` and `TodayHeaderModelTests` (30) pass with zero warnings.
+Mutation-checked, each restored and checked with cmp:
+- dropping the token gate fails `nothingIsDueWithoutOnboardingATokenOrHealthAccess`;
+- Sync Now's lease in place of the plain one fails `anOpenSyncsTheStaleTypesUnderThePlainAssertion`;
+- earlier, `.runAfter` for `.skip` failed the no-doubling test.
+
+`SyncOnOpenTests`, `ForegroundSyncTests` and `TodayHeaderModelTests` (31) pass with zero warnings.

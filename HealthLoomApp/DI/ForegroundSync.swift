@@ -85,6 +85,11 @@ final class ForegroundSync {
     @ObservationIgnored private let syncType: SyncTypeWork
     /// The background-time assertion. UIKit in production; tests record.
     @ObservationIgnored private let backgroundTime: BackgroundTime
+    /// The assertion for a run the app starts on its own (the sync on open,
+    /// WP-123): UIKit's plain half minute. The continued-processing task
+    /// `backgroundTime` uses in production is for work the user started
+    /// (ContinuedSyncTask.swift), and shows a system progress banner.
+    @ObservationIgnored private let automaticBackgroundTime: BackgroundTime
     @ObservationIgnored private let gates: ManualSyncGates
     @ObservationIgnored private var run: Task<Void, Never>?
     /// Counts runs started; each run knows its own.
@@ -100,16 +105,19 @@ final class ForegroundSync {
     init(engine: SyncEngine, backgroundTime: BackgroundTime = .continuedSync) {
         self.syncType = { type, progress in await engine.sync(type: type, progress: progress).status }
         self.backgroundTime = backgroundTime
+        self.automaticBackgroundTime = .system
         self.gates = .live
     }
 
     init(
         backgroundTime: BackgroundTime,
+        automaticBackgroundTime: BackgroundTime? = nil,
         gates: ManualSyncGates = .live,
         syncType: @escaping SyncTypeWork
     ) {
         self.syncType = syncType
         self.backgroundTime = backgroundTime
+        self.automaticBackgroundTime = automaticBackgroundTime ?? backgroundTime
         self.gates = gates
     }
 
@@ -118,6 +126,10 @@ final class ForegroundSync {
     /// way; otherwise the run's task.
     @discardableResult
     func start(types: [GoogleDataType]) -> Task<Void, Never>? {
+        start(types: types, backgroundTime: backgroundTime)
+    }
+
+    private func start(types: [GoogleDataType], backgroundTime: BackgroundTime) -> Task<Void, Never>? {
         guard !isRunning else { return nil }
         isRunning = true
         runGeneration += 1
@@ -221,13 +233,14 @@ extension ForegroundSync {
     /// wipe is latched (relaunch pending: `SyncEngine.sync` would only
     /// return stopped) or when Google was skipped at onboarding (no
     /// credentials: every type would only mint an `.unauthorized` row).
-    /// THE entry every Sync Now trigger uses -- the Data tab's button and
-    /// the Health grants (launch, Settings) -- so their gates can't drift
-    /// apart. A queued request re-enters here when it starts, so the gates
-    /// and types are read then, not when it was queued.
+    /// THE entry every Sync Now trigger uses -- the Data tab's button,
+    /// onboarding's first sync and the Health grants (launch, Settings) --
+    /// so their gates can't drift apart. A queued request re-enters here
+    /// when it starts, so the gates and types are read then, not when it
+    /// was queued. The sync on open shares its gates (`gatesOpen`).
     @discardableResult
     func startManualSync(whileRunning: WhileRunning) -> Task<Void, Never>? {
-        guard !gates.wipeLatched(), !gates.googleSkipped() else { return nil }
+        guard gatesOpen else { return nil }
         switch whileRunning {
         case .skip: break
         // Owed until a run later than the current (or last) one finishes
@@ -238,14 +251,25 @@ extension ForegroundSync {
         return nil
     }
 
-    /// WP-123: the app opened -- runs Sync Now when `SyncOnOpen` says one
-    /// is due. Through `startManualSync`, so the same gates and types apply,
-    /// and a run already under way (a resumed one, the Data tab's) is left
-    /// alone rather than doubled.
+    /// A wipe isn't latched (relaunch pending) and Google wasn't skipped at
+    /// onboarding: what every sync this type starts needs.
+    private var gatesOpen: Bool { !gates.wipeLatched() && !gates.googleSkipped() }
+
+    /// WP-123: the app opened -- syncs the types `SyncOnOpen` finds stale,
+    /// out of Sync Now's types, through Sync Now's gates. Does nothing while
+    /// a run is under way (a resumed one, the Data tab's): it isn't doubled
+    /// or queued. Runs under `automaticBackgroundTime`, since nobody asked.
     @discardableResult
-    func syncOnOpen(onboarded: Bool, newestSync: Date?, now: Date = Date()) -> Task<Void, Never>? {
-        guard SyncOnOpen.isDue(onboarded: onboarded, newestSync: newestSync, now: now) else { return nil }
-        return startManualSync(whileRunning: .skip)
+    func syncOnOpen(
+        onboarded: Bool, googleConnected: Bool, syncStates: [SyncState], now: Date = Date()
+    ) -> Task<Void, Never>? {
+        guard !isRunning, gatesOpen else { return nil }
+        let due = SyncOnOpen.dueTypes(
+            onboarded: onboarded, googleConnected: googleConnected,
+            types: gates.types(), syncStates: syncStates, now: now
+        )
+        guard !due.isEmpty else { return nil }
+        return start(types: due, backgroundTime: automaticBackgroundTime)
     }
 
     /// Starts what a run left waiting: a request a cut-short run couldn't
@@ -274,18 +298,32 @@ extension ForegroundSync {
 
 /// WP-123: when opening the app starts a Google sync on its own. The owner
 /// asked for it with no setting: background refresh runs when iOS allows,
-/// so opening the app after a while could show old numbers until Sync Now.
+/// and a wake that runs out of time syncs only some types, so opening the
+/// app after a while could show old numbers until Sync Now.
 enum SyncOnOpen {
-    /// How old the last sync may be before opening the app syncs again.
+    /// How old a type's last sync may be before opening the app syncs it.
     static let staleAfter: TimeInterval = 30 * 60
 
-    /// Due once onboarding has finished (before that, Google may not be
-    /// connected and onboarding runs the first sync itself) and the last
-    /// sync is more than `staleAfter` old, or there has been none. A last
-    /// sync in the future (the clock moved back) is not stale.
-    static func isDue(onboarded: Bool, newestSync: Date?, now: Date) -> Bool {
-        guard onboarded else { return false }
-        guard let newestSync else { return true }
-        return now.timeIntervalSince(newestSync) > staleAfter
+    /// The types to sync on open, most overdue first: each one whose last
+    /// sync is at least `staleAfter` old, or never happened (SyncKit's
+    /// `dueTypes`, the background planner's own rule). Per type, so a wake
+    /// that synced a few types doesn't make the rest look fresh. None:
+    /// - before onboarding has finished (Google may not be connected, and
+    ///   onboarding runs the first sync itself);
+    /// - without a stored Google token (every type would only fail, on every
+    ///   open -- the background path stays quiet the same way);
+    /// - for a type waiting on Apple Health access (`needsPermission`): it
+    ///   can't sync until the user allows it, and a grant syncs it then.
+    static func dueTypes(
+        onboarded: Bool, googleConnected: Bool, types: [GoogleDataType], syncStates: [SyncState], now: Date
+    ) -> [GoogleDataType] {
+        guard onboarded, googleConnected else { return [] }
+        let states = Dictionary(syncStates.map { ($0.dataType, $0) }, uniquingKeysWith: { first, _ in first })
+        let syncable = types.filter { states[$0.rawValue]?.lastStatus != SyncStatus.needsPermission.rawValue }
+        var snapshots: [GoogleDataType: SyncStateSnapshot] = [:]
+        for type in syncable {
+            snapshots[type] = SyncStateSnapshot(lastSyncedAt: states[type.rawValue]?.lastSyncedAt)
+        }
+        return SyncKit.dueTypes(allTypes: syncable, syncStates: snapshots, now: now, minInterval: staleAfter)
     }
 }
