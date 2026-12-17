@@ -162,6 +162,45 @@ struct GoogleDataPointDecodingTests {
         #expect(page.points.map(\.values) == [["bpm": 58], [:]])
     }
 
+    // catches: the page judged by its first point -- the same stop, for a
+    // page that opens with the point that has no values.
+    @Test func aPageOpeningWithAPointWithoutValuesDecodes() throws {
+        let body = Data(#"""
+        {"dataPoints":[
+        {"heartRate":{"sampleTime":{"physicalTime":"2026-07-01T07:30:00Z"}}},
+        {"heartRate":{"sampleTime":{"physicalTime":"2026-07-01T07:31:00Z"},"beatsPerMinute":"58"}}
+        ]}
+        """#.utf8)
+        let page = try TestClientFactory.inertClient().decodePage(body, type: .heartRate)
+        #expect(page.points.map(\.values) == [[:], ["bpm": 58]])
+    }
+
+    // catches: a renamed field reported only on a one-point page, so a
+    // normal page of renamed points syncs as "ok" with every point skipped.
+    @Test func aPageOfRenamedPointsNamesTheExpectedKeys() {
+        let body = Data(#"""
+        {"dataPoints":[
+        {"heartRate":{"sampleTime":{"physicalTime":"2026-07-01T07:30:00Z"},"bpm":"58"}},
+        {"heartRate":{"sampleTime":{"physicalTime":"2026-07-01T07:31:00Z"},"bpm":"59"}}
+        ]}
+        """#.utf8)
+        #expect(throws: GoogleHealthClientError.decodingFailed("heart_rate: none of bpm found")) {
+            try TestClientFactory.inertClient().decodePage(body, type: .heartRate)
+        }
+    }
+
+    // catches: a type that keeps its payload excused from the check though
+    // its one value is all it carries -- renamed, Active Zone Minutes would
+    // sync as "ok" and overwrite the stored rows with empty ones.
+    @Test func renamedActiveZoneMinutesNameTheExpectedKey() {
+        let body = Data(#"""
+        {"dataPoints":[{"activeZoneMinutes":{"interval":{"startTime":"2026-07-01T07:00:00Z","endTime":"2026-07-01T07:01:00Z"},"heartRateZone":"FAT_BURN","zoneMinutes":"1"}}]}
+        """#.utf8)
+        #expect(throws: GoogleHealthClientError.decodingFailed("active_zone_minutes: none of minutes found")) {
+            try TestClientFactory.inertClient().decodePage(body, type: .activeZoneMinutes)
+        }
+    }
+
     // catches: a session with no distance and no calories (logged by hand,
     // yoga) read as unrecognised fields; it is a whole session (WP-126).
     @Test func anExerciseSessionWithoutMetricsDecodes() throws {
@@ -169,9 +208,10 @@ struct GoogleDataPointDecodingTests {
         {"dataPoints":[{"exercise":{"interval":{"startTime":"2026-07-01T07:00:00Z","endTime":"2026-07-01T08:00:00Z"},"exerciseType":"YOGA"}}]}
         """#.utf8)
         let page = try TestClientFactory.inertClient().decodePage(body, type: .exercise)
-        #expect(page.points.count == 1)
-        #expect(page.points.first?.values.isEmpty == true)
-        #expect(page.points.first?.sessionPayload != nil)
+        #expect(page.points.map(\.values) == [[:]])
+        let payload = try #require(page.points.first?.sessionPayload)
+        let object = try #require(try JSONSerialization.jsonObject(with: payload) as? [String: Any])
+        #expect(object["exerciseType"] as? String == "YOGA")
     }
 
     // catches: a missing time field decoding to a zero date.

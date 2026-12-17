@@ -240,11 +240,15 @@ nonisolated public struct GoogleHealthClient: Sendable {
     /// decodes with no values and the mapper skips it, counted in the log.
     /// Thrown per point, it failed the page and so the run; the cursor held,
     /// every later window held the same point, and the type never synced
-    /// again. A type that keeps its payload is never judged: its values are
-    /// extras (an exercise session with no distance and no calories is a
-    /// whole session).
+    /// again. A type whose values are extras is never judged
+    /// (`GoogleDataTypeSchema.valuesAreOptional`).
+    ///
+    /// The limit: a point without values that is alone on its page still
+    /// fails it, since nothing tells it from a renamed field. For a type of
+    /// a few points a window (weight, a nutrition entry) that holds the
+    /// type until a point with values shares the window.
     static func noPointCarriesAValue(_ points: [GoogleDataPoint], schema: GoogleDataTypeSchema) -> Bool {
-        guard !schema.values.isEmpty, !schema.keepsPayload, !points.isEmpty else { return false }
+        guard !schema.values.isEmpty, !schema.valuesAreOptional, !points.isEmpty else { return false }
         return points.allSatisfy(\.values.isEmpty)
     }
 

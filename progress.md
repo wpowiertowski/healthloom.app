@@ -9545,10 +9545,27 @@ forever too). An exercise session with neither distance nor calories was enough.
   and holding the cursor is right.
 - A single point without values decodes with none. `TypeMapper` already skips it, and the Sync Log
   counts it as skipped (WP-64).
-- A type that keeps its payload (sessions and the in-app types) is never judged: its values are
-  extras. An exercise session with no metrics now imports as a workout without them.
+- A type whose values are extras is never judged (`GoogleDataTypeSchema.valuesAreOptional`:
+  exercise and ECG). An exercise session with no metrics now imports as a workout without them.
 - Left as is: a page whose only point has no values still fails. It can't be told apart from a
   renamed field.
+
+**Review round 1:**
+- **F1** (taken): every type that keeps its payload was excused, Active Zone Minutes and active
+  minutes included, though their minutes are all they carry. Renamed, they would have synced as
+  "ok" and overwritten the stored rows with empty ones. The excuse is its own schema flag, set on
+  exercise and ECG only. `renamedActiveZoneMinutesNameTheExpectedKey` pins it.
+- **F2** (kept, stated): a point without values alone on its page still holds its type, which
+  for a type of a few points a window (weight, a nutrition entry) can last until a point with
+  values shares the window.
+  > Decided (coder, flagged to the owner): keep it. Telling a gap from a rename needs each
+  > type's full field list, which the schema doesn't hold; a wrong guess either way is worse
+  > than a held cursor that loses nothing. The doc comment and the PR say so.
+- **F3** (taken): the page rule is pinned from both sides by
+  `aPageOpeningWithAPointWithoutValuesDecodes` and `aPageOfRenamedPointsNamesTheExpectedKeys`.
+- **F4** (taken): the exercise test reads the payload it kept instead of checking it exists.
+- **F5, F6** (not taken): repeated "skipped" counts are how every skip already behaves; the
+  other per-point throws (missing union object or time) are pinned as intended and out of scope.
 
 Tests (`GoogleDataPointDecodingTests`): `onePointWithoutValuesDecodesBesideTheRest`,
 `anExerciseSessionWithoutMetricsDecodes`; `unrecognisedValueFieldsNameTheExpectedKeys` still holds
