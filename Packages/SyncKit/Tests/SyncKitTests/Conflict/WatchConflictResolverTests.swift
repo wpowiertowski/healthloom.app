@@ -526,27 +526,36 @@ nonisolated struct StubWatchPriorityPreference: WatchPriorityPreferenceReading {
 
     // catches: parts deleted that nothing writes back -- a point from
     // before the window isn't returned again, nor is one whose ID doesn't
-    // give its start -- and a whole sample's ID mistaken for a part's.
-    @Test func cleanupTakesSiblingPartsOnlyOfAPointTheWindowReturns() {
-        let windowStart = Self.at("08:00:00")
+    // give its interval; a point running past the window's end would be
+    // re-split across parts this run can't see -- and a whole sample's ID
+    // mistaken for a part's. The point starting exactly at the window's
+    // start is returned (`>= since`), so its parts go together.
+    @Test func cleanupTakesSiblingPartsOnlyOfAPointTheWindowHoldsWhole() {
+        let windowStart = Self.at("08:00:00"), windowEnd = Self.at("12:00:00")
         func record(_ id: String) -> AppWrittenSampleRecord {
             AppWrittenSampleRecord(externalID: id, start: Self.at("09:00:00"), end: Self.at("09:10:00"))
         }
         let inside = Self.derivedStepsID(start: Self.at("09:00:00"), end: Self.at("11:30:00"))
+        let atTheStart = Self.derivedStepsID(start: windowStart, end: Self.at("09:30:00"))
         let before = Self.derivedStepsID(start: Self.at("07:30:00"), end: Self.at("09:30:00"))
+        let pastTheEnd = Self.derivedStepsID(start: Self.at("11:00:00"), end: Self.at("12:30:00"))
         let records = [
             "\(inside)#split-0", "\(inside)#split-1",
+            "\(atTheStart)#split-0", "\(atTheStart)#split-1",
             "\(before)#split-0", "\(before)#split-1",
+            "\(pastTheEnd)#split-0", "\(pastTheEnd)#split-1",
             "named-point#split-0", "named-point#split-1",
             Self.derivedStepsID(start: Self.at("10:00:00"), end: Self.at("10:01:00")),
         ].map(record)
-        let conflicting = [records[1], records[3], records[5]]
+        let conflicting = records.filter { $0.externalID.hasSuffix("#split-1") }
 
         let deleteIDs = WatchConflictResolver.cleanupDeleteIDs(
-            conflicting: conflicting, among: records, windowStart: windowStart
+            conflicting: conflicting, among: records, windowStart: windowStart, windowEnd: windowEnd
         )
         #expect(deleteIDs == [
-            "\(inside)#split-0", "\(inside)#split-1", "\(before)#split-1", "named-point#split-1",
+            "\(inside)#split-0", "\(inside)#split-1",
+            "\(atTheStart)#split-0", "\(atTheStart)#split-1",
+            "\(before)#split-1", "\(pastTheEnd)#split-1", "named-point#split-1",
         ])
     }
 

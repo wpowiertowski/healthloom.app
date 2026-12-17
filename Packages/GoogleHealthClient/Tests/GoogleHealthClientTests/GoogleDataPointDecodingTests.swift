@@ -139,19 +139,28 @@ struct GoogleDataPointDecodingTests {
     // catches: the reader of a derived ID drifting from `pointID`, which
     // writes it -- the watch-conflict cleanup would stop recognising the
     // points a window returns again (WP-131).
-    @Test func aDerivedIDGivesBackItsPointsStart() async throws {
+    @Test func aDerivedIDGivesBackItsPointsInterval() async throws {
         let client = TestClientFactory.inertClient()
         let steps = try client.decodePage(await Fixture.data("steps"), type: .steps)
         for point in steps.points {
-            #expect(GoogleHealthClient.intervalStart(ofDerivedID: point.id) == point.start)
+            let interval = GoogleHealthClient.interval(ofDerivedID: point.id)
+            #expect(interval?.start == point.start)
+            #expect(interval?.end == point.end)
         }
-        // With a discriminator, and a start before 1970.
-        #expect(GoogleHealthClient.intervalStart(ofDerivedID: "active_zone_minutes/1000-2000/FAT_BURN")
-            == Date(timeIntervalSince1970: 1))
-        #expect(GoogleHealthClient.intervalStart(ofDerivedID: "steps/-1000-2000") == Date(timeIntervalSince1970: -1))
-        // Not derived from an interval: an API name, a daily summary's date.
-        for id in ["users/me/dataTypes/sleep/dataPoints/1111", "daily_resting_heart_rate/2026-07-01", "steps-0001", "steps/12-"] {
-            #expect(GoogleHealthClient.intervalStart(ofDerivedID: id) == nil)
+        // With a discriminator, and times before 1970.
+        let zone = GoogleHealthClient.interval(ofDerivedID: "active_zone_minutes/1000-2000/FAT_BURN")
+        #expect(zone?.start == Date(timeIntervalSince1970: 1))
+        #expect(zone?.end == Date(timeIntervalSince1970: 2))
+        let early = GoogleHealthClient.interval(ofDerivedID: "steps/-2000--1000")
+        #expect(early?.start == Date(timeIntervalSince1970: -2))
+        #expect(early?.end == Date(timeIntervalSince1970: -1))
+        // Not derived from an interval: an API name, a daily summary's date,
+        // an unknown type.
+        for id in [
+            "users/me/dataTypes/sleep/dataPoints/1111", "daily_resting_heart_rate/2026-07-01",
+            "steps-0001", "steps/12-", "strides/1000-2000",
+        ] {
+            #expect(GoogleHealthClient.interval(ofDerivedID: id) == nil)
         }
     }
 

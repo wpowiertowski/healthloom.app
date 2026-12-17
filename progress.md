@@ -9742,13 +9742,25 @@ new coverage left of the deleted part was never written back.
 
 - `WatchConflictResolver.cleanupDeleteIDs` adds the other parts of a point to the delete when one
   of its parts conflicts. With every part gone, the pull resolves the point afresh.
-- Only for a point the window returns again, one starting at or after the window's start. The
-  start is read from the point's ID: `GoogleHealthClient.intervalStart(ofDerivedID:)` reads the
-  `type/startMs-endMs` shape `pointID` writes. Parts of an earlier point, or of a point with an
-  API name, are left as before: deleted, nothing would write them back.
+- Only for a point the window returns again and holds whole: one starting at or after the
+  window's start and ending by its end. The interval is read from the point's ID:
+  `GoogleHealthClient.interval(ofDerivedID:)` reads the `type/startMs-endMs` shape `pointID`
+  writes. Parts of an earlier point, or of a point with an API name, are left as before: deleted,
+  nothing would write them back.
+
+**Review round 1** (signed off; F1 and F2 taken):
+- **F1:** in Backfill, a point running past its chunk's end has later parts outside the chunk's
+  records and coverage; re-split there it could be written across them. The cleanup takes
+  siblings only when the point also ends by the window's end.
+- **F2:** a point starting exactly at the window's start is returned (`>= since`); the unit test
+  now holds that boundary, which a `>` survived before.
+- **F3** (next touch): the mock client returns its page whatever the window, so "returned
+  again" rests on `GoogleDataTypeSchema.filter`, not on an engine test.
+- **F4** (not taken): `PagePipeline` still derives split bases with its own first-`#` read. The
+  two agree on every ID written today.
 - The split role has one home (`MappedMetadata.splitRole`, read back by `splitBase(ofPartUUID:)`).
 
 Tests, the first two mutation-checked (sibling deletion switched off fails both):
 - `WatchConflictResolverTests.aLaterWorkoutOverOnePartResplitsTheWholePoint` (through the engine);
-- `WatchConflictResolverTests.cleanupTakesSiblingPartsOnlyOfAPointTheWindowReturns`;
-- `GoogleDataPointDecodingTests.aDerivedIDGivesBackItsPointsStart`.
+- `WatchConflictResolverTests.cleanupTakesSiblingPartsOnlyOfAPointTheWindowHoldsWhole`;
+- `GoogleDataPointDecodingTests.aDerivedIDGivesBackItsPointsInterval`.

@@ -286,21 +286,25 @@ public actor WatchConflictResolver: ConflictFiltering {
     /// deleted part was never written back. With every part gone the point
     /// is resolved afresh against today's coverage.
     ///
-    /// Only for a point this window returns again: one that starts at or
-    /// after `windowStart`, read from its ID (`GoogleHealthClient
-    /// .intervalStart(ofDerivedID:)`). The parts of an earlier point, or of
-    /// one whose ID doesn't say, stay: deleted, nothing would write them
-    /// back.
+    /// Only for a point this window returns again and holds whole: one
+    /// that starts at or after `windowStart` and ends by `windowEnd`, read
+    /// from its ID (`GoogleHealthClient.interval(ofDerivedID:)`). The parts
+    /// of an earlier point, or of one whose ID doesn't say, stay: deleted,
+    /// nothing would write them back. So do those of a point running past
+    /// the window's end (a Backfill chunk's): its later parts lie outside
+    /// `records` and outside this run's coverage, so re-split here it would
+    /// be written across them.
     nonisolated static func cleanupDeleteIDs(
         conflicting: [AppWrittenSampleRecord],
         among records: [AppWrittenSampleRecord],
-        windowStart: Date
+        windowStart: Date,
+        windowEnd: Date
     ) -> Set<String> {
         var deleteIDs = Set(conflicting.map(\.externalID))
         let returningBases = Set(conflicting.compactMap { record -> String? in
             guard let base = MappedMetadata.splitBase(ofPartUUID: record.externalID),
-                  let pointStart = GoogleHealthClient.intervalStart(ofDerivedID: base),
-                  pointStart >= windowStart
+                  let point = GoogleHealthClient.interval(ofDerivedID: base),
+                  point.start >= windowStart, point.end <= windowEnd
             else { return nil }
             return base
         })
@@ -343,7 +347,7 @@ public actor WatchConflictResolver: ConflictFiltering {
             // until the type is allowed again.
             guard await writer.shareAccess(for: sampleType) == .allowed else { return }
             let deleteIDs = Self.cleanupDeleteIDs(
-                conflicting: conflicting, among: records, windowStart: windowStart
+                conflicting: conflicting, among: records, windowStart: windowStart, windowEnd: windowEnd
             )
             try await writer.delete(externalIDs: deleteIDs, type: sampleType)
         } else if type == .exercise {
