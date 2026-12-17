@@ -9167,3 +9167,49 @@ and dropping sheet-first fails the order test. The SyncKit access tests (7) pass
     good.
   - A real HealthKit exception costs at most one crashed launch per build.
   - `aNewBuildTriesAgain` pins it.
+
+## WP-120 — Every AI Models toggle tap explains itself when its sheet doesn't come
+
+Main's CI failed on 6fe1339 (run 49975867887) after the same tree passed on the PR: one UI test,
+`AIModelsUITests.testClaudeEnableBlockedWithoutKeyThenSaved`, line 164. The first tap on the
+Claude toggle, about a second after the push to AI Models, raised no consent sheet in 10 s.
+
+What the result bundle shows:
+- At the failure the toggle was still off and no sheet was up. The tap point (0.92 across the
+  row) sat on the switch, so aiming wasn't the problem: the tap never reached it.
+- The screen recording stops partway through the push to AI Models, which suggests the
+  simulator stalled with the tap landing mid-transition. Plausible, not confirmed.
+- Not CodeQL (dispatched at 04:46, five minutes after the failure) and not the run's other
+  jobs (they ran one after another).
+
+It is the same lost tap as WP-111, which guarded only the re-tap after the key sheet. The fix is
+test-only:
+- `tapToggle(_:expecting:)` replaces the bare tap at every toggle tap in `AIModelsUITests`
+  (seven). It waits until the toggle is hittable, taps, and waits for the sheet named.
+- If the sheet doesn't come, it fails. After ruling out another sheet, a toggle turned on with no
+  sheet, and a slow screen (review rounds 1 and 2), it taps once more and says whether that
+  brought the sheet (the first tap was lost) or not (the screen is stuck). It never passes on the
+  extra wait or the second tap.
+- WP-111's inline version of the same diagnosis folds into it.
+- The two Claude tests that tapped Accept without waiting for the consent sheet now wait for it.
+
+**Review round 1** (all taken):
+- **F1:** another sheet coming up in place of the expected one read as a lost tap or a stuck
+  screen, and the WP-111 "no second consent sheet" check after the re-tap could no longer fail
+  (one `.sheet(item:)`, so it only ran with the key sheet up). `tapToggle` now checks for any
+  other `.sheet` first and fails "came up instead" without tapping again; the dead check is gone.
+- **F2:** a sheet that was only slow read as a lost first tap, and a toggle that turned on with no
+  sheet read as a stuck screen. Before the second tap, it now fails "turned on with no sheet" if
+  the value is 1, and waits another 10 s without tapping ("the screen was slow").
+- **F3:** `waitUntilHittable` takes the call site's `file:`/`line:`, so a toggle that never
+  becomes hittable fails at the caller, not in the helper.
+- **F4:** the tap-point sentence above now says what it means.
+
+**Review round 2** (approved; both taken):
+- **N1:** the other-sheet query matched the expected sheet too, so a sheet arriving just after the
+  10 s wait read as "came up instead" of itself. `tapToggle` now takes the sheet's identifier
+  and leaves it out of that query, and checks for another sheet again after the extra wait, before
+  a second tap could land on it.
+- **N2:** the WP-120 bullet above now describes the whole diagnosis.
+
+Main's re-run of run 49975867887 (attempt 2) passed on the same tree, so the failure was a flake.
