@@ -57,6 +57,10 @@ struct SyncLogView: View {
                 .padding(.top, 18)
                 .accessibilityIdentifier("synclog.disclaimer")
 
+            // WP-119: which Apple Health types would bring the permission
+            // sheet back, per HealthKit.
+            HealthAccessSection()
+
             if entries.isEmpty {
                 Text(hasLoadedOnce ? "No sync runs recorded yet." : "Loading…")
                     .font(Theme.font(Theme.Step.caption, .regular, relativeTo: .footnote))

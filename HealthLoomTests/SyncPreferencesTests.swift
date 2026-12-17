@@ -229,6 +229,7 @@ struct ManualSyncTypesTests {
         // through the funnels — a literal `p0Types` share (or an
         // inline read list) re-strands types the funnel covers.
         var readRefs = 0
+        var requestRefs = 0
         for directory in ["HealthLoomApp/Onboarding", "HealthLoomApp/Settings"] {
             for source in try scanSources(in: directory) {
                 #expect(
@@ -240,11 +241,15 @@ struct ManualSyncTypesTests {
                     "\(source.file) carries an inline read list"
                 )
                 readRefs += source.code.components(separatedBy: "healthKitReadTypes").count - 1
+                requestRefs += source.code.components(separatedBy: "healthSharingRequest.read").count - 1
             }
         }
-        // Definition + two call sites (more legitimate uses must not
-        // break this; removals do).
-        #expect(readRefs >= 3)
+        // WP-119 review F7: the read list is defined once and held by the
+        // one request definition (`healthSharingRequest`), which the sheet,
+        // the launch check and the access report all read. More legitimate
+        // uses must not break this; removals do.
+        #expect(readRefs >= 2)
+        #expect(requestRefs >= 3)
     }
 
     @Test func readSetCoversTopWeightedSignals() {
