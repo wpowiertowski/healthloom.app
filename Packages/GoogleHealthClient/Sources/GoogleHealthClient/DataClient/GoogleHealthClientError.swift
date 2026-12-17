@@ -6,8 +6,10 @@
 
 nonisolated public enum GoogleHealthClientError: Error, Sendable, Equatable {
     /// A request failed with 401 even after one forced token refresh + retry
-    /// (WP-05 step 5), or `GoogleAuthManager` itself could not produce a
-    /// token.
+    /// (WP-05 step 5), or there is no usable Google grant to get a token
+    /// from. A token refresh that failed for another reason (offline, the
+    /// token endpoint down) is that reason, not this
+    /// (`GoogleHealthClient.clientError(forTokenFailure:)`).
     case unauthorized
 
     /// 429 persisted through `BackoffPolicy.maxAttempts` attempts.

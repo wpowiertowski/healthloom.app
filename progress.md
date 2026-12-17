@@ -9604,3 +9604,27 @@ different milliseconds, a new ID, and a second sample in Apple Health for each d
 
 Tests (`GoogleDataPointDecodingTests`): `dailySummaryIDIsItsCivilDateInAnyZone`,
 `theDefaultCivilZoneFollowsThePhone`.
+
+## WP-128 — A token refresh that fails offline is a network error, not "unauthorized"
+
+From the 2026-12-17 code review, finding 4.
+
+`GoogleHealthClient.fetchPage` turned every failure to get an access token into `.unauthorized`.
+An access token lasts an hour, so any sync after a pause refreshes first. Started offline, that
+refresh failed and each type's row read as unauthorized, as if the Google connection were broken.
+
+- `GoogleHealthClient.clientError(forTokenFailure:)` maps each `GoogleAuthError`, exhaustively:
+  - no response, or an unreadable Keychain (locked phone): `.transport`;
+  - the token endpoint answering 429 or 5xx: `.server(status:)`;
+  - a token response that can't be read: `.decodingFailed`;
+  - a grant that is gone or refused (`invalid_grant`, no stored token, any other 4xx):
+    `.unauthorized`, as before.
+- Both call sites use it: the token before a request, and the forced refresh after a 401.
+- Not added: a retry of the refresh itself. `GoogleAuthManager` reduces the transport error to
+  its type name, so a dropped connection can't be told from a dead one there.
+- `KeptOutFitbitSamples.failure(for:)` is unchanged. A failing token endpoint now reads as
+  `.server` there (skip the stream) where it read `.unauthorized` (stop); each remaining stream
+  fails the same way at once, so the outcome is the same.
+
+Tests (`ResilienceTests`): `offlineTokenRefreshIsTransport`, `revokedGrantIsUnauthorized`,
+`tokenFailureMapping`.

@@ -157,6 +157,57 @@ struct ResilienceTests {
         }
     }
 
+    // MARK: - WP-128: why no token could be had
+
+    // catches: a sync that starts offline with an expired token showing every
+    // type as unauthorized, as if the Google connection were broken.
+    @Test("a token refresh with no network is a transport failure, and no data request is sent")
+    func offlineTokenRefreshIsTransport() async throws {
+        let http = RecordingHTTPSession { _, _ in throw URLError(.notConnectedToInternet) }
+        let client = TestClientFactory.client(http: http)
+
+        do {
+            _ = try await client.reconcile(type: .steps, since: Date(), until: Date())
+            Issue.record("Expected .transport to be thrown")
+        } catch {
+            #expect(Self.isTransport(error))
+        }
+        let dataRequestCount = await http.requests.filter { !TestClientFactory.isTokenRequest($0) }.count
+        #expect(dataRequestCount == 0)
+    }
+
+    // catches: a revoked grant no longer reading as unauthorized.
+    @Test("a refresh Google refuses with invalid_grant is unauthorized")
+    func revokedGrantIsUnauthorized() async throws {
+        let http = RecordingHTTPSession { _, _ in
+            (Data(#"{"error":"invalid_grant"}"#.utf8), httpResponse(statusCode: 400))
+        }
+        let client = TestClientFactory.client(http: http)
+
+        do {
+            _ = try await client.reconcile(type: .steps, since: Date(), until: Date())
+            Issue.record("Expected .unauthorized to be thrown")
+        } catch {
+            #expect(error == .unauthorized)
+        }
+    }
+
+    // catches: a row of the table moved to the wrong side -- an outage
+    // reading as a lost grant, or a lost grant as an outage.
+    @Test("each token failure maps to its own cause", arguments: [
+        (GoogleAuthError.transport("URLError"), GoogleHealthClientError.transport("URLError")),
+        (.tokenStorageFailure, .transport("tokenStorageFailure")),
+        (.tokenExchangeFailed(status: 503), .server(status: 503)),
+        (.tokenExchangeFailed(status: 429), .server(status: 429)),
+        (.tokenExchangeFailed(status: 400), .unauthorized),
+        (.invalidResponse, .decodingFailed("token response not understood")),
+        (.reconsentRequired, .unauthorized),
+        (.missingRefreshToken, .unauthorized),
+    ])
+    func tokenFailureMapping(failure: GoogleAuthError, expected: GoogleHealthClientError) {
+        #expect(GoogleHealthClient.clientError(forTokenFailure: failure) == expected)
+    }
+
     // MARK: - WP-71: one retry for a dropped connection
 
     /// Whether `error` is a transport failure. (Its payload is the thrown
