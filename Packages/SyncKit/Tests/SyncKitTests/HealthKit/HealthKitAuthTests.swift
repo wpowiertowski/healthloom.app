@@ -183,6 +183,25 @@ import Testing
         #expect(Set(toRead.map(\.identifier)) == Set(HealthKitWriter.workoutShareTypes.map(\.identifier)))
     }
 
+    // catches (WP-122): the activity detail's reads (workout metrics, route)
+    // left out of the one request -- the detail would have to ask for them
+    // alone, and answering that read-only sheet turned Flights Climbed's and
+    // Respiratory Rate's write permission to "not allowed" -- or a share
+    // type dropped when they join.
+    @Test func extraReadTypesJoinTheSameRequest() throws {
+        let flights = HKQuantityType(.flightsClimbed)
+        let power = HKQuantityType(.runningPower)
+        let (toShare, toRead) = try HealthKitAuth().shareAndReadRequest(
+            share: [.floors], read: [.steps], includingWorkoutShare: false,
+            extraRead: [flights, power, HKSeriesType.workoutRoute(), HKObjectType.workoutType()]
+        )
+        #expect(Set(toShare.map(\.identifier)) == [flights.identifier])
+        #expect(Set(toRead.map(\.identifier)) == [
+            HKQuantityTypeIdentifier.stepCount.rawValue, flights.identifier, power.identifier,
+            HKSeriesType.workoutRoute().identifier, HKObjectType.workoutType().identifier,
+        ])
+    }
+
     // catches (WP-95): Apple Watch HRV going unread once HealthLoom's own
     // HRV moved to the RMSSD type -- the SDNN read grant used to ride on
     // the write type -- or RMSSD share-requested without its read.

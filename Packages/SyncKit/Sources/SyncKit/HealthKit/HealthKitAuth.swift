@@ -27,9 +27,10 @@ import HealthKit
 /// reporting `.sharingDenied` (see `writeStatus(for:)`). If a user denies read
 /// access to, say, heart rate, that same query still reports whatever the
 /// *write* status happens to be (usually `.sharingAuthorized` or
-/// `.notDetermined` — the read decision doesn't change it), and any query
+/// `.notDetermined`; a read decision isn't meant to change it, but answering
+/// a read-only *request* did -- see `requestRead(_:)`, WP-122), and any query
 /// against denied-read data simply returns zero results, indistinguishable
-/// from "no data recorded yet." **Every caller of `requestRead(_:)` must code
+/// from "no data recorded yet." **Every reader of HealthKit must code
 /// defensively**: treat an empty/zero result set as "no data OR denied read
 /// access," never as a hard error, and never gate a user-facing flow solely on
 /// a read query returning something.
@@ -61,6 +62,10 @@ public final class HealthKitAuth: Sendable {
     }
 
     /// Request write (share) authorization for `types`.
+    ///
+    /// Not used by the app, which asks through `requestShareAndRead` only:
+    /// a one-direction request can change the other direction's answer
+    /// (see `requestRead(_:)`, WP-122).
     ///
     /// Validates every type's HealthKit mapping *before* checking
     /// `isAvailable` or touching the store, so a request for a type with no
@@ -106,8 +111,9 @@ public final class HealthKitAuth: Sendable {
     /// two back-to-back `requestAuthorization` calls present the second
     /// sheet while the first is still dismissing, which HealthKit's remote
     /// presentation can reject with a "view is not in the window
-    /// hierarchy" failure. Incremental callers that only need one half
-    /// keep using `requestWrite(for:)` / `requestRead(_:)`.
+    /// hierarchy" failure. And it is the app's only request (WP-122): a
+    /// one-direction request can change the other direction's answer
+    /// (`requestRead(_:)`).
     /// Whether `sampleType` may appear in a `toShare` authorization set.
     /// HealthKit terminates the app (`NSInvalidArgumentException`, uncatchable)
     /// when a correlation type (Food) is share-requested. The mapping seam only
@@ -193,10 +199,11 @@ public final class HealthKitAuth: Sendable {
     public func requestShareAndRead(
         share: [GoogleDataType],
         read: [GoogleDataType],
-        includingWorkoutShare: Bool = false
+        includingWorkoutShare: Bool = false,
+        extraRead: Set<HKSampleType> = []
     ) async throws(HealthKitAuthError) {
         let (toShare, toRead) = try shareAndReadRequest(
-            share: share, read: read, includingWorkoutShare: includingWorkoutShare
+            share: share, read: read, includingWorkoutShare: includingWorkoutShare, extraRead: extraRead
         )
         guard isAvailable else { throw .healthDataUnavailable }
         do {
@@ -219,10 +226,11 @@ public final class HealthKitAuth: Sendable {
     public func needsShareAndReadRequest(
         share: [GoogleDataType],
         read: [GoogleDataType],
-        includingWorkoutShare: Bool = false
+        includingWorkoutShare: Bool = false,
+        extraRead: Set<HKSampleType> = []
     ) async throws(HealthKitAuthError) -> Bool {
         let (toShare, toRead) = try shareAndReadRequest(
-            share: share, read: read, includingWorkoutShare: includingWorkoutShare
+            share: share, read: read, includingWorkoutShare: includingWorkoutShare, extraRead: extraRead
         )
         guard isAvailable else { return false }
         let status = try? await store.statusForAuthorizationRequest(toShare: toShare, read: toRead)
@@ -236,17 +244,14 @@ public final class HealthKitAuth: Sendable {
     /// type carries its recorded answer (`authorizationStatus(for:)`); a read
     /// type's is hidden by HealthKit. Each type is also asked about alone,
     /// so a sheet that keeps coming back names the type behind it.
-    /// `activityDetailRead` is the activity detail's separate read request
-    /// (review F3): reported alongside, never part of the whole-set answer,
-    /// which is the sheet's own.
     public func accessReport(
         share: [GoogleDataType],
         read: [GoogleDataType],
         includingWorkoutShare: Bool = false,
-        activityDetailRead: Set<HKObjectType> = []
+        extraRead: Set<HKSampleType> = []
     ) async throws(HealthKitAuthError) -> HealthAccessReport {
         let (toShare, toRead) = try shareAndReadRequest(
-            share: share, read: read, includingWorkoutShare: includingWorkoutShare
+            share: share, read: read, includingWorkoutShare: includingWorkoutShare, extraRead: extraRead
         )
         guard isAvailable else { throw .healthDataUnavailable }
         let store = store
@@ -285,15 +290,6 @@ public final class HealthKitAuth: Sendable {
                 wouldAsk: await wouldAsk(share: [], read: Self.readableAlone(type))
             ))
         }
-        for type in activityDetailRead {
-            entries.append(HealthAccessEntry(
-                typeIdentifier: type.identifier,
-                access: .read,
-                permission: .hidden,
-                wouldAsk: await wouldAsk(share: [], read: Self.readableAlone(type)),
-                request: .activityDetail
-            ))
-        }
         return HealthAccessReport(
             wholeRequestWouldAsk: await wouldAsk(share: toShare, read: toRead),
             entries: entries
@@ -318,11 +314,15 @@ public final class HealthKitAuth: Sendable {
     /// The exact sets `requestShareAndRead` asks for -- shared with
     /// `needsShareAndReadRequest` so the "still unasked?" check can never
     /// ask about a different set than the sheet requests. Validates every
-    /// type first (same order as the separate calls).
+    /// type first (same order as the separate calls). `extraRead` is read
+    /// access for HealthKit types no `GoogleDataType` maps to (the activity
+    /// detail's workout metrics and routes, WP-122): asked in the same sheet,
+    /// never in a request of their own (see `requestRead(_:)`).
     func shareAndReadRequest(
         share: [GoogleDataType],
         read: [GoogleDataType],
-        includingWorkoutShare: Bool
+        includingWorkoutShare: Bool,
+        extraRead: Set<HKSampleType> = []
     ) throws(HealthKitAuthError) -> (toShare: Set<HKSampleType>, toRead: Set<HKObjectType>) {
         var shareTypes = try resolveSampleTypes(for: share)
         if includingWorkoutShare {
@@ -339,6 +339,7 @@ public final class HealthKitAuth: Sendable {
             // refuse a query of a type the app never asked to read.
             readTypes.formUnion(HealthKitWriter.workoutShareTypes)
         }
+        readTypes.formUnion(extraRead)
         if read.contains(.heartRateVariability) {
             // HRV is read in both statistics (WP-95): the RMSSD type it
             // resolves to is HealthLoom's own, Apple Watch saves SDNN.
@@ -353,6 +354,13 @@ public final class HealthKitAuth: Sendable {
     }
 
     /// Request read authorization for `types`.
+    ///
+    /// **Never for a type HealthLoom also writes (WP-122).** On the owner's
+    /// phone, answering a read-only sheet for Flights Climbed and
+    /// Respiratory Rate turned their write permission to "not allowed", and
+    /// the next launch asked again -- a cycle with each new build. The app
+    /// asks through one request, `requestShareAndRead`, both directions at
+    /// once; this stays for packages' own tests and tools.
     ///
     /// Shaped for **incremental** calls: pass only the types you need read
     /// access to *right now*. `HKHealthStore.requestAuthorization` only
@@ -391,24 +399,6 @@ public final class HealthKitAuth: Sendable {
         let readTypes = Set(sampleTypes.map { $0 as HKObjectType })
         do {
             try await store.requestAuthorization(toShare: [], read: readTypes)
-        } catch {
-            throw .underlying(String(describing: error))
-        }
-    }
-
-    /// Read access for HealthKit types no `GoogleDataType` maps to -- the
-    /// activity detail's workout metrics (running power, cadence, ...) and
-    /// workout routes (WP-73). Same incremental semantics and invisible
-    /// denial as `requestRead(_:)`; read-disallowed sample types (the Food
-    /// correlation) are dropped, never passed to HealthKit.
-    public func requestRead(objectTypes: Set<HKObjectType>) async throws(HealthKitAuthError) {
-        let readable = objectTypes.filter { type in
-            guard let sampleType = type as? HKSampleType else { return true }
-            return Self.isReadRequestable(sampleType)
-        }
-        guard isAvailable else { throw .healthDataUnavailable }
-        do {
-            try await store.requestAuthorization(toShare: [], read: readable)
         } catch {
             throw .underlying(String(describing: error))
         }

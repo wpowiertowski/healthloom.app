@@ -45,10 +45,11 @@ final class ActivityDetailProvider {
         self.healthStore = healthStore
     }
 
-    /// The types this screen reads beyond onboarding's set: asked for the
-    /// first time a detail opens; HealthKit prompts only for new ones.
-    nonisolated static var readTypes: Set<HKObjectType> {
-        var types = Set<HKObjectType>(ActivityMetric.allCases.compactMap { healthKitType(for: $0) }.map { HKQuantityType($0.identifier) })
+    /// The types this screen reads beyond the sync's own read set --
+    /// workout metrics and routes. Asked in the one Apple Health request
+    /// (`SyncPreferences.healthSharingRequest`, WP-122), never alone.
+    nonisolated static var readTypes: Set<HKSampleType> {
+        var types = Set<HKSampleType>(ActivityMetric.allCases.compactMap { healthKitType(for: $0) }.map { HKQuantityType($0.identifier) })
         types.insert(HKSeriesType.workoutRoute())
         types.insert(HKObjectType.workoutType())
         return types
@@ -58,7 +59,10 @@ final class ActivityDetailProvider {
     /// the coach never is (WP-77: routes stay out of its answers).
     func detail(for entry: ActivityEntry, includingRoute: Bool) async -> ActivityDetail {
         if requestsAuthorization {
-            try? await healthKitAuth.requestRead(objectTypes: Self.readTypes)
+            // The whole request: a no-op once the launch catch-up has asked
+            // (HealthKit prompts only for unanswered types), and both
+            // directions together whenever it does ask (WP-122).
+            try? await SyncPreferences.requestHealthSharing(healthKitAuth)
         }
         let start = entry.start
         let end = entry.end

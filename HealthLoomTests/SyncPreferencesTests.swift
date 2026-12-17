@@ -252,6 +252,33 @@ struct ManualSyncTypesTests {
         #expect(requestRefs >= 3)
     }
 
+    // catches (WP-122): a second Apple Health request coming back. The
+    // activity detail's read-only request turned Flights Climbed's and
+    // Respiratory Rate's write permission -- asked in the sheet -- to "not
+    // allowed", so the sheet returned after every build. Every request goes
+    // through `requestHealthSharing`, both directions at once; nothing in
+    // the app asks for one direction alone or calls HealthKit's request
+    // itself.
+    @Test func theAppAsksAppleHealthThroughOneRequest() throws {
+        var requestSites: [String] = []
+        for source in try scanSources(in: "HealthLoomApp") {
+            for banned in [".requestRead(", ".requestWrite(", "requestAuthorization(toShare"] {
+                #expect(!source.code.contains(banned), "\(source.file) calls \(banned)")
+            }
+            if source.code.contains("auth.requestShareAndRead(") || source.code.contains(".requestShareAndRead(") {
+                requestSites.append(source.file)
+            }
+        }
+        #expect(requestSites.map { URL(fileURLWithPath: $0).lastPathComponent } == ["SyncPreferences.swift"])
+    }
+
+    // catches (WP-122): the activity detail's reads left out of the one
+    // request, so opening an activity would need a sheet of its own.
+    @Test func theOneRequestCarriesTheActivityDetailsReads() {
+        #expect(SyncPreferences.healthSharingRequest.extraRead == ActivityDetailProvider.readTypes)
+        #expect(!ActivityDetailProvider.readTypes.isEmpty)
+    }
+
     @Test func readSetCoversTopWeightedSignals() {
         // Round-10 item 2: resting HR + HRV feed the top readiness
         // weights — a future edit dropping them from the read set

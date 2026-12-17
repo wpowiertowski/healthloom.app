@@ -9267,3 +9267,43 @@ this build is untried.
   parity line now says so. Left for the owner: keep it off, prove the build on `xcode-27` and
   restore it, or add `schedule` to route-macos.yml's trusted events.
 - **N3:** wording (comment wrap, "22 MiB of relations", manifests only).
+
+## WP-122 — One Apple Health request, so answering one sheet can't undo another
+
+The owner's WP-119 Sync Log screenshots (TestFlight, 2026-12-16) found the cause of the sheet that
+came back after every build:
+1. Before the launch sheet: Flights Climbed and Respiratory Rate *write* never answered; their
+   *reads* (asked only by the activity detail) would ask; 51 other types settled.
+2. After answering the launch sheet, the Check showed every type in the sheet settled, and the
+   activity detail's two reads still open. Opening an activity raised its sheet.
+3. After accepting the activity's sheet, the Check showed both *writes* "not allowed", and the
+   launch sheet would show again.
+
+Answering the activity detail's read-only request for those two types changed their write
+permission, which the launch sheet had asked for. They were the only types asked for in one
+direction by one request and the other direction by another, so the two requests kept undoing
+each other.
+
+The fix: the app makes one Apple Health request.
+- `SyncPreferences.healthSharingRequest` gains `extraRead: ActivityDetailProvider.readTypes`
+  (workout metrics, the route, the workout type). `HealthKitAuth.shareAndReadRequest` unions it
+  into the read set, so the sheet, the launch check and the access report all use the same sets.
+- The activity detail asks through `requestHealthSharing` too. That's a no-op once the launch
+  catch-up has asked, and both directions together whenever it does ask.
+- `HealthKitAuth.requestRead(objectTypes:)` is gone (its only caller was the activity detail).
+  `requestRead(_:)` and `requestWrite(for:)` stay for the packages, with a warning. The header no
+  longer claims a read decision can't change the write status.
+- The access report drops its sheet/activity-detail split (`HealthAccessEntry.Request`): there is
+  one request to report on.
+- `theAppAsksAppleHealthThroughOneRequest` scans the app for `.requestRead(`, `.requestWrite(` and
+  `requestAuthorization(toShare`, and expects `requestShareAndRead` in `SyncPreferences.swift`
+  only. `theOneRequestCarriesTheActivityDetailsReads` and SyncKit's
+  `extraReadTypesJoinTheSameRequest` pin the sets.
+
+Mutation-checked: a `requestRead([.floors])` planted in the activity detail fails the scan, naming
+the file; dropping the `extraRead` union fails `extraReadTypesJoinTheSameRequest`. Both restored
+and checked with cmp.
+
+To check on the phone after the build: answer the launch sheet once (it now includes the
+activity's reads), open an activity (no sheet), relaunch (no sheet). The Sync Log's "Before the
+last permission sheet" time should not move.

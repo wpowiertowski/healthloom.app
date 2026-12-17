@@ -114,7 +114,7 @@ final class CoachWorkoutReader {
     /// Whether the detail screen's extra read types were never asked for,
     /// so running power, stride and the rest can't be read yet.
     private func needsReadAccess() async -> Bool {
-        let status = try? await healthStore.statusForAuthorizationRequest(toShare: [], read: ActivityDetailProvider.readTypes)
+        let status = try? await healthStore.statusForAuthorizationRequest(toShare: [], read: Set(ActivityDetailProvider.readTypes.map { $0 as HKObjectType }))
         return status == .shouldRequest
     }
 }
