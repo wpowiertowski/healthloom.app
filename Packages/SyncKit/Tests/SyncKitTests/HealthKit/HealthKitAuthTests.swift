@@ -38,7 +38,7 @@ import Testing
     @Test func requestShareAndReadThrowsNoHealthKitMappingForBadShareType() async {
         let auth = HealthKitAuth()
         await #expect {
-            try await auth.requestShareAndRead(share: [.electrocardiogram], read: [.steps], extraRead: [])
+            try await auth.requestShareAndRead(share: [.electrocardiogram], read: [.steps], includingWorkoutShare: false, extraRead: [])
         } throws: { error in
             guard case .noHealthKitMapping(.electrocardiogram) = error as? HealthKitAuthError else {
                 return false
@@ -50,7 +50,7 @@ import Testing
     @Test func requestShareAndReadThrowsNoHealthKitMappingForBadReadType() async {
         let auth = HealthKitAuth()
         await #expect {
-            try await auth.requestShareAndRead(share: [.steps], read: [.activityLevel], extraRead: [])
+            try await auth.requestShareAndRead(share: [.steps], read: [.activityLevel], includingWorkoutShare: false, extraRead: [])
         } throws: { error in
             guard case .noHealthKitMapping(.activityLevel) = error as? HealthKitAuthError else {
                 return false
@@ -63,7 +63,7 @@ import Testing
         let auth = HealthKitAuth()
         guard !auth.isAvailable else { return }
         await #expect {
-            try await auth.requestShareAndRead(share: HealthKitAuth.p0WriteTypes, read: [.steps], extraRead: [])
+            try await auth.requestShareAndRead(share: HealthKitAuth.p0WriteTypes, read: [.steps], includingWorkoutShare: false, extraRead: [])
         } throws: { error in
             guard case .healthDataUnavailable = error as? HealthKitAuthError else { return false }
             return true
@@ -235,7 +235,7 @@ import Testing
     @Test func launchCheckAsksNothingWhenHealthDataIsUnavailable() async throws {
         let auth = HealthKitAuth()
         guard !auth.isAvailable else { return } // only meaningful on the gated test host
-        #expect(try await auth.needsShareAndReadRequest(share: [.steps], read: [.steps], extraRead: []) == false)
+        #expect(try await auth.needsShareAndReadRequest(share: [.steps], read: [.steps], includingWorkoutShare: false, extraRead: []) == false)
     }
 
     @Test func partitionExcludesCorrelationFromBothSets() throws {

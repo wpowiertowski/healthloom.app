@@ -13,9 +13,9 @@ import Testing
 import Foundation
 import GoogleHealthClient
 import HealthKit
-@testable import HealthLoom
 import CoachKit
 import CoreModel
+@testable import HealthLoom
 import SyncKit
 
 @Suite("SyncPreferences - pure functions")

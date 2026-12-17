@@ -199,7 +199,7 @@ public final class HealthKitAuth: Sendable {
     public func requestShareAndRead(
         share: [GoogleDataType],
         read: [GoogleDataType],
-        includingWorkoutShare: Bool = false,
+        includingWorkoutShare: Bool,
         extraRead: Set<HKSampleType>
     ) async throws(HealthKitAuthError) {
         let (toShare, toRead) = try shareAndReadRequest(
@@ -226,7 +226,7 @@ public final class HealthKitAuth: Sendable {
     public func needsShareAndReadRequest(
         share: [GoogleDataType],
         read: [GoogleDataType],
-        includingWorkoutShare: Bool = false,
+        includingWorkoutShare: Bool,
         extraRead: Set<HKSampleType>
     ) async throws(HealthKitAuthError) -> Bool {
         let (toShare, toRead) = try shareAndReadRequest(
@@ -247,7 +247,7 @@ public final class HealthKitAuth: Sendable {
     public func accessReport(
         share: [GoogleDataType],
         read: [GoogleDataType],
-        includingWorkoutShare: Bool = false,
+        includingWorkoutShare: Bool,
         extraRead: Set<HKSampleType>
     ) async throws(HealthKitAuthError) -> HealthAccessReport {
         let (toShare, toRead) = try shareAndReadRequest(

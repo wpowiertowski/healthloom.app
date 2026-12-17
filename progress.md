@@ -9312,7 +9312,7 @@ To check on the phone after the build:
 4. Install the next build: still no sheet. The Sync Log's "Before the last permission sheet" time
    should not move.
 
-**Review round 1** (ships; all taken):
+**Review round 1** (ships; all but F5 taken):
 - **F1:** `KnowledgeStore.requestReadAuthorization()` was a public read-only request, documented
   as the coach's future hook, and invisible to the scan (`.requestReadAuthorization(`). Deleted;
   its docs and CoachKit's `Package.swift` say the coach's reads ride in the one request.
@@ -9330,3 +9330,11 @@ To check on the phone after the build:
 - **F5** (plausible, not taken): opening an activity during the launch catch-up's report could
   overlap its request. The worst case is a second, no-op request, or a skipped follow-up sync
   until the next wake, not a cycle or a crash.
+
+**Review round 2** (ships):
+- **N1:** `includingWorkoutShare` defaulted to `false` on the three public signatures: the same
+  silent-drop shape as F2, and a dropped forward would stop the sheet asking to write workouts
+  while the launch check kept asking. The defaults are gone.
+- **N2** (deferred): `KnowledgeStore.healthKitAuth` has no reader left; removing it touches nine
+  construction sites, so it waits for that file's next change.
+- **N3:** wording and import order.
