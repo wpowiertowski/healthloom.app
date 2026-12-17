@@ -149,6 +149,31 @@ struct GoogleDataPointDecodingTests {
         }
     }
 
+    // catches: one point without its values failing the page -- and with the
+    // cursor held, every later run of the type (WP-126).
+    @Test func onePointWithoutValuesDecodesBesideTheRest() throws {
+        let body = Data(#"""
+        {"dataPoints":[
+        {"heartRate":{"sampleTime":{"physicalTime":"2026-07-01T07:30:00Z"},"beatsPerMinute":"58"}},
+        {"heartRate":{"sampleTime":{"physicalTime":"2026-07-01T07:31:00Z"}}}
+        ]}
+        """#.utf8)
+        let page = try TestClientFactory.inertClient().decodePage(body, type: .heartRate)
+        #expect(page.points.map(\.values) == [["bpm": 58], [:]])
+    }
+
+    // catches: a session with no distance and no calories (logged by hand,
+    // yoga) read as unrecognised fields; it is a whole session (WP-126).
+    @Test func anExerciseSessionWithoutMetricsDecodes() throws {
+        let body = Data(#"""
+        {"dataPoints":[{"exercise":{"interval":{"startTime":"2026-07-01T07:00:00Z","endTime":"2026-07-01T08:00:00Z"},"exerciseType":"YOGA"}}]}
+        """#.utf8)
+        let page = try TestClientFactory.inertClient().decodePage(body, type: .exercise)
+        #expect(page.points.count == 1)
+        #expect(page.points.first?.values.isEmpty == true)
+        #expect(page.points.first?.sessionPayload != nil)
+    }
+
     // catches: a missing time field decoding to a zero date.
     @Test func missingTimeFieldNamesIt() {
         let body = Data(#"{"dataPoints":[{"weight":{"weightGrams":70500}}]}"#.utf8)

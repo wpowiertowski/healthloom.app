@@ -9530,3 +9530,26 @@ Mutation-checked, each restored and checked with cmp:
   returns `.ok`), so the rule takes its reader as a parameter; mutation-checked.
 - **N2:** `aReachedQuotaSaysWhenItResets` checks the time-only form for today and the date for
   another day (mutation-checked). `PCCProbe` is private.
+
+## WP-126 — A Google point with no values no longer stops its type's sync
+
+From a code review of the whole code base (2026-12-17), finding 1. Not seen on the owner's phone.
+
+`decodeDataPoint` threw `decodingFailed("… none of … found")` for any point whose value fields all
+failed to resolve. One such point failed the page and the run. The cursor held, every later window
+contained the same point, and the type never synced again (a backfill chunk holding it failed
+forever too). An exercise session with neither distance nor calories was enough.
+
+- The check is asked of the page (`GoogleHealthClient.noPointCarriesAValue`): a page with points,
+  none of which resolved a value, still throws the same named reason. That is a renamed field,
+  and holding the cursor is right.
+- A single point without values decodes with none. `TypeMapper` already skips it, and the Sync Log
+  counts it as skipped (WP-64).
+- A type that keeps its payload (sessions and the in-app types) is never judged: its values are
+  extras. An exercise session with no metrics now imports as a workout without them.
+- Left as is: a page whose only point has no values still fails. It can't be told apart from a
+  renamed field.
+
+Tests (`GoogleDataPointDecodingTests`): `onePointWithoutValuesDecodesBesideTheRest`,
+`anExerciseSessionWithoutMetricsDecodes`; `unrecognisedValueFieldsNameTheExpectedKeys` still holds
+the renamed-field case.

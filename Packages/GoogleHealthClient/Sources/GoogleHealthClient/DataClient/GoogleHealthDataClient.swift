@@ -224,7 +224,28 @@ nonisolated public struct GoogleHealthClient: Sendable {
         for rawPoint in rawPoints {
             points.append(try decodeDataPoint(rawPoint, schema: schema))
         }
+        if Self.noPointCarriesAValue(points, schema: schema) {
+            throw .decodingFailed("\(schema.type.rawValue): none of \(schema.values.map(\.outKey).joined(separator: ", ")) found")
+        }
         return Page(points: points, nextPageToken: nextPageToken)
+    }
+
+    /// Whether a page's fields are ones we don't recognise: it has points,
+    /// its type reads values, and not one point resolved any. That is a
+    /// renamed field (the pre-WP-51 bug class), named in the Sync Log with
+    /// the cursor held, rather than a run that skips every point.
+    ///
+    /// Asked of the page, not of each point (WP-126): one point without its
+    /// values among others that have them is that point's own gap. It
+    /// decodes with no values and the mapper skips it, counted in the log.
+    /// Thrown per point, it failed the page and so the run; the cursor held,
+    /// every later window held the same point, and the type never synced
+    /// again. A type that keeps its payload is never judged: its values are
+    /// extras (an exercise session with no distance and no calories is a
+    /// whole session).
+    static func noPointCarriesAValue(_ points: [GoogleDataPoint], schema: GoogleDataTypeSchema) -> Bool {
+        guard !schema.values.isEmpty, !schema.keepsPayload, !points.isEmpty else { return false }
+        return points.allSatisfy(\.values.isEmpty)
     }
 
     private func decodeDataPoint(_ raw: [String: Any], schema: GoogleDataTypeSchema) throws(GoogleHealthClientError) -> GoogleDataPoint {
@@ -240,11 +261,8 @@ nonisolated public struct GoogleHealthClient: Sendable {
                 values[rule.outKey] = number * rule.scale
             }
         }
-        // A type that should carry values but resolved none has fields we
-        // don't recognise -- say which, rather than writing empty samples.
-        if !schema.values.isEmpty, values.isEmpty {
-            throw .decodingFailed("\(label): none of \(schema.values.map(\.outKey).joined(separator: ", ")) found")
-        }
+        // No value resolved is not a failure here: `decodePage` judges the
+        // page as a whole (`noPointCarriesAValue`).
 
         let sessionPayload = schema.keepsPayload
             ? try? JSONSerialization.data(withJSONObject: body, options: [.sortedKeys])
