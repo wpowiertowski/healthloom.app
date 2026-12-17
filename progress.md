@@ -9715,8 +9715,17 @@ never walked again; the one-time HRV migrations that call it had already marked 
 - Both are closed by not writing the cursor from outside a claim at all (above).
 - Tests: `aRestartDuringAChunkStartsTheWalkAgainAtThePresent` (was `…KeepsTheCursorCleared`),
   `aRestartDuringTheLastChunkIsNotACompletion`, `aRestartDuringAnIncrementalSyncHolds` (the real
-  `SyncEngine` as the claim), `aRestartDuringAChunkThatFailsHolds`,
+  `SyncEngine` as the claim), `aRestartDuringAChunksFailurePathHolds`,
   `aPendingRestartSurvivesARelaunchAndIsAppliedOnce`.
+
+**Review round 2** (signed off for the packages; N1 and N2 taken):
+- **N1:** the failure-path test held the chunk at its request, a shape the first version already
+  survived. It now holds the chunk inside the catch (a conflict filter that gates the drain),
+  where the old direct write was undone.
+- **N2:** the shipped store's mark had no test; `theDefaultsStoreKeepsARestartMarkPerType`
+  round-trips it on its own defaults suite.
+- **N3** (part): the protocol's doc no longer credits `restartHistory` with clearing the
+  completed record. The apply's failed save still returns `.failed` with no error row.
 
 Tests (`BackfillChunkingTests`), both mutation-checked (the comparison made always-false fails
 both): `aRestartDuringAChunkKeepsTheCursorCleared`, `aRestartDuringTheLastChunkIsNotACompletion`.

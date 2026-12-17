@@ -140,7 +140,7 @@ nonisolated public protocol BackfillHorizonRecordStore: Sendable {
     /// header for the same rationale applied there.
     nonisolated func completedHorizon(for type: GoogleDataType) -> BackfillHorizon?
     /// Records that `type`'s backfill has fully completed `horizon`, or
-    /// clears the record when `nil` (`BackfillCoordinator.restartHistory`).
+    /// clears the record when `nil` (a chunk applying a pending restart).
     nonisolated func setCompletedHorizon(_ horizon: BackfillHorizon?, for type: GoogleDataType)
     /// Whether `type`'s history is to be walked again from the start
     /// (`BackfillCoordinator.restartHistory`), not yet applied. Kept here,

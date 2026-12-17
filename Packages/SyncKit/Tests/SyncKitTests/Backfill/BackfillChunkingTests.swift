@@ -212,26 +212,44 @@ actor StopFlag {
         #expect(again.upperBound == Self.fixedNow)
     }
 
-    // catches: a restart undone by the failure path of a chunk in flight,
-    // whose error-status save writes the old cursor back.
-    @Test func aRestartDuringAChunkThatFailsHolds() async throws {
+    /// Holds a chunk inside its failure path: the drain the catch awaits
+    /// after its rollback and refetch, before it saves the error status.
+    final class GatedDrainFilter: ConflictFiltering, @unchecked Sendable {
+        nonisolated(unsafe) var gate: AsyncGate?
+        func resolve(_ mapped: MappedObject, for point: GoogleDataPoint) async -> MappedObject { mapped }
+        func drainDeferredSessionLinks(for type: GoogleDataType) async -> [String: UUID] {
+            if let gate { await gate.enter() }
+            return [:]
+        }
+        func drainSuppressedCount(for type: GoogleDataType) async -> Int { 0 }
+    }
+
+    // catches: a restart undone by the failure path of a chunk in flight.
+    // The catch refetches the row, then awaits, then saves an error status:
+    // a restart that wrote the cursor during that await was written over.
+    @Test func aRestartDuringAChunksFailurePathHolds() async throws {
         let container = try CoreModel.makeContainer(inMemory: true)
-        let clock = TestSyncClock(Self.fixedNow)
         let mock = MockGoogleReconcileClient()
         let empty = Page(points: [], nextPageToken: nil)
         mock.setScript(type: .steps, pageToken: nil, results: [.success(empty), .failure(.rateLimited), .success(empty)])
-        let coordinator = Self.makeCoordinator(client: mock, container: container, clock: clock)
+        let filter = GatedDrainFilter()
+        let coordinator = BackfillCoordinator(
+            types: [.steps], client: mock, writer: HealthKitWriter(store: MockHealthStore()),
+            modelContainer: container, clock: TestSyncClock(Self.fixedNow), conflictFilter: filter,
+            horizonStore: InMemoryBackfillHorizonRecordStore(), horizon: .year1
+        )
 
         guard case .processedChunk = await coordinator.runNextChunk(for: .steps) else {
             Issue.record("the first chunk didn't process")
             return
         }
+        // Held in the catch's drain, the row already refetched.
         let gate = AsyncGate()
-        mock.gate = gate
+        filter.gate = gate
         let failing = Task { await coordinator.runNextChunk(for: .steps) }
         await gate.waitUntilEntered()
         await coordinator.restartHistory(for: .steps)
-        mock.gate = nil
+        filter.gate = nil
         await gate.open()
         guard case .failed = await failing.value else {
             Issue.record("the held chunk didn't fail")
@@ -245,8 +263,27 @@ actor StopFlag {
         #expect(again.upperBound == Self.fixedNow)
     }
 
-    // catches: the mark dropped when its save fails or the app is killed
-    // first (it must outlive both), or applied twice.
+    // catches: the store the app ships dropping the mark -- every restart
+    // lost while the migration that asked for it marks itself done -- or
+    // one type's mark read as another's.
+    @Test func theDefaultsStoreKeepsARestartMarkPerType() throws {
+        let suiteName = "healthloom.tests.backfill.restart.\(UUID().uuidString)"
+        let defaults = try #require(UserDefaults(suiteName: suiteName))
+        defer { defaults.removePersistentDomain(forName: suiteName) }
+        let store = UserDefaultsBackfillHorizonRecordStore(defaults: defaults)
+
+        #expect(store.isRestartPending(for: .heartRateVariability) == false)
+        store.setRestartPending(true, for: .heartRateVariability)
+        // A second store over the same defaults: the relaunch.
+        let relaunched = UserDefaultsBackfillHorizonRecordStore(defaults: defaults)
+        #expect(relaunched.isRestartPending(for: .heartRateVariability))
+        #expect(relaunched.isRestartPending(for: .steps) == false)
+        relaunched.setRestartPending(false, for: .heartRateVariability)
+        #expect(store.isRestartPending(for: .heartRateVariability) == false)
+    }
+
+    // catches: the mark dropped when the app is killed before a chunk
+    // applies it, or applied twice.
     @Test func aPendingRestartSurvivesARelaunchAndIsAppliedOnce() async throws {
         let container = try CoreModel.makeContainer(inMemory: true)
         let clock = TestSyncClock(Self.fixedNow)
