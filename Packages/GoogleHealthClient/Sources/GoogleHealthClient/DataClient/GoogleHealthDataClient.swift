@@ -396,6 +396,25 @@ nonisolated public struct GoogleHealthClient: Sendable {
         return id
     }
 
+    /// When the point behind an ID that `pointID` derived from its interval
+    /// starts, or nil for any other ID (an API name, a daily summary's
+    /// date). The watch-conflict cleanup asks, to know whether a window
+    /// will return the point again (WP-131). Reads exactly the shape
+    /// `pointID` writes: `type/startMs-endMs`, with or without a
+    /// discriminator after it.
+    public static func intervalStart(ofDerivedID id: String) -> Date? {
+        let parts = id.split(separator: "/", omittingEmptySubsequences: false)
+        guard parts.count == 2 || parts.count == 3, GoogleDataType(rawValue: String(parts[0])) != nil else { return nil }
+        // Split at the dash after the first character: a start before 1970
+        // is negative, and its sign is not the separator.
+        let interval = parts[1]
+        guard let dash = interval.dropFirst().firstIndex(of: "-"),
+              let startMs = Int64(interval[..<dash]),
+              Int64(interval[interval.index(after: dash)...]) != nil
+        else { return nil }
+        return Date(timeIntervalSince1970: Double(startMs) / 1000)
+    }
+
     /// Listed points carry `dataSource`; reconciled points don't (the merge
     /// has no single source), so they're labelled as Google Health.
     static func source(from raw: [String: Any]) -> DataSource {

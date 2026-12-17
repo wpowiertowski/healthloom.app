@@ -9729,3 +9729,26 @@ never walked again; the one-time HRV migrations that call it had already marked 
 
 Tests (`BackfillChunkingTests`), both mutation-checked (the comparison made always-false fails
 both): `aRestartDuringAChunkKeepsTheCursorCleared`, `aRestartDuringTheLastChunkIsNotACompletion`.
+
+## WP-131 — A later watch workout over one part of a split point re-splits the whole point
+
+From the 2026-12-17 code review, finding 5.
+
+A cumulative point (steps, distance, energy) that straddles Apple Watch coverage is written as
+parts, each with a `#split-N` ID. When a second watch workout arrived later over one part, the
+retroactive cleanup deleted that part only. The part left behind kept the point "known"
+(`PagePipeline.isKnown`'s split-base rule), so the point, pulled again, was skipped, and what the
+new coverage left of the deleted part was never written back.
+
+- `WatchConflictResolver.cleanupDeleteIDs` adds the other parts of a point to the delete when one
+  of its parts conflicts. With every part gone, the pull resolves the point afresh.
+- Only for a point the window returns again, one starting at or after the window's start. The
+  start is read from the point's ID: `GoogleHealthClient.intervalStart(ofDerivedID:)` reads the
+  `type/startMs-endMs` shape `pointID` writes. Parts of an earlier point, or of a point with an
+  API name, are left as before: deleted, nothing would write them back.
+- The split role has one home (`MappedMetadata.splitRole`, read back by `splitBase(ofPartUUID:)`).
+
+Tests, the first two mutation-checked (sibling deletion switched off fails both):
+- `WatchConflictResolverTests.aLaterWorkoutOverOnePartResplitsTheWholePoint` (through the engine);
+- `WatchConflictResolverTests.cleanupTakesSiblingPartsOnlyOfAPointTheWindowReturns`;
+- `GoogleDataPointDecodingTests.aDerivedIDGivesBackItsPointsStart`.

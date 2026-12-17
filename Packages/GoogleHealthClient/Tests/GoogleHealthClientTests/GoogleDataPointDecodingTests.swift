@@ -136,6 +136,25 @@ struct GoogleDataPointDecodingTests {
         #expect(GoogleHealthClientConfig().civilTimeZone == .autoupdatingCurrent)
     }
 
+    // catches: the reader of a derived ID drifting from `pointID`, which
+    // writes it -- the watch-conflict cleanup would stop recognising the
+    // points a window returns again (WP-131).
+    @Test func aDerivedIDGivesBackItsPointsStart() async throws {
+        let client = TestClientFactory.inertClient()
+        let steps = try client.decodePage(await Fixture.data("steps"), type: .steps)
+        for point in steps.points {
+            #expect(GoogleHealthClient.intervalStart(ofDerivedID: point.id) == point.start)
+        }
+        // With a discriminator, and a start before 1970.
+        #expect(GoogleHealthClient.intervalStart(ofDerivedID: "active_zone_minutes/1000-2000/FAT_BURN")
+            == Date(timeIntervalSince1970: 1))
+        #expect(GoogleHealthClient.intervalStart(ofDerivedID: "steps/-1000-2000") == Date(timeIntervalSince1970: -1))
+        // Not derived from an interval: an API name, a daily summary's date.
+        for id in ["users/me/dataTypes/sleep/dataPoints/1111", "daily_resting_heart_rate/2026-07-01", "steps-0001", "steps/12-"] {
+            #expect(GoogleHealthClient.intervalStart(ofDerivedID: id) == nil)
+        }
+    }
+
     // catches: the session's typed object not reaching the session decoders
     // (they read stages from `sessionPayload`), or its API name not used as
     // the ID when the API provides one.
