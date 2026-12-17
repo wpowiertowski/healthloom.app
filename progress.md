@@ -9530,3 +9530,43 @@ Mutation-checked, each restored and checked with cmp:
   returns `.ok`), so the rule takes its reader as a parameter; mutation-checked.
 - **N2:** `aReachedQuotaSaysWhenItResets` checks the time-only form for today and the date for
   another day (mutation-checked). `PCCProbe` is private.
+
+## WP-126 — A Google point with no values no longer stops its type's sync
+
+From a code review of the whole code base (2026-12-17), finding 1. Not seen on the owner's phone.
+
+`decodeDataPoint` threw `decodingFailed("… none of … found")` for any point whose value fields all
+failed to resolve. One such point failed the page and the run. The cursor held, every later window
+contained the same point, and the type never synced again (a backfill chunk holding it failed
+forever too). An exercise session with neither distance nor calories was enough.
+
+- The check is asked of the page (`GoogleHealthClient.noPointCarriesAValue`): a page with points,
+  none of which resolved a value, still throws the same named reason. That is a renamed field,
+  and holding the cursor is right.
+- A single point without values decodes with none. `TypeMapper` already skips it, and the Sync Log
+  counts it as skipped (WP-64).
+- A type whose values are extras is never judged (`GoogleDataTypeSchema.valuesAreOptional`:
+  exercise and ECG). An exercise session with no metrics now imports as a workout without them.
+- Left as is: a page whose only point has no values still fails. It can't be told apart from a
+  renamed field.
+
+**Review round 1:**
+- **F1** (taken): every type that keeps its payload was excused, Active Zone Minutes and active
+  minutes included, though their minutes are all they carry. Renamed, they would have synced as
+  "ok" and overwritten the stored rows with empty ones. The excuse is its own schema flag, set on
+  exercise and ECG only. `renamedActiveZoneMinutesNameTheExpectedKey` pins it.
+- **F2** (kept, stated): a point without values alone on its page still holds its type, which
+  for a type of a few points a window (weight, a nutrition entry) can last until a point with
+  values shares the window.
+  > Decided (coder, flagged to the owner): keep it. Telling a gap from a rename needs each
+  > type's full field list, which the schema doesn't hold; a wrong guess either way is worse
+  > than a held cursor that loses nothing. The doc comment and the PR say so.
+- **F3** (taken): the page rule is pinned from both sides by
+  `aPageOpeningWithAPointWithoutValuesDecodes` and `aPageOfRenamedPointsNamesTheExpectedKeys`.
+- **F4** (taken): the exercise test reads the payload it kept instead of checking it exists.
+- **F5, F6** (not taken): repeated "skipped" counts are how every skip already behaves; the
+  other per-point throws (missing union object or time) are pinned as intended and out of scope.
+
+Tests (`GoogleDataPointDecodingTests`): `onePointWithoutValuesDecodesBesideTheRest`,
+`anExerciseSessionWithoutMetricsDecodes`; `unrecognisedValueFieldsNameTheExpectedKeys` still holds
+the renamed-field case.

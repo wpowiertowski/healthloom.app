@@ -78,6 +78,13 @@ nonisolated struct GoogleDataTypeSchema: Sendable {
     let endpoint: GoogleReadEndpoint
     let values: [GoogleValueRule]
     var keepsPayload: Bool = false
+    /// The values are extras: a point is whole without any (an exercise
+    /// session with no distance and no calories, an ECG with no average).
+    /// A page of such points is never read as unrecognised fields
+    /// (`GoogleHealthClient.noPointCarriesAValue`). Not the same as
+    /// `keepsPayload`: active minutes and Active Zone Minutes keep their
+    /// payload, and their minutes are all they carry.
+    var valuesAreOptional: Bool = false
     /// A field that tells apart points sharing one interval, folded into the
     /// synthetic ID. Active Zone Minutes reports one point per heart-rate
     /// zone for the same interval; type + start + end alone would collide.
@@ -90,11 +97,13 @@ nonisolated struct GoogleDataTypeSchema: Sendable {
             _ values: [GoogleValueRule],
             endpoint: GoogleReadEndpoint = .reconcile,
             keepsPayload: Bool = false,
+            valuesAreOptional: Bool = false,
             idDiscriminator: String? = nil
         ) -> GoogleDataTypeSchema {
             GoogleDataTypeSchema(
                 type: type, unionKey: unionKey(for: type), time: time,
                 endpoint: endpoint, values: values, keepsPayload: keepsPayload,
+                valuesAreOptional: valuesAreOptional,
                 idDiscriminator: idDiscriminator
             )
         }
@@ -147,7 +156,7 @@ nonisolated struct GoogleDataTypeSchema: Sendable {
             return row(.session, [
                 value("distance", "metricsSummary", "distanceMillimeters", scale: 0.001),
                 value("kcal", "metricsSummary", "caloriesKcal"),
-            ], keepsPayload: true)
+            ], keepsPayload: true, valuesAreOptional: true)
 
         // Local-only (not written to HealthKit): keep what's there.
         case .activeMinutes:
@@ -160,7 +169,10 @@ nonisolated struct GoogleDataTypeSchema: Sendable {
                 keepsPayload: true, idDiscriminator: "heartRateZone"
             )
         case .electrocardiogram:
-            return row(.ecgSession, [value("bpm", "beatsPerMinuteAvg")], endpoint: .list, keepsPayload: true)
+            return row(
+                .ecgSession, [value("bpm", "beatsPerMinuteAvg")],
+                endpoint: .list, keepsPayload: true, valuesAreOptional: true
+            )
         case .irregularRhythmNotification:
             return row(.session, [], endpoint: .list, keepsPayload: true)
 
