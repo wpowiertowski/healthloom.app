@@ -73,6 +73,9 @@ struct OnboardingScaffold<Content: View, Actions: View>: View {
     // parameters below (which build these), not on the storage itself.
     let content: Content
     let actions: Actions
+    /// The gap between stacked action buttons (WP-118). Computed: a generic
+    /// type can't hold a static stored property.
+    static var actionSpacing: CGFloat { 12 }
 
     init(
         step: OnboardingStepIndex? = nil,
@@ -165,7 +168,13 @@ struct OnboardingScaffold<Content: View, Actions: View>: View {
 
             Spacer(minLength: 20)
 
-            actions
+            // WP-118 (owner): a gap between stacked buttons -- the outer
+            // stack is spacing 0, so a primary and a secondary button
+            // (Welcome's Get Started / Privacy Policy, Connect Google's
+            // Agree / Continue without Google) used to touch.
+            VStack(spacing: Self.actionSpacing) {
+                actions
+            }
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)

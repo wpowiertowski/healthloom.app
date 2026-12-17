@@ -19,10 +19,11 @@
 // subset (returns `true`/no UI if nothing was missing) -- exactly WP-17's
 // "incremental consent" ask, word for word.
 //
-// WP-115: every request here goes through
-// `GoogleDisclosurePresenter.requestAccess(to:via:)`, which shows Google's
-// required data disclosure for exactly the missing scopes before
-// `GoogleConsentCoordinating.ensure` asks Google (GoogleDataDisclosure.swift).
+// WP-115: every request here shows Google's required data disclosure
+// first (GoogleDataDisclosure.swift). Refreshing access and turning a type on
+// go through `GoogleDisclosurePresenter.requestAccess(to:via:)` -- the
+// disclosure for exactly the missing scopes, then `ensure`; Connect Google
+// goes through `requestFullConsent(to:via:)` (WP-117 review).
 //
 // Toggling a type OFF does not touch HealthKit/`LocalSample` data already
 // written (WP-35's wipe flow is separate, out of scope here) -- it only
@@ -122,9 +123,11 @@ struct SettingsView: View {
 
             if googleSkipped {
                 // Onboarding-skip-Google: the way back. Per-type toggles below stay
-                // as-is (enabling one also triggers consent via `toggle(type:)` and
-                // clears the skip on success); this row is the explicit Connect
-                // action for users who skipped onboarding consent outright.
+                // as-is (enabling one asks Google only for a missing scope, via
+                // `toggle(type:)`; when it does ask and succeeds, the coordinator
+                // clears the skip -- with every scope already granted it asks
+                // nothing and the skip stays, since a toggle isn't a connect).
+                // This row is the explicit Connect action, a full consent.
                 ThemedPanel {
                     Button {
                         connectGoogle()
