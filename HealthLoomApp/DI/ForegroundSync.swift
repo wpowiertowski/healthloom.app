@@ -90,6 +90,11 @@ final class ForegroundSync {
     /// `backgroundTime` uses in production is for work the user started
     /// (ContinuedSyncTask.swift), and shows a system progress banner.
     @ObservationIgnored private let automaticBackgroundTime: BackgroundTime
+    /// When the sync on open last started a run (review O1): a type that
+    /// never succeeds stays due, and activations can come seconds apart
+    /// (Control Center, a sheet), so it starts at most one per
+    /// `SyncOnOpen.staleAfter`. In memory: a relaunch may start one.
+    @ObservationIgnored private var lastOpenSyncAt: Date?
     @ObservationIgnored private let gates: ManualSyncGates
     @ObservationIgnored private var run: Task<Void, Never>?
     /// Counts runs started; each run knows its own.
@@ -267,11 +272,13 @@ extension ForegroundSync {
         onboarded: Bool, googleConnected: Bool, syncStates: [SyncState], now: Date = Date()
     ) -> Task<Void, Never>? {
         guard !isRunning, !rerunRequested, gatesOpen else { return nil }
+        if let lastOpenSyncAt, now.timeIntervalSince(lastOpenSyncAt) < SyncOnOpen.staleAfter { return nil }
         let due = SyncOnOpen.dueTypes(
             onboarded: onboarded, googleConnected: googleConnected,
             types: gates.types(), syncStates: syncStates, now: now
         )
         guard !due.isEmpty else { return nil }
+        lastOpenSyncAt = now
         return start(types: due, backgroundTime: automaticBackgroundTime)
     }
 

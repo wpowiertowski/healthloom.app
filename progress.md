@@ -9398,3 +9398,9 @@ Mutation-checked, each restored and checked with cmp:
   rest.
 - **N4** (taken): the call site passes the real onboarding value; F2's decision is recorded as
   the coder's. `init(engine:)`'s `.system` wiring stays unpinned (thin adapter).
+
+**Review round 3:**
+- **O1** (taken): a type that never succeeds (declined in Apple Health, or failing) stays due,
+  and activations can come seconds apart, so every one started a run. `syncOnOpen` now starts at
+  most one per `staleAfter`, tracked in memory (`lastOpenSyncAt`).
+  `anOpenStartsAtMostOneRunPerHalfHour` pins it (mutation-checked: removing the throttle fails it).
