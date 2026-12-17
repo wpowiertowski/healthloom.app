@@ -139,10 +139,11 @@ struct HealthLoomApp: App {
                 // WP-123: the types whose last sync is over half an hour old
                 // -- first, so a resumed run of a few lock-held types can't
                 // keep the rest stale. Cheap checks first.
-                if !isUITest, OnboardingCompletion().isCompleted, !foregroundSync.isRunning {
+                let onboarded = !isUITest && OnboardingCompletion().isCompleted
+                if onboarded, !foregroundSync.isRunning {
                     let googleConnected = await googleAuthManager.hasStoredRefreshToken()
                     let syncStates = (try? modelContainer.mainContext.fetch(FetchDescriptor<SyncState>())) ?? []
-                    foregroundSync.syncOnOpen(onboarded: true, googleConnected: googleConnected, syncStates: syncStates)
+                    foregroundSync.syncOnOpen(onboarded: onboarded, googleConnected: googleConnected, syncStates: syncStates)
                 }
                 // A Health grant's re-sync that iOS cut short (WP-88), or the
                 // types the phone's lock held back (WP-89). While the sync on

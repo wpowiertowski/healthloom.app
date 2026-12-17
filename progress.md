@@ -9351,7 +9351,6 @@ until the user tapped Sync Now.
   - before onboarding finishes (Google may not be connected, and onboarding runs the first sync);
   - without a stored Google token (every type would only fail, on every open; the background
     path stays quiet the same way);
-  - for a type waiting on Apple Health access (`needsPermission`), which a grant syncs.
 - `ForegroundSync.syncOnOpen` starts that subset through Sync Now's gates (`gatesOpen`, shared
   with `startManualSync`). It does nothing while a run is under way, so it neither doubles nor
   queues one. It runs under `automaticBackgroundTime`, UIKit's plain assertion: the
@@ -9365,22 +9364,37 @@ until the user tapped Sync Now.
 **Review round 1** (all taken):
 - **F1:** no stored Google token meant a full failing sync on every activation; now gated.
 - **F2:** per-type staleness replaces "newest across types", which a partial background wake made
-  look fresh (decided by the coder: it is what the owner asked for, fresh numbers on open, and a
-  failing type costs one type's run, not all).
+  look fresh.
+  > Decided (coder, flagged to the owner): per type -- it is what the owner asked for, fresh
+  > numbers on open, and a failing type costs one type's run, not all.
 - **F3:** the plain assertion replaces Sync Now's continued-processing task.
 - **F4:** on-open runs before the lock resume.
 - **F5:** docs, and cheap checks first.
 
 Tests (`SyncOnOpenTests`):
 - the stale types are due, most overdue first, including the inclusive boundary and never-synced;
-- nothing is due without onboarding or a token, or for a type waiting on Health access;
+- nothing is due without onboarding or a token; a type waiting on Health access stays due;
+- an open with a grant's re-sync owed leaves it to the resume's full pass;
 - the newest-across-types read;
 - an open syncs only the stale types, under the plain assertion;
 - an open neither doubles nor queues a run, and a closed gate blocks it.
 
 Mutation-checked, each restored and checked with cmp:
-- dropping the token gate fails `nothingIsDueWithoutOnboardingATokenOrHealthAccess`;
+- dropping the token gate fails `nothingIsDueWithoutOnboardingOrAToken`;
 - Sync Now's lease in place of the plain one fails `anOpenSyncsTheStaleTypesUnderThePlainAssertion`;
 - earlier, `.runAfter` for `.skip` failed the no-doubling test.
 
 `SyncOnOpenTests`, `ForegroundSyncTests` and `TodayHeaderModelTests` (31) pass with zero warnings.
+
+**Review round 2:**
+- **N1** (taken): with a grant's full re-sync owed, an on-open subset run's clean finish cleared
+  it, so the granted type kept its needs-permission row. `syncOnOpen` now stands aside while
+  `rerunRequested`, and the resume's full pass covers the stale types too.
+  `anOpenLeavesAnOwedReSyncToTheResume` pins it (mutation-checked: removing the guard fails it).
+- **N2** (taken): `needsPermission` types stay in the due set. A type allowed in Settings or
+  Health fires no in-app grant, and a still-refused type stops before any network call.
+- **N3** (accepted): the unlock notification's resume can still start a lock-held subset before
+  the on-open check returns from the Keychain. With per-type staleness, the next open catches the
+  rest.
+- **N4** (taken): the call site passes the real onboarding value; F2's decision is recorded as
+  the coder's. `init(engine:)`'s `.system` wiring stays unpinned (thin adapter).

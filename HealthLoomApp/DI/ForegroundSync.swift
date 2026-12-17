@@ -258,12 +258,15 @@ extension ForegroundSync {
     /// WP-123: the app opened -- syncs the types `SyncOnOpen` finds stale,
     /// out of Sync Now's types, through Sync Now's gates. Does nothing while
     /// a run is under way (a resumed one, the Data tab's): it isn't doubled
-    /// or queued. Runs under `automaticBackgroundTime`, since nobody asked.
+    /// or queued. Nor while a grant's full re-sync is owed (review N1): a
+    /// subset run finishing would clear it, and `resumeRequestedSync`,
+    /// called right after, runs the full pass that covers the stale types
+    /// too. Runs under `automaticBackgroundTime`, since nobody asked.
     @discardableResult
     func syncOnOpen(
         onboarded: Bool, googleConnected: Bool, syncStates: [SyncState], now: Date = Date()
     ) -> Task<Void, Never>? {
-        guard !isRunning, gatesOpen else { return nil }
+        guard !isRunning, !rerunRequested, gatesOpen else { return nil }
         let due = SyncOnOpen.dueTypes(
             onboarded: onboarded, googleConnected: googleConnected,
             types: gates.types(), syncStates: syncStates, now: now
@@ -311,19 +314,21 @@ enum SyncOnOpen {
     /// - before onboarding has finished (Google may not be connected, and
     ///   onboarding runs the first sync itself);
     /// - without a stored Google token (every type would only fail, on every
-    ///   open -- the background path stays quiet the same way);
-    /// - for a type waiting on Apple Health access (`needsPermission`): it
-    ///   can't sync until the user allows it, and a grant syncs it then.
+    ///   open -- the background path stays quiet the same way).
+    /// A type waiting on Apple Health access stays in (review N2): the user
+    /// may have allowed it in Settings or Health, where no in-app grant
+    /// fires, and a still-refused type stops before any network call.
     static func dueTypes(
         onboarded: Bool, googleConnected: Bool, types: [GoogleDataType], syncStates: [SyncState], now: Date
     ) -> [GoogleDataType] {
         guard onboarded, googleConnected else { return [] }
-        let states = Dictionary(syncStates.map { ($0.dataType, $0) }, uniquingKeysWith: { first, _ in first })
-        let syncable = types.filter { states[$0.rawValue]?.lastStatus != SyncStatus.needsPermission.rawValue }
+        let lastSynced = Dictionary(
+            syncStates.map { ($0.dataType, $0.lastSyncedAt) }, uniquingKeysWith: { first, _ in first }
+        )
         var snapshots: [GoogleDataType: SyncStateSnapshot] = [:]
-        for type in syncable {
-            snapshots[type] = SyncStateSnapshot(lastSyncedAt: states[type.rawValue]?.lastSyncedAt)
+        for type in types {
+            snapshots[type] = SyncStateSnapshot(lastSyncedAt: lastSynced[type.rawValue] ?? nil)
         }
-        return SyncKit.dueTypes(allTypes: syncable, syncStates: snapshots, now: now, minInterval: staleAfter)
+        return SyncKit.dueTypes(allTypes: types, syncStates: snapshots, now: now, minInterval: staleAfter)
     }
 }
