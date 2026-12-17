@@ -1,46 +1,45 @@
 # CodeQL advanced setup (Swift + Actions).
 #
 # WHY THIS FILE EXISTS (round-6 CI fix): CodeQL *default* setup runs on
-# macos-latest, whose image rotated post-GA (Xcode 27 beta removed; the
-# default is now Xcode_26.6). Our deployment target is iOS 27.0, so
-# default setup's autobuild drove Xcode_26.6's iPhoneOS26.5 SDK at an
-# arm64-apple-ios27.0 target and failed environmentally ("no such module
-# CoreModel", manifest minimum-target noise) — not a code finding. This
-# advanced setup pins the same `xcode-27` preview image + explicit
-# xcode-select the app job in ci.yml uses, so analysis builds with the
-# Xcode that can actually target iOS 27 -- or, like ci.yml's macOS jobs,
-# the owner's Mac mini when route-macos.yml picks it (WP-110).
+# macos-latest, whose Xcode can't target our iOS 27.0 deployment target.
+# This advanced setup builds with the same Xcode the app job in ci.yml
+# uses, on the same runner route-macos.yml picks (WP-110).
 #
 # Coverage parity with the default setup it replaces: languages
-# swift+actions, default query suite (no `queries:` override), weekly
-# scheduled run plus push/PR. The coordinator disables default setup via
-# API AFTER this file lands (sequencing: advanced must exist first).
+# swift+actions, default query suite (no `queries:` override).
 #
-# TOOLCHAIN NOTE (carried from ci.yml): once Xcode 27 GA lands on the
-# regular macos-26 image, move this job back to macos-26 (WP-38
-# toolchain-finalization checklist item).
+# WP-121: each language is its own job. Actions needs no build
+# (`build-mode: none`), so it runs on ubuntu-latest. Swift is a MANUAL
+# build, not autobuild:
+#   CodeQL traces a Swift build by injecting its tracer into every process
+#   the build spawns. On macOS 27 that fails for the system's arm64e-only
+#   binaries -- SwiftPM's /usr/bin/sandbox-exec for package manifests and
+#   plugins, the compiler's sandboxed macro plugins -- with "posix_spawn
+#   error: Bad CPU type in executable (86)". It failed that way on
+#   GitHub's xcode-27 image from 2026-09-21 (the suspension below, PR #53)
+#   and on the Mac mini (run 49978342023, 2026-12-17). CodeQL 2.27.3's
+#   release notes call autobuild and manual builds unsupported on macOS 27;
+#   there is no fixed release yet.
+#   The workaround is to spawn no sandbox while traced: resolve packages
+#   before `init` (outside the tracer), then build with SwiftPM's manifest
+#   and plugin sandboxes and the compiler's plugin sandbox off. Those
+#   sandboxes guard against hostile package code; the only remote package
+#   is pinned in Package.resolved, and the same sources build sandboxed in
+#   ci.yml. Drop the flags once a CodeQL release traces macOS 27 builds.
+#
+# CodeQL's build is not a gate build (ci.yml's is), so it carries none of
+# AGENTS.md §1's warning flags; it suppresses nothing either.
 
 name: CodeQL
 
-# SUSPENDED 2026-09-26 (owner decision, PR #53): manual runs only.
-#
-# On the xcode-27-arm64 image 20260921.0210.1, the Swift autobuild fails
-# before compiling anything: under CodeQL's tracer
-# (DYLD_INSERT_LIBRARIES=libtrace.dylib) macOS refuses to launch the
-# system binaries the build spawns -- /usr/bin/sandbox-exec for SwiftPM
-# manifests, swift-plugin-server for macros -- with "posix_spawn error:
-# Bad CPU type in executable (86)". Ruled out: our code (PR #54, main plus
-# a comment, fails identically) and the CodeQL version (2.27.0, green on
-# image 20260912, fails identically on 20260921). The image update is the
-# remaining variable, and a runner image version can't be pinned.
-#
-# To RESTORE: run this workflow by hand (Actions -> CodeQL -> Run
-# workflow). Once Analyze passes, put back the triggers below and delete
-# this note. Restoring `pull_request` is safe with the Mac: a fork's run
-# waits for a maintainer's approval, and the Mac's job guard refuses fork
-# jobs before their first step (route-macos.yml lists the controls; its
-# routing is only a default). Restored `schedule` runs stay on `xcode-27`
-# by design: schedule is outside route-macos.yml's trusted events.
+# SUSPENDED 2026-09-26 (owner decision, PR #53): manual runs only, until
+# a manual run's Swift analysis passes. Then put back the triggers below
+# and delete this note. Restoring `pull_request` is safe with the Mac: a
+# fork's run waits for a maintainer's approval, and the Mac's job guard
+# refuses fork jobs before their first step (route-macos.yml lists the
+# controls; its routing is only a default). Restored `schedule` runs stay
+# on `xcode-27` by design: schedule is outside route-macos.yml's trusted
+# events.
 #
 #   push:         branches [main], paths-ignore '**/*.md'
 #   pull_request: branches [main], paths-ignore '**/*.md'
@@ -60,15 +59,33 @@ env:
   XCODE_VERSION: "27.2"
 
 jobs:
+  analyze-actions:
+    name: Analyze (actions)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v5
+
+      - name: Initialize CodeQL
+        uses: github/codeql-action/init@v3
+        with:
+          languages: actions
+          build-mode: none
+
+      - name: Perform CodeQL Analysis
+        uses: github/codeql-action/analyze@v3
+        with:
+          category: /language:actions
+
   # WP-110: the same routing as ci.yml's macOS jobs (route-macos.yml).
   route:
     uses: ./.github/workflows/route-macos.yml
 
-  analyze:
-    name: Analyze (swift, actions)
-    # Same runner as ci.yml's app job: GitHub's `xcode-27` preview image
-    # (the only one whose Xcode targets iOS 27) or the owner's Mac mini, as
-    # route-macos.yml decides. See the toolchain note at the top.
+  analyze-swift:
+    name: Analyze (swift)
+    # Same runner as ci.yml's app job: GitHub's `xcode-27` preview image or
+    # the owner's Mac mini, as route-macos.yml decides.
     needs: route
     runs-on: ${{ fromJSON(needs.route.outputs.mac) }}
     timeout-minutes: 90
@@ -84,13 +101,46 @@ jobs:
       - name: Show Xcode version
         run: xcodebuild -version
 
+      - name: Resolve packages (before the tracer)
+        # From the committed Package.resolved only, as Xcode Cloud and
+        # ci.yml resolve it.
+        run: |
+          set -euo pipefail
+          xcodebuild -resolvePackageDependencies \
+            -project HealthLoom.xcodeproj \
+            -scheme HealthLoom \
+            -disableAutomaticPackageResolution \
+            -clonedSourcePackagesDirPath "$RUNNER_TEMP/codeql/SourcePackages" \
+            -derivedDataPath "$RUNNER_TEMP/codeql/DerivedData"
+
       - name: Initialize CodeQL
         uses: github/codeql-action/init@v3
         with:
-          languages: swift, actions
+          languages: swift
+          build-mode: manual
 
-      - name: Autobuild
-        uses: github/codeql-action/autobuild@v3
+      - name: Build for CodeQL
+        # No sandbox spawns under the tracer (header, WP-121). No signing:
+        # nothing is installed. Compilation caching off so every file is
+        # compiled (and so extracted), as autobuild does.
+        run: |
+          set -euo pipefail
+          xcodebuild build \
+            -project HealthLoom.xcodeproj \
+            -scheme HealthLoom \
+            -destination 'generic/platform=iOS Simulator' \
+            -disableAutomaticPackageResolution \
+            -clonedSourcePackagesDirPath "$RUNNER_TEMP/codeql/SourcePackages" \
+            -derivedDataPath "$RUNNER_TEMP/codeql/DerivedData" \
+            -IDEPackageSupportDisableManifestSandbox=YES \
+            -IDEPackageSupportDisablePluginExecutionSandbox=YES \
+            'OTHER_SWIFT_FLAGS=$(inherited) -disable-sandbox' \
+            CODE_SIGNING_ALLOWED=NO \
+            COMPILATION_CACHE_ENABLE_CACHING=NO \
+            SWIFT_ENABLE_COMPILE_CACHE=NO \
+            SWIFT_USE_INTEGRATED_DRIVER=NO
 
       - name: Perform CodeQL Analysis
         uses: github/codeql-action/analyze@v3
+        with:
+          category: /language:swift

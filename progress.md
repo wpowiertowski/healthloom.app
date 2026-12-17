@@ -9213,3 +9213,24 @@ test-only:
 - **N2:** the WP-120 bullet above now describes the whole diagnosis.
 
 Main's re-run of run 49975867887 (attempt 2) passed on the same tree, so the failure was a flake.
+
+## WP-121 — CodeQL's Swift scan as a manual build that spawns no sandbox
+
+The owner asked to turn CodeQL CI on. A manual run on main (run 49978342023, on the Mac mini)
+failed in Autobuild the same way as the September suspension (PR #53): under CodeQL's tracer,
+every spawn of `/usr/bin/sandbox-exec` (SwiftPM manifests, plugins) failed with
+`posix_spawn error: Bad CPU type in executable (86)`, so packages never resolved.
+- It is not GitHub's image: it fails the same on the Mac mini.
+- CodeQL 2.27.3's release notes call autobuild and manual builds for compiled languages
+  unsupported on macOS 27 with any Xcode, and on macOS 26 with Xcode 27; there is no fixed
+  release (latest checked: 2.27.7).
+- Other projects got traced Swift builds working on macOS 27 by spawning no sandbox (SwiftPM
+  `--disable-sandbox`; for xcodebuild `-IDEPackageSupportDisableManifestSandbox=YES`,
+  `-IDEPackageSupportDisablePluginExecutionSandbox=YES`, `OTHER_SWIFT_FLAGS=-disable-sandbox`).
+
+The change, in `codeql.yml`:
+- Actions is its own job on ubuntu-latest (`build-mode: none`, nothing to build).
+- Swift is its own job on the routed Mac: packages resolve from the committed
+  `Package.resolved` before `init` (outside the tracer), then a `manual` build of the HealthLoom
+  scheme for the generic iOS Simulator with those sandboxes off and no signing.
+- Triggers stay manual until a dispatched run's Swift analysis passes.
