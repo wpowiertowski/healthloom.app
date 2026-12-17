@@ -9570,3 +9570,22 @@ forever too). An exercise session with neither distance nor calories was enough.
 Tests (`GoogleDataPointDecodingTests`): `onePointWithoutValuesDecodesBesideTheRest`,
 `anExerciseSessionWithoutMetricsDecodes`; `unrecognisedValueFieldsNameTheExpectedKeys` still holds
 the renamed-field case.
+
+## WP-127 — A daily summary keeps its ID when the phone changes time zone
+
+From the 2026-12-17 code review, finding 2. Not seen on the owner's phone.
+
+Most Google types carry no point name, so the client derives the ID from type + interval
+milliseconds. A daily summary (daily resting heart rate, the one `.date` type) has no interval of
+its own: its interval is that civil day in the phone's zone. After a zone change the same day got
+different milliseconds, a new ID, and a second sample in Apple Health for each day in the lookback.
+
+- `GoogleHealthClient.pointID` keys a `.date` point on the date the API states:
+  `daily_resting_heart_rate/2026-07-01`.
+- `GoogleHealthClientConfig.civilTimeZone` defaults to `.autoupdatingCurrent`. `.current` is a
+  snapshot, and the client lives as long as the app, so civil filters stayed in the launch zone.
+- One-time cost, by the forward-looking rule: resting-heart-rate days written by earlier builds
+  carry the old IDs, so the days in the first run's 72 h lookback are written once more.
+
+Tests (`GoogleDataPointDecodingTests`): `dailySummaryIDIsItsCivilDateInAnyZone`,
+`theDefaultCivilZoneFollowsThePhone`.

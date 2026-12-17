@@ -9,7 +9,10 @@ nonisolated public struct GoogleHealthClientConfig: Sendable {
     public var baseURL: String
     public var backoff: BackoffPolicy
     /// The zone civil filter times and daily dates are read in -- the user's,
-    /// since the API's civil times are the wearer's local clock.
+    /// since the API's civil times are the wearer's local clock. The default
+    /// follows the phone's zone as it changes (WP-127): `.current` is a
+    /// snapshot, and the client lives as long as the app, so after a flight
+    /// it kept filtering in the zone the app was launched in.
     public var civilTimeZone: TimeZone
 
     /// The only base URL production code may use (third-party F13): the
@@ -20,7 +23,7 @@ nonisolated public struct GoogleHealthClientConfig: Sendable {
     public init(
         baseURL: String = GoogleHealthClientConfig.defaultBaseURL,
         backoff: BackoffPolicy = BackoffPolicy(),
-        civilTimeZone: TimeZone = .current
+        civilTimeZone: TimeZone = .autoupdatingCurrent
     ) {
         self.baseURL = baseURL
         self.backoff = backoff

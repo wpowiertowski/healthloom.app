@@ -107,6 +107,26 @@ struct GoogleDataPointDecodingTests {
         #expect(first.end == (try Self.date("2026-07-02T07:00:00Z")))
     }
 
+    // catches: a daily summary's ID changing with the phone's zone, so the
+    // same day is written to Apple Health again after a flight (WP-127).
+    @Test func dailySummaryIDIsItsCivilDateInAnyZone() async throws {
+        var ids: [[String]] = []
+        for zone in ["America/Los_Angeles", "Europe/Warsaw"] {
+            var config = GoogleHealthClientConfig()
+            config.civilTimeZone = try #require(TimeZone(identifier: zone))
+            let page = try TestClientFactory.inertClient(config: config)
+                .decodePage(await Fixture.data("daily-resting-heart-rate"), type: .dailyRestingHeartRate)
+            ids.append(page.points.map(\.id))
+        }
+        #expect(ids[0] == ids[1])
+        #expect(ids[0].first == "daily_resting_heart_rate/2026-07-01")
+    }
+
+    // catches: the client keeping the zone the app was launched in.
+    @Test func theDefaultCivilZoneFollowsThePhone() {
+        #expect(GoogleHealthClientConfig().civilTimeZone == .autoupdatingCurrent)
+    }
+
     // catches: the session's typed object not reaching the session decoders
     // (they read stages from `sessionPayload`), or its API name not used as
     // the ID when the API provides one.

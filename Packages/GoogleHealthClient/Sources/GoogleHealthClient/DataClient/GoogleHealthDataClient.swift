@@ -330,9 +330,19 @@ nonisolated public struct GoogleHealthClient: Sendable {
     /// check keys on: the API's own name when it gives one (only some types
     /// do), else type + interval (+ the discriminator, e.g. the heart-rate
     /// zone). Reconciled points never overlap within a type, so that's unique.
+    ///
+    /// A daily summary is keyed on its civil date, as the API states it
+    /// (WP-127). Its interval is that day in the phone's zone, so the
+    /// interval's milliseconds changed with the zone: after a flight the
+    /// days in the lookback came back under new IDs and were written to
+    /// Apple Health a second time.
     static func pointID(raw: [String: Any], body: [String: Any], schema: GoogleDataTypeSchema, start: Date, end: Date) -> String {
         for key in ["dataPointName", "name"] {
             if let name = raw[key] as? String, !name.isEmpty { return name }
+        }
+        if schema.time == .date, let date = body["date"] as? [String: Any],
+           let year = date["year"] as? Int, let month = date["month"] as? Int, let day = date["day"] as? Int {
+            return String(format: "%@/%04d-%02d-%02d", schema.type.rawValue, year, month, day)
         }
         var id = "\(schema.type.rawValue)/\(Int64(start.timeIntervalSince1970 * 1000))-\(Int64(end.timeIntervalSince1970 * 1000))"
         if let key = schema.idDiscriminator, let part = body[key].map({ "\($0)" }) {
