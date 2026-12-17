@@ -305,10 +305,46 @@ struct GoogleAuthManagerTests {
             entered = true
             while !isOpen { await Task.yield() }
         }
+        /// Bounded: a regression that never reaches the held call fails
+        /// the test instead of hanging the suite.
         func waitUntilEntered() async {
-            while !entered { await Task.yield() }
+            let started = Date.now
+            while !entered {
+                await Task.yield()
+                if Date.now.timeIntervalSince(started) > 10 {
+                    Issue.record("the held call was never reached")
+                    return
+                }
+            }
         }
         func open() { isOpen = true }
+    }
+
+    /// A token store that holds one write of the refresh token -- the first
+    /// whose value `holds` accepts -- until `held` opens.
+    actor HoldingTokenStore: GoogleTokenStoring {
+        private var storedRefreshToken: String?
+        private var storedAccessToken: String?
+        private let holds: @Sendable (String?) -> Bool
+        private var hasHeld = false
+        let held = HeldResponse()
+
+        init(refreshToken: String?, holds: @escaping @Sendable (String?) -> Bool) {
+            self.storedRefreshToken = refreshToken
+            self.holds = holds
+        }
+
+        func refreshToken() async throws -> String? { storedRefreshToken }
+        func setRefreshToken(_ value: String?) async throws {
+            if !hasHeld, holds(value) {
+                hasHeld = true
+                await held.enter()
+            }
+            storedRefreshToken = value
+        }
+
+        func accessToken() async throws -> String? { storedAccessToken }
+        func setAccessToken(_ value: String?) async throws { storedAccessToken = value }
     }
 
     // catches: a sync's token refresh, answered after Disconnect & wipe
@@ -338,6 +374,112 @@ struct GoogleAuthManagerTests {
         #expect(try await tokenStore.accessToken() == nil)
         // Nothing cached either: the next call has no grant to refresh from.
         await #expect(throws: GoogleAuthError.missingRefreshToken) { try await manager.validAccessToken() }
+    }
+
+    // catches: a refresh that starts while a revoke is still deleting the
+    // stored token -- it reads the token before the delete lands, and its
+    // answer is cached and stored after the wipe.
+    @Test("no refresh starts while a revoke is in flight")
+    func refreshDuringARevokeIsRefused() async throws {
+        let http = RecordingHTTPSession { request, _ in
+            if TestClientFactory.isTokenRequest(request) {
+                return (Self.tokenResponseJSON(accessToken: "late-access", refreshToken: "late-refresh"), httpResponse(statusCode: 200))
+            }
+            return (Data(), httpResponse(statusCode: 200)) // the revocation
+        }
+        // The revoke's own delete of the refresh token is held.
+        let tokenStore = HoldingTokenStore(refreshToken: "stored-refresh") { $0 == nil }
+        let manager = GoogleAuthManager(config: Self.testConfig, httpSession: http, tokenStore: tokenStore)
+
+        let revoke = Task { try await manager.revokeRefreshToken() }
+        await tokenStore.held.waitUntilEntered()
+        await #expect(throws: GoogleAuthError.missingRefreshToken) { try await manager.validAccessToken() }
+        await tokenStore.held.open()
+
+        #expect(try await revoke.value == .revoked)
+        #expect(try await tokenStore.refreshToken() == nil)
+        #expect(try await tokenStore.accessToken() == nil)
+        #expect(await http.requestCount(urlContains: "oauth2.googleapis.com/token") == 0)
+    }
+
+    // catches: a revoke that runs while a refresh is writing its tokens to
+    // the Keychain -- the write lands after the revoke's delete and stays.
+    @Test("a revoke during a refresh's Keychain writes takes them out again")
+    func revokeDuringARefreshsWritesClearsThem() async throws {
+        let http = RecordingHTTPSession { request, _ in
+            if TestClientFactory.isTokenRequest(request) {
+                return (Self.tokenResponseJSON(accessToken: "late-access", refreshToken: "late-refresh"), httpResponse(statusCode: 200))
+            }
+            return (Data(), httpResponse(statusCode: 200)) // the revocation
+        }
+        // The refresh's write of its rotated refresh token is held.
+        let tokenStore = HoldingTokenStore(refreshToken: "stored-refresh") { $0 == "late-refresh" }
+        let manager = GoogleAuthManager(config: Self.testConfig, httpSession: http, tokenStore: tokenStore)
+
+        let refresh = Task { try await manager.validAccessToken() }
+        await tokenStore.held.waitUntilEntered()
+        #expect(try await manager.revokeRefreshToken() == .revoked)
+        await tokenStore.held.open()
+
+        await #expect(throws: GoogleAuthError.missingRefreshToken) { try await refresh.value }
+        #expect(try await tokenStore.refreshToken() == nil)
+        #expect(try await tokenStore.accessToken() == nil)
+        await #expect(throws: GoogleAuthError.missingRefreshToken) { try await manager.validAccessToken() }
+    }
+
+    // catches: a refresh of the old grant, answered after a new consent,
+    // overwriting the new grant's tokens with the old grant's.
+    @Test("a refresh answered after a new consent leaves the new grant in place")
+    func refreshAnsweredAfterANewConsentIsDropped() async throws {
+        let held = HeldResponse()
+        let http = RecordingHTTPSession { request, _ in
+            guard TestClientFactory.isTokenRequest(request) else {
+                return (Data("{}".utf8), httpResponse(statusCode: 200)) // userinfo: no `hd`
+            }
+            let form = Self.parseFormBody(request.httpBody ?? Data())
+            if form["grant_type"] == "refresh_token", form["refresh_token"] == "old-refresh" {
+                await held.enter()
+                return (Self.tokenResponseJSON(accessToken: "old-access", refreshToken: "old-rotated"), httpResponse(statusCode: 200))
+            }
+            return (Self.tokenResponseJSON(accessToken: "new-access", refreshToken: "new-refresh"), httpResponse(statusCode: 200))
+        }
+        let tokenStore = FakeTokenStore(refreshToken: "old-refresh")
+        let manager = GoogleAuthManager(config: Self.testConfig, httpSession: http, tokenStore: tokenStore)
+
+        let refresh = Task { try await manager.validAccessToken() }
+        await held.waitUntilEntered()
+        try await manager.completeConsent(code: "code", codeVerifier: "verifier", redirectURI: Self.testConfig.redirectURI)
+        await held.open()
+
+        await #expect(throws: GoogleAuthError.missingRefreshToken) { try await refresh.value }
+        #expect(try await tokenStore.refreshToken() == "new-refresh")
+        #expect(try await manager.validAccessToken() == "new-access")
+    }
+
+    // catches: a consent whose code exchange was out when the wipe revoked
+    // the grant storing its tokens after the wipe.
+    @Test("a consent answered after a revoke stores nothing")
+    func consentAnsweredAfterARevokeIsDropped() async throws {
+        let held = HeldResponse()
+        let http = RecordingHTTPSession { request, _ in
+            guard TestClientFactory.isTokenRequest(request) else {
+                return (Data("{}".utf8), httpResponse(statusCode: 200)) // userinfo, the revocation
+            }
+            await held.enter()
+            return (Self.tokenResponseJSON(accessToken: "new-access", refreshToken: "new-refresh"), httpResponse(statusCode: 200))
+        }
+        let tokenStore = FakeTokenStore(refreshToken: "stored-refresh")
+        let manager = GoogleAuthManager(config: Self.testConfig, httpSession: http, tokenStore: tokenStore)
+        let redirectURI = Self.testConfig.redirectURI
+
+        let consent = Task { try await manager.completeConsent(code: "code", codeVerifier: "verifier", redirectURI: redirectURI) }
+        await held.waitUntilEntered()
+        #expect(try await manager.revokeRefreshToken() == .revoked)
+        await held.open()
+
+        await #expect(throws: GoogleAuthError.consentCancelled) { try await consent.value }
+        #expect(try await tokenStore.refreshToken() == nil)
+        #expect(try await tokenStore.accessToken() == nil)
     }
 
     // MARK: - Incremental scopes
