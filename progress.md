@@ -9218,7 +9218,7 @@ Main's re-run of run 49975867887 (attempt 2) passed on the same tree, so the fai
 
 The owner asked to turn CodeQL CI on. A manual run on main (run 49978342023, on the Mac mini)
 failed in Autobuild the same way as the September suspension (PR #53): under CodeQL's tracer,
-every spawn of `/usr/bin/sandbox-exec` (SwiftPM manifests, plugins) failed with
+every spawn of `/usr/bin/sandbox-exec` (to evaluate a package manifest) failed with
 `posix_spawn error: Bad CPU type in executable (86)`, so packages never resolved.
 - It is not GitHub's image: it fails the same on the Mac mini.
 - CodeQL 2.27.3's release notes call autobuild and manual builds for compiled languages
@@ -9237,7 +9237,7 @@ The change, in `codeql.yml`:
   is the one that matters.
 
 Trial run 49987505014 (dispatched on this branch, Mac mini) passed both jobs. Swift built under
-the tracer (`** BUILD SUCCEEDED **`, a 22 MiB database), ran 29 queries, and uploaded
+the tracer (`** BUILD SUCCEEDED **`, 22 MiB of relations), ran 29 queries, and uploaded
 `/language:swift` with 0 results; Actions uploaded `/language:actions` with 0 results.
 
 **Review round 1** (ships; all taken):
@@ -9259,3 +9259,11 @@ the tracer (`** BUILD SUCCEEDED **`, a 22 MiB database), ran 29 queries, and upl
 The push and pull_request triggers are restored with the suspension note gone. No weekly
 `schedule`: route-macos.yml doesn't trust it, so it would run on GitHub's `xcode-27` image, where
 this build is untried.
+
+**Review round 2** (ships; taken):
+- **N1:** the restored triggers had no `concurrency` group, so superseded analyses would queue on
+  the one Mac. Added, as in `ci.yml`.
+- **N2:** no weekly `schedule` is a departure from the suspension's restore plan, and the header's
+  parity line now says so. Left for the owner: keep it off, prove the build on `xcode-27` and
+  restore it, or add `schedule` to route-macos.yml's trusted events.
+- **N3:** wording (comment wrap, "22 MiB of relations", manifests only).

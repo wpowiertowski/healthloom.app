@@ -6,7 +6,8 @@
 # uses, on the same runner route-macos.yml picks (WP-110).
 #
 # Coverage parity with the default setup it replaces: languages
-# swift+actions, default query suite (no `queries:` override).
+# swift+actions, default query suite (no `queries:` override), on push and
+# pull_request -- but not its weekly re-scan (see the note above `on:`).
 #
 # WP-121: each language is its own job. Actions needs no build
 # (`build-mode: none`), so it runs on ubuntu-latest. Swift is a MANUAL
@@ -27,8 +28,8 @@
 #   resolves from Package.resolved alone. The plugin-execution flag covers
 #   package plugins (none today) and `-disable-sandbox` the compiler's
 #   macro plugins (@Observable, @Model, #Predicate). Run 49987505014 built
-#   and analyzed with these flags. Drop the flags once a CodeQL release supports
-#   traced Xcode 27 builds.
+#   and analyzed with these flags. Drop the flags once a CodeQL release
+#   supports traced Xcode 27 builds.
 #   What the sandboxes guarded: package and macro code reaching the network
 #   or writing files during the build. The local packages are first-party
 #   (whoever can change them can change this file), the one remote package
@@ -57,6 +58,12 @@ on:
     branches: [main]
     paths-ignore: ['**/*.md']
   workflow_dispatch:
+
+# As in ci.yml: a newer push supersedes a running analysis, so analyses
+# don't queue up on the one Mac.
+concurrency:
+  group: codeql-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
 
 permissions:
   contents: read
