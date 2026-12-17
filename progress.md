@@ -9304,6 +9304,29 @@ Mutation-checked: a `requestRead([.floors])` planted in the activity detail fail
 the file; dropping the `extraRead` union fails `extraReadTypesJoinTheSameRequest`. Both restored
 and checked with cmp.
 
-To check on the phone after the build: answer the launch sheet once (it now includes the
-activity's reads), open an activity (no sheet), relaunch (no sheet). The Sync Log's "Before the
-last permission sheet" time should not move.
+To check on the phone after the build:
+1. When the launch sheet shows, turn Flights Climbed and Respiratory Rate *write* back on (the bug
+   left them "not allowed", and one request won't turn them on by itself).
+2. Open an activity: no sheet.
+3. Relaunch: no sheet.
+4. Install the next build: still no sheet. The Sync Log's "Before the last permission sheet" time
+   should not move.
+
+**Review round 1** (ships; all taken):
+- **F1:** `KnowledgeStore.requestReadAuthorization()` was a public read-only request, documented
+  as the coach's future hook, and invisible to the scan (`.requestReadAuthorization(`). Deleted;
+  its docs and CoachKit's `Package.swift` say the coach's reads ride in the one request.
+  `theOneRequestCoversTheCoachsReads` pins `KnowledgeStore.readDataTypes` as a subset of its read
+  set.
+- **F2:** `extraRead` defaulted to `[]` on all four SyncKit signatures, so dropping it at one of
+  the three forwarding sites compiled and passed. The defaults are gone; every caller states it.
+- **F3:** stale headers (HealthAccessSection, HealthKitPermissionView, AppEnvironment) no longer
+  name the activity detail's request or `requestWrite(for:)`.
+- **F4:** `shareAndReadRequest` pairs a route with the workout type itself (`readableAlone`), so a
+  later caller can't crash the launch check before RootView's guard.
+  `aRouteIsRequestedWithItsWorkoutType` pins it (mutation-checked: removing the pairing fails it).
+- **F6/F7:** `requestShareAndRead`'s doc moved onto it; the scan's redundant match and the
+  presence check are gone, and the scan's comment names its blind spot.
+- **F5** (plausible, not taken): opening an activity during the launch catch-up's report could
+  overlap its request. The worst case is a second, no-op request, or a skipped follow-up sync
+  until the next wake, not a cycle or a crash.

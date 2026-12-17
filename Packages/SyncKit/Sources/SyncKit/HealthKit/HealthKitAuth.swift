@@ -102,18 +102,6 @@ public final class HealthKitAuth: Sendable {
         }
     }
 
-    /// Request share AND read authorization in a single system prompt.
-    ///
-    /// Same validation order as the separate calls (every type in both sets
-    /// must resolve before the `isAvailable` gate, before the store call),
-    /// then one `HKHealthStore.requestAuthorization(toShare:read:)`.
-    /// Prefer this whenever a screen needs both halves *now* (onboarding):
-    /// two back-to-back `requestAuthorization` calls present the second
-    /// sheet while the first is still dismissing, which HealthKit's remote
-    /// presentation can reject with a "view is not in the window
-    /// hierarchy" failure. And it is the app's only request (WP-122): a
-    /// one-direction request can change the other direction's answer
-    /// (`requestRead(_:)`).
     /// Whether `sampleType` may appear in a `toShare` authorization set.
     /// HealthKit terminates the app (`NSInvalidArgumentException`, uncatchable)
     /// when a correlation type (Food) is share-requested. The mapping seam only
@@ -196,11 +184,23 @@ public final class HealthKitAuth: Sendable {
         return (toShare, Set(toRead.map { $0 as HKObjectType }))
     }
 
+    /// Request share AND read authorization in a single system prompt.
+    ///
+    /// Same validation order as the separate calls (every type in both sets
+    /// must resolve before the `isAvailable` gate, before the store call),
+    /// then one `HKHealthStore.requestAuthorization(toShare:read:)`.
+    /// Prefer this whenever a screen needs both halves *now* (onboarding):
+    /// two back-to-back `requestAuthorization` calls present the second
+    /// sheet while the first is still dismissing, which HealthKit's remote
+    /// presentation can reject with a "view is not in the window
+    /// hierarchy" failure. And it is the app's only request (WP-122): a
+    /// one-direction request can change the other direction's answer
+    /// (`requestRead(_:)`).
     public func requestShareAndRead(
         share: [GoogleDataType],
         read: [GoogleDataType],
         includingWorkoutShare: Bool = false,
-        extraRead: Set<HKSampleType> = []
+        extraRead: Set<HKSampleType>
     ) async throws(HealthKitAuthError) {
         let (toShare, toRead) = try shareAndReadRequest(
             share: share, read: read, includingWorkoutShare: includingWorkoutShare, extraRead: extraRead
@@ -227,7 +227,7 @@ public final class HealthKitAuth: Sendable {
         share: [GoogleDataType],
         read: [GoogleDataType],
         includingWorkoutShare: Bool = false,
-        extraRead: Set<HKSampleType> = []
+        extraRead: Set<HKSampleType>
     ) async throws(HealthKitAuthError) -> Bool {
         let (toShare, toRead) = try shareAndReadRequest(
             share: share, read: read, includingWorkoutShare: includingWorkoutShare, extraRead: extraRead
@@ -248,7 +248,7 @@ public final class HealthKitAuth: Sendable {
         share: [GoogleDataType],
         read: [GoogleDataType],
         includingWorkoutShare: Bool = false,
-        extraRead: Set<HKSampleType> = []
+        extraRead: Set<HKSampleType>
     ) async throws(HealthKitAuthError) -> HealthAccessReport {
         let (toShare, toRead) = try shareAndReadRequest(
             share: share, read: read, includingWorkoutShare: includingWorkoutShare, extraRead: extraRead
@@ -317,12 +317,14 @@ public final class HealthKitAuth: Sendable {
     /// type first (same order as the separate calls). `extraRead` is read
     /// access for HealthKit types no `GoogleDataType` maps to (the activity
     /// detail's workout metrics and routes, WP-122): asked in the same sheet,
-    /// never in a request of their own (see `requestRead(_:)`).
+    /// never in a request of their own (see `requestRead(_:)`). No default:
+    /// every caller states it, so the sheet, the launch check and the report
+    /// can't drift apart by one of them forgetting it (WP-122 review F2).
     func shareAndReadRequest(
         share: [GoogleDataType],
         read: [GoogleDataType],
         includingWorkoutShare: Bool,
-        extraRead: Set<HKSampleType> = []
+        extraRead: Set<HKSampleType>
     ) throws(HealthKitAuthError) -> (toShare: Set<HKSampleType>, toRead: Set<HKObjectType>) {
         var shareTypes = try resolveSampleTypes(for: share)
         if includingWorkoutShare {
@@ -340,6 +342,10 @@ public final class HealthKitAuth: Sendable {
             readTypes.formUnion(HealthKitWriter.workoutShareTypes)
         }
         readTypes.formUnion(extraRead)
+        // A route without its workout type raises an uncatchable exception
+        // (`readableAlone`); RootView's launch check would hit it before its
+        // crash guard, at every launch (WP-122 review F4).
+        readTypes = Set(readTypes.flatMap { Self.readableAlone($0).compactMap { $0 as? HKSampleType } })
         if read.contains(.heartRateVariability) {
             // HRV is read in both statistics (WP-95): the RMSSD type it
             // resolves to is HealthLoom's own, Apple Watch saves SDNN.

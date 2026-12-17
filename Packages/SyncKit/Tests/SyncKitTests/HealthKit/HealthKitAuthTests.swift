@@ -38,7 +38,7 @@ import Testing
     @Test func requestShareAndReadThrowsNoHealthKitMappingForBadShareType() async {
         let auth = HealthKitAuth()
         await #expect {
-            try await auth.requestShareAndRead(share: [.electrocardiogram], read: [.steps])
+            try await auth.requestShareAndRead(share: [.electrocardiogram], read: [.steps], extraRead: [])
         } throws: { error in
             guard case .noHealthKitMapping(.electrocardiogram) = error as? HealthKitAuthError else {
                 return false
@@ -50,7 +50,7 @@ import Testing
     @Test func requestShareAndReadThrowsNoHealthKitMappingForBadReadType() async {
         let auth = HealthKitAuth()
         await #expect {
-            try await auth.requestShareAndRead(share: [.steps], read: [.activityLevel])
+            try await auth.requestShareAndRead(share: [.steps], read: [.activityLevel], extraRead: [])
         } throws: { error in
             guard case .noHealthKitMapping(.activityLevel) = error as? HealthKitAuthError else {
                 return false
@@ -63,7 +63,7 @@ import Testing
         let auth = HealthKitAuth()
         guard !auth.isAvailable else { return }
         await #expect {
-            try await auth.requestShareAndRead(share: HealthKitAuth.p0WriteTypes, read: [.steps])
+            try await auth.requestShareAndRead(share: HealthKitAuth.p0WriteTypes, read: [.steps], extraRead: [])
         } throws: { error in
             guard case .healthDataUnavailable = error as? HealthKitAuthError else { return false }
             return true
@@ -172,7 +172,8 @@ import Testing
         let (toShare, toRead) = try auth.shareAndReadRequest(
             share: [.steps, .respiratoryRateSleepSummary, .food],
             read: [.exercise],
-            includingWorkoutShare: true
+            includingWorkoutShare: true,
+            extraRead: []
         )
         let shareIDs = Set(toShare.map(\.identifier))
         #expect(shareIDs.contains(HKQuantityTypeIdentifier.distanceSwimming.rawValue))
@@ -202,12 +203,26 @@ import Testing
         ])
     }
 
+    // catches (WP-122 review F4): a workout route requested without its
+    // workout type -- HealthKit raises an uncatchable exception, and the
+    // launch check runs it before RootView's crash guard, so every launch
+    // would crash.
+    @Test func aRouteIsRequestedWithItsWorkoutType() throws {
+        let (_, toRead) = try HealthKitAuth().shareAndReadRequest(
+            share: [], read: [], includingWorkoutShare: false, extraRead: [HKSeriesType.workoutRoute()]
+        )
+        #expect(Set(toRead.map(\.identifier)) == [
+            HKSeriesType.workoutRoute().identifier, HKObjectType.workoutType().identifier,
+        ])
+    }
+
     // catches (WP-95): Apple Watch HRV going unread once HealthLoom's own
     // HRV moved to the RMSSD type -- the SDNN read grant used to ride on
     // the write type -- or RMSSD share-requested without its read.
     @Test func hrvIsReadInBothStatistics() throws {
         let (toShare, toRead) = try HealthKitAuth().shareAndReadRequest(
-            share: [.heartRateVariability], read: [.heartRateVariability], includingWorkoutShare: false
+            share: [.heartRateVariability], read: [.heartRateVariability], includingWorkoutShare: false,
+            extraRead: []
         )
         let rmssd = "HKQuantityTypeIdentifierHeartRateVariabilityRMSSD"
         #expect(Set(toShare.map(\.identifier)) == [rmssd])
@@ -220,7 +235,7 @@ import Testing
     @Test func launchCheckAsksNothingWhenHealthDataIsUnavailable() async throws {
         let auth = HealthKitAuth()
         guard !auth.isAvailable else { return } // only meaningful on the gated test host
-        #expect(try await auth.needsShareAndReadRequest(share: [.steps], read: [.steps]) == false)
+        #expect(try await auth.needsShareAndReadRequest(share: [.steps], read: [.steps], extraRead: []) == false)
     }
 
     @Test func partitionExcludesCorrelationFromBothSets() throws {

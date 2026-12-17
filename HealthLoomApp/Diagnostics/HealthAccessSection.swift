@@ -1,11 +1,12 @@
 // HealthAccessSection.swift
 //
 // WP-119: the Sync Log's Apple Health access check. Asks HealthKit, per type,
-// about the exact sets HealthLoom's permission sheet requests and the
-// activity detail's own read request (`SyncPreferences.healthAccessReport`),
-// without showing a sheet. It names the types that would bring the launch
-// catch-up's sheet back -- on the owner's phone, Flights Climbed and
-// Respiratory Rate kept reappearing while Settings showed both allowed.
+// about the exact sets HealthLoom's one permission request asks for
+// (`SyncPreferences.healthAccessReport`), without showing a sheet. It names
+// the types that would bring the launch catch-up's sheet back -- on the
+// owner's phone it found Flights Climbed and Respiratory Rate, whose write
+// permission the activity detail's separate read request kept undoing
+// (fixed by WP-122's single request).
 // Runs only when tapped: a type's status costs one HealthKit call, about
 // fifty per check. Above it, the report the launch catch-up saved the last
 // time it showed the sheet (`LaunchHealthSheetRecord`, review F1).

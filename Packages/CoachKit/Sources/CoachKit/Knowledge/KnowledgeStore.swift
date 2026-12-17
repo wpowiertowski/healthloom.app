@@ -22,8 +22,11 @@ import SyncKit
 @MainActor
 public final class KnowledgeStore {
     /// The exact `GoogleDataType` read set WP-19 step 1 specifies (steps,
-    /// resting HR, HRV, sleep, workouts) -- passed to `HealthKitAuth
-    /// .requestRead(_:)` by `requestReadAuthorization()`. Deliberately
+    /// resting HR, HRV, sleep, workouts). Read access comes from the app's
+    /// one Apple Health request (`SyncPreferences.healthSharingRequest`,
+    /// WP-122), which an app test keeps a superset of this list -- the
+    /// store never asks on its own: a read-only request can change the
+    /// write answer of a type HealthLoom also writes. Deliberately
     /// excludes the four `.localOnly` types (Active Zone Minutes, Active
     /// Minutes, ECG, Irregular Rhythm Notification): those come from
     /// `LocalSample`/SwiftData, not a HealthKit read, so they need no HK
@@ -159,29 +162,6 @@ public final class KnowledgeStore {
         self.healthKitAuth = healthKitAuth
         self.calendar = calendar
         self.watchPriority = watchPriority
-    }
-
-    /// Requests HealthKit read authorization for exactly `Self.readDataTypes`
-    /// (WP-19 step 1, via `HealthKitAuth.requestRead(_:)`, WP-06). Safe to
-    /// call repeatedly (`HealthKitAuth`'s own documented incremental-call
-    /// contract, HealthKitAuth.swift) -- callers don't need to track whether
-    /// this has run before.
-    ///
-    /// **Not wired to any UI by this WP** (its "Touches" line names only
-    /// `CoachKit`): the app target already owns every other `requestRead`
-    /// call site (onboarding's HealthKit screen, widened once each by
-    /// WP-12b and WP-33) with its own copy explaining *why*; adding this
-    /// read set's prompt there — with equivalent copy — is scope for
-    /// whichever future WP first gives the coach an app-target surface
-    /// (WP-25's Chat UI is the next candidate). Until then this method
-    /// exists and is called by nothing; `refresh()` still functions and
-    /// degrades gracefully (see its doc comment) because HealthKit read
-    /// denial is invisible regardless (HealthKitAuth.swift's documented
-    /// rule) — un-requested and denied authorization look identical to a
-    /// query, so there is no broken intermediate state, only fewer signals
-    /// until the prompt exists.
-    public func requestReadAuthorization() async throws(HealthKitAuthError) {
-        try await healthKitAuth.requestRead(Self.readDataTypes)
     }
 
     /// Re-derives every `ProfileField` from HealthKit + `LocalSample` and
