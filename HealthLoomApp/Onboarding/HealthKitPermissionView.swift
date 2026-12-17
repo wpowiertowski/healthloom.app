@@ -1,13 +1,13 @@
 // HealthKitPermissionView.swift
 //
-// WP-10 (implementation-plan.md): onboarding step 2 of 4 -- calls
-// `HealthKitAuth.requestWrite(for:)` for the P0 types (steps, heart rate,
-// weight, sleep) and handles both the HK-unavailable state (architecture.md
+// WP-10 (implementation-plan.md): onboarding step 2 of 4 -- asks Apple
+// Health through the app's one request (`SyncPreferences
+// .requestHealthSharing`, WP-122) and handles both the HK-unavailable state (architecture.md
 // §6: "HealthKit write denied" row's sibling case, `isHealthDataAvailable()
 // == false`, e.g. an iPad) and generic request failures.
 //
 // Real API discovered here (progress.md's WP-06 entry, `HealthKitAuth
-// .swift`): `requestWrite(for:)` throws typed `HealthKitAuthError` and
+// .swift`): the request throws typed `HealthKitAuthError` and
 // never reports *per-type* denial itself -- HealthKit resolves the
 // completion handler once the system sheet is dismissed regardless of which
 // individual toggles the user left on/off. Per-type write denial is only

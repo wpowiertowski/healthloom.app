@@ -12,9 +12,10 @@
 // Real API shapes discovered while writing this file -- see progress.md's
 // WP-10 entry for the full account of what the plan's illustrative sketches
 // got right/wrong:
-//   - `HealthKitAuth` (SyncKit) exposes `isAvailable` / `requestWrite(for:)`
-//     / `writeStatus(for:)` / the static `p0WriteTypes` constant -- used
-//     directly instead of re-deriving the P0 set.
+//   - `HealthKitAuth` (SyncKit) exposes `isAvailable` / `writeStatus(for:)`
+//     / the static `p0WriteTypes` constant -- used directly instead of
+//     re-deriving the P0 set. Every Apple Health request goes through
+//     `SyncPreferences.requestHealthSharing` (WP-122).
 //   - `SyncEngine.syncAll(types:)` returns `[SyncOutcome]` and never throws
 //     -- every per-type failure becomes an `.error` `SyncOutcome`, not a
 //     thrown error, so onboarding/dashboard code never needs a catch here.

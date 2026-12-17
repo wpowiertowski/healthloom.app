@@ -9,7 +9,10 @@
 // (`statusForAuthorizationRequest == .shouldRequest`). On the owner's phone it
 // kept raising a sheet for Flights Climbed and Respiratory Rate although both
 // were allowed in Settings. One status for the whole set can't say which type
-// HealthKit counts as unasked; one entry per type can.
+// HealthKit counts as unasked; one entry per type can. It found the cause
+// (WP-122): the activity detail's own read-only request for those two types
+// turned their write permission to "not allowed". The app now asks in one
+// request, so the report covers that request alone.
 
 import Foundation
 
@@ -36,32 +39,20 @@ nonisolated public struct HealthAccessEntry: Sendable, Equatable, Identifiable {
         case unknown
     }
 
-    /// Which of HealthLoom's two permission requests asks for the type: the
-    /// sheet (onboarding, Settings, the launch catch-up) or the activity
-    /// detail's own read request (`ActivityDetailProvider.readTypes`).
-    /// Review F3: a type the sheet asks to write but only the detail asks to
-    /// read (Flights Climbed, Respiratory Rate) is the lead suspect.
-    public enum Request: String, Sendable, Equatable {
-        case sheet
-        case activityDetail
-    }
-
     /// HealthKit's identifier, e.g. `HKQuantityTypeIdentifierFlightsClimbed`.
     public let typeIdentifier: String
     public let access: Access
     public let permission: Permission
     public let wouldAsk: WouldAsk
-    public let request: Request
 
-    init(typeIdentifier: String, access: Access, permission: Permission, wouldAsk: WouldAsk, request: Request = .sheet) {
+    init(typeIdentifier: String, access: Access, permission: Permission, wouldAsk: WouldAsk) {
         self.typeIdentifier = typeIdentifier
         self.access = access
         self.permission = permission
         self.wouldAsk = wouldAsk
-        self.request = request
     }
 
-    public var id: String { "\(request.rawValue):\(access.rawValue):\(typeIdentifier)" }
+    public var id: String { "\(access.rawValue):\(typeIdentifier)" }
 
     /// Worth showing: HealthKit would ask about it, has no answer for it,
     /// can't say (review F2: an unknown is not "answered"), or reports a
@@ -70,12 +61,11 @@ nonisolated public struct HealthAccessEntry: Sendable, Equatable, Identifiable {
         wouldAsk != .no || permission == .notAsked || permission == .denied
     }
 
-    /// Could raise the launch sheet: in the sheet's own request, and
-    /// HealthKit would ask about it or has no answer for it. A denied write,
-    /// an unknown, or an activity-detail type is worth showing but can't
-    /// (review N1), so the verdict reads only these.
+    /// Could raise the launch sheet: HealthKit would ask about it or has no
+    /// answer for it. A denied write or an unknown is worth showing but
+    /// can't (review N1), so the verdict reads only these.
     public var couldRaiseLaunchSheet: Bool {
-        request == .sheet && (wouldAsk == .yes || permission == .notAsked)
+        wouldAsk == .yes || permission == .notAsked
     }
 
     /// The case the report exists for: the user allowed the type, yet
@@ -134,7 +124,7 @@ nonisolated public struct HealthAccessEntry: Sendable, Equatable, Identifiable {
 
     /// One line for the Sync Log.
     public var summary: String {
-        let direction = (access == .write ? "write" : "read") + (request == .activityDetail ? ", activity detail" : "")
+        let direction = access == .write ? "write" : "read"
         if allowedButStillAsked {
             return "\(displayName) (\(direction)): allowed, but Apple Health would still ask"
         }
@@ -162,12 +152,11 @@ nonisolated public struct HealthAccessReport: Sendable, Equatable {
         self.entries = entries
     }
 
-    /// The types worth showing: allowed-but-asked first, then the sheet's
-    /// request before the activity detail's, writes before reads, by name.
+    /// The types worth showing: allowed-but-asked first, then writes before
+    /// reads, by name.
     public var needingAttention: [HealthAccessEntry] {
         entries.filter(\.needsAttention).sorted { lhs, rhs in
             if lhs.allowedButStillAsked != rhs.allowedButStillAsked { return lhs.allowedButStillAsked }
-            if lhs.request != rhs.request { return lhs.request == .sheet }
             if lhs.access != rhs.access { return lhs.access == .write }
             return lhs.displayName < rhs.displayName
         }

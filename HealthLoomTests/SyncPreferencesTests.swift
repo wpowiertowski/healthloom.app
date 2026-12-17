@@ -13,8 +13,9 @@ import Testing
 import Foundation
 import GoogleHealthClient
 import HealthKit
-@testable import HealthLoom
+import CoachKit
 import CoreModel
+@testable import HealthLoom
 import SyncKit
 
 @Suite("SyncPreferences - pure functions")
@@ -250,6 +251,40 @@ struct ManualSyncTypesTests {
         // uses must not break this; removals do.
         #expect(readRefs >= 2)
         #expect(requestRefs >= 3)
+    }
+
+    // catches (WP-122): a second Apple Health request coming back. The
+    // activity detail's read-only request turned Flights Climbed's and
+    // Respiratory Rate's write permission -- asked in the sheet -- to "not
+    // allowed", so the sheet returned after every build. Every request goes
+    // through `requestHealthSharing`, both directions at once; nothing in
+    // the app asks for one direction alone or calls HealthKit's request
+    // itself. (A call split across lines after `(` would slip past the
+    // plain-text match; none exists, and the review would catch one.)
+    @Test func theAppAsksAppleHealthThroughOneRequest() throws {
+        var requestSites: [String] = []
+        for source in try scanSources(in: "HealthLoomApp") {
+            for banned in [".requestRead(", ".requestWrite(", "requestAuthorization(toShare"] {
+                #expect(!source.code.contains(banned), "\(source.file) calls \(banned)")
+            }
+            if source.code.contains(".requestShareAndRead(") {
+                requestSites.append(source.file)
+            }
+        }
+        #expect(requestSites.map { URL(fileURLWithPath: $0).lastPathComponent } == ["SyncPreferences.swift"])
+    }
+
+    // catches (WP-122): the activity detail's reads left out of the one
+    // request, so opening an activity would need a sheet of its own.
+    @Test func theOneRequestCarriesTheActivityDetailsReads() {
+        #expect(SyncPreferences.healthSharingRequest.extraRead == ActivityDetailProvider.readTypes)
+    }
+
+    // catches (WP-122 review F1): the coach's profile reading a type the one
+    // request never asks to read -- it would read nothing, and the fix
+    // would be tempted back to a read-only request of its own.
+    @Test func theOneRequestCoversTheCoachsReads() {
+        #expect(Set(KnowledgeStore.readDataTypes).isSubset(of: Set(SyncPreferences.healthSharingRequest.read)))
     }
 
     @Test func readSetCoversTopWeightedSignals() {

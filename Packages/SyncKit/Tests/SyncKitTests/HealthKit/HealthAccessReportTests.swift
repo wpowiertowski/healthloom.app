@@ -11,10 +11,9 @@ import Testing
 @Suite struct HealthAccessReportTests {
     private func entry(
         _ identifier: String, _ access: HealthAccessEntry.Access,
-        _ permission: HealthAccessEntry.Permission, _ wouldAsk: HealthAccessEntry.WouldAsk,
-        _ request: HealthAccessEntry.Request = .sheet
+        _ permission: HealthAccessEntry.Permission, _ wouldAsk: HealthAccessEntry.WouldAsk
     ) -> HealthAccessEntry {
-        HealthAccessEntry(typeIdentifier: identifier, access: access, permission: permission, wouldAsk: wouldAsk, request: request)
+        HealthAccessEntry(typeIdentifier: identifier, access: access, permission: permission, wouldAsk: wouldAsk)
     }
 
     // catches (review F4): the report naming a type differently from Apple
@@ -34,26 +33,25 @@ import Testing
     }
 
     // catches: the case the check exists for -- allowed in Settings, yet
-    // HealthKit would still raise a sheet -- missed or listed below other
-    // types; a read listed before a write (the sheet's read, "Blood Oxygen",
-    // sorts before the write, "Weight", by name, so only the writes-first
-    // rule orders them -- review F6); the activity detail's read listed
-    // before the sheet's ("Active Energy" sorts before "Blood Oxygen", so
-    // only the sheet-first rule orders them -- review N3); or a settled
-    // type listed.
+    // HealthKit would still raise a sheet -- listed below other types (the
+    // allowed one, "Weight", sorts after "Respiratory Rate" by name, so only
+    // the allowed-first rule orders them); a read listed before a write
+    // ("Blood Oxygen" sorts before both writes by name, so only the
+    // writes-first rule orders it -- review F6); reads out of name order
+    // ("Active Energy" before "Blood Oxygen"); or a settled type listed.
     @Test func theOrderPutsTheSuspectsFirstAndLeavesSettledTypesOut() {
         let report = HealthAccessReport(wholeRequestWouldAsk: .yes, entries: [
             entry("HKQuantityTypeIdentifierStepCount", .write, .allowed, .no),
-            entry("HKQuantityTypeIdentifierActiveEnergyBurned", .read, .hidden, .yes, .activityDetail),
             entry("HKQuantityTypeIdentifierOxygenSaturation", .read, .hidden, .yes),
-            entry("HKQuantityTypeIdentifierBodyMass", .write, .notAsked, .yes),
-            entry("HKQuantityTypeIdentifierRespiratoryRate", .write, .allowed, .yes),
+            entry("HKQuantityTypeIdentifierActiveEnergyBurned", .read, .hidden, .yes),
+            entry("HKQuantityTypeIdentifierRespiratoryRate", .write, .notAsked, .yes),
+            entry("HKQuantityTypeIdentifierBodyMass", .write, .allowed, .yes),
         ])
         #expect(report.needingAttention.map(\.id) == [
-            "sheet:write:HKQuantityTypeIdentifierRespiratoryRate",
-            "sheet:write:HKQuantityTypeIdentifierBodyMass",
-            "sheet:read:HKQuantityTypeIdentifierOxygenSaturation",
-            "activityDetail:read:HKQuantityTypeIdentifierActiveEnergyBurned",
+            "write:HKQuantityTypeIdentifierBodyMass",
+            "write:HKQuantityTypeIdentifierRespiratoryRate",
+            "read:HKQuantityTypeIdentifierActiveEnergyBurned",
+            "read:HKQuantityTypeIdentifierOxygenSaturation",
         ])
         #expect(report.settledCount == 1)
         #expect(report.needingAttention.first?.allowedButStillAsked == true)
@@ -84,18 +82,16 @@ import Testing
     }
 
     // catches (review N1): a type that can't raise the launch sheet -- a
-    // write the user turned off, one HealthKit can't answer for, or the
-    // activity detail's read -- taken as its cause, which hid the "no single
-    // type explains it" case for anyone who denied a type or never opened
-    // an activity.
-    @Test func onlyTheSheetsOwnSuspectsDecideTheVerdict() {
+    // write the user turned off, or one HealthKit can't answer for -- taken
+    // as its cause, which hid the "no single type explains it" case for
+    // anyone who denied a type.
+    @Test func onlyTypesThatWouldAskDecideTheVerdict() {
         let report = HealthAccessReport(wholeRequestWouldAsk: .yes, entries: [
             entry("HKQuantityTypeIdentifierHeight", .write, .denied, .no),
             entry("HKQuantityTypeIdentifierBodyFatPercentage", .read, .hidden, .unknown),
-            entry("HKQuantityTypeIdentifierFlightsClimbed", .read, .hidden, .yes, .activityDetail),
         ])
         #expect(report.verdict == .onlyTogether)
-        #expect(report.needingAttention.count == 3)
+        #expect(report.needingAttention.count == 2)
         #expect(report.text.contains("1 type couldn't be checked."))
     }
 
