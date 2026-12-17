@@ -341,7 +341,7 @@ jobs:
   app:
     name: xcodebuild build test (HealthLoom scheme)
     # The app targets iOS 27, which needs Xcode 27's SDK. That ships only on
-    # GitHub's `xcode-27` image (arm64, macOS 26; still labelled preview),
+    # GitHub's `xcode-27` image (arm64, macOS 27; still labelled preview),
     # not on macos-26 -- see the toolchain note on `env` above. Once Xcode 27
     # lands on the regular image, move this job and the package job back
     # there together (WP-38 toolchain-finalization checklist item). WP-110:

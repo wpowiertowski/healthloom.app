@@ -12,40 +12,50 @@
 # (`build-mode: none`), so it runs on ubuntu-latest. Swift is a MANUAL
 # build, not autobuild:
 #   CodeQL traces a Swift build by injecting its tracer into every process
-#   the build spawns. On macOS 27 that fails for the system's arm64e-only
-#   binaries -- SwiftPM's /usr/bin/sandbox-exec for package manifests and
-#   plugins, the compiler's sandboxed macro plugins -- with "posix_spawn
-#   error: Bad CPU type in executable (86)". It failed that way on
-#   GitHub's xcode-27 image from 2026-09-21 (the suspension below, PR #53)
-#   and on the Mac mini (run 49978342023, 2026-12-17). CodeQL 2.27.3's
-#   release notes call autobuild and manual builds unsupported on macOS 27;
-#   there is no fixed release yet.
-#   The workaround is to spawn no sandbox while traced: resolve packages
-#   before `init` (outside the tracer), then build with SwiftPM's manifest
-#   and plugin sandboxes and the compiler's plugin sandbox off. Those
-#   sandboxes guard against hostile package code; the only remote package
-#   is pinned in Package.resolved, and the same sources build sandboxed in
-#   ci.yml. Drop the flags once a CodeQL release traces macOS 27 builds.
+#   the build spawns. Under Xcode 27 (on macOS 27, or on macOS 26 with
+#   Xcode 27 selected) that fails for system binaries the tracer can't
+#   re-spawn -- SwiftPM's /usr/bin/sandbox-exec, which evaluates every
+#   package manifest, ours included -- with "posix_spawn error: Bad CPU
+#   type in executable (86)". It failed that way on GitHub's xcode-27 image
+#   from 2026-09-21 (the suspension, PR #53) and on the Mac mini (run
+#   49978342023, 2026-12-17). CodeQL 2.27.3's release notes call traced
+#   builds unsupported in both setups; no release has fixed it (2.27.7).
+#   The workaround is to spawn no sandbox while traced. The manifest
+#   sandbox flag is the one that matters: xcodebuild re-evaluates every
+#   manifest on each run, so resolving packages first does not keep
+#   manifests out of the trace -- it only keeps the remote fetch out and
+#   resolves from Package.resolved alone. The plugin-execution flag covers
+#   package plugins (none today) and `-disable-sandbox` the compiler's
+#   macro plugins (@Observable, @Model, #Predicate). Run 49987505014 built
+#   and analyzed with these flags. Drop the flags once a CodeQL release supports
+#   traced Xcode 27 builds.
+#   What the sandboxes guarded: package and macro code reaching the network
+#   or writing files during the build. The local packages are first-party
+#   (whoever can change them can change this file), the one remote package
+#   is pinned by revision in Package.resolved and resolution is disabled,
+#   and fork code never reaches this job's copy of the workflow (a fork's
+#   run uses its own, behind route-macos.yml's controls). The checkout
+#   keeps no credentials, so build code can't read a token from .git.
 #
 # CodeQL's build is not a gate build (ci.yml's is), so it carries none of
 # AGENTS.md §1's warning flags; it suppresses nothing either.
 
 name: CodeQL
 
-# SUSPENDED 2026-09-26 (owner decision, PR #53): manual runs only, until
-# a manual run's Swift analysis passes. Then put back the triggers below
-# and delete this note. Restoring `pull_request` is safe with the Mac: a
-# fork's run waits for a maintainer's approval, and the Mac's job guard
-# refuses fork jobs before their first step (route-macos.yml lists the
-# controls; its routing is only a default). Restored `schedule` runs stay
-# on `xcode-27` by design: schedule is outside route-macos.yml's trusted
-# events.
-#
-#   push:         branches [main], paths-ignore '**/*.md'
-#   pull_request: branches [main], paths-ignore '**/*.md'
-#   schedule:     cron '0 6 * * 1'  (weekly, the default-setup cadence)
-
+# WP-121 restores the push and pull_request triggers suspended on
+# 2026-09-26 (PR #53). `pull_request` is safe with the Mac: a fork's run
+# waits for a maintainer's approval, and the Mac's job guard refuses fork
+# jobs before their first step (route-macos.yml lists the controls; its
+# routing is only a default). No weekly `schedule`: it is outside
+# route-macos.yml's trusted events, so it would run on GitHub's `xcode-27`
+# image, where this build is untried.
 on:
+  push:
+    branches: [main]
+    paths-ignore: ['**/*.md']
+  pull_request:
+    branches: [main]
+    paths-ignore: ['**/*.md']
   workflow_dispatch:
 
 permissions:
@@ -92,6 +102,9 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v5
+        with:
+          # Nothing after checkout needs git auth (header: sandboxes).
+          persist-credentials: false
 
       - name: Select Xcode ${{ env.XCODE_VERSION }}
         # Select explicitly (same rationale as ci.yml's app job): the
@@ -102,8 +115,9 @@ jobs:
         run: xcodebuild -version
 
       - name: Resolve packages (before the tracer)
-        # From the committed Package.resolved only, as Xcode Cloud and
-        # ci.yml resolve it.
+        # Keeps the remote fetch out of the trace (manifests are evaluated
+        # again under it; header), from the committed Package.resolved
+        # only, as Xcode Cloud and ci.yml resolve it.
         run: |
           set -euo pipefail
           xcodebuild -resolvePackageDependencies \
@@ -120,15 +134,16 @@ jobs:
           build-mode: manual
 
       - name: Build for CodeQL
-        # No sandbox spawns under the tracer (header, WP-121). No signing:
-        # nothing is installed. Compilation caching off so every file is
-        # compiled (and so extracted), as autobuild does.
+        # No sandbox spawns under the tracer (header, WP-121). Generic iOS:
+        # arm64 only, the SDK autobuild used. No signing: nothing is
+        # installed. Compilation caching off so every file is compiled (and
+        # so extracted), as autobuild does.
         run: |
           set -euo pipefail
           xcodebuild build \
             -project HealthLoom.xcodeproj \
             -scheme HealthLoom \
-            -destination 'generic/platform=iOS Simulator' \
+            -destination 'generic/platform=iOS' \
             -disableAutomaticPackageResolution \
             -clonedSourcePackagesDirPath "$RUNNER_TEMP/codeql/SourcePackages" \
             -derivedDataPath "$RUNNER_TEMP/codeql/DerivedData" \
