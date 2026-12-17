@@ -316,9 +316,13 @@ struct SettingsView: View {
                         .accessibilityIdentifier("settings.tips.header")
                     ThemedPanel {
                         // WP-124: LumiVault's look -- an introduction, then
-                        // one row per tier (TipJarViews.swift).
-                        TipJarIntro()
-                        ThemedRowDivider()
+                        // one row per tier (TipJarViews.swift). No ask when
+                        // there's nothing to tap (review F2: a past tipper
+                        // with an empty catalogue sees only the thanks).
+                        if slot != .noProducts {
+                            TipJarIntro()
+                            ThemedRowDivider()
+                        }
                         if appEnvironment.tipStore.tipCount > 0 {
                             Text("Thanks for supporting HealthLoom — \(appEnvironment.tipStore.tipCount) tip\(appEnvironment.tipStore.tipCount == 1 ? "" : "s") so far!")
                                 .font(Theme.font(Theme.Step.caption, .regular, relativeTo: .footnote))

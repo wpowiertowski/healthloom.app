@@ -85,7 +85,8 @@ struct SettingsSnapshotTests {
     }
 
     // WP-124: the Tip Jar in LumiVault's style -- the introduction and the
-    // four tiers, prices in their capsules -- legible from XS to AXXXL.
+    // four tiers, prices in their capsules -- legible from XS to AXXXL, and
+    // at XXXL, the largest size that keeps the side-by-side row (review F7).
     @Test("tip jar across appearance and content size")
     @MainActor
     func tipJar() {
@@ -105,6 +106,7 @@ struct SettingsSnapshotTests {
         }
         let sizes: [(String, ContentSizeCategory)] = [
             ("XS", .extraSmall),
+            ("XXXL", .extraExtraExtraLarge),
             ("AXXXL", .accessibilityExtraExtraExtraLarge),
         ]
         for scheme in [ColorScheme.light, .dark] {

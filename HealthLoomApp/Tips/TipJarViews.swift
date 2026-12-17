@@ -10,13 +10,17 @@ import SwiftUI
 
 /// The panel's first row: what a tip is for.
 struct TipJarIntro: View {
+    /// Scales with Dynamic Type, so the cup stays the section's largest
+    /// symbol at accessibility sizes (review F3).
+    @ScaledMetric(relativeTo: .title) private var cupSize: CGFloat = 30
+
     static let title = "Support HealthLoom"
     static let message = "HealthLoom is built with care as an independent app. If it helps you keep your health data in one place, consider leaving a tip to support ongoing development."
 
     var body: some View {
         VStack(spacing: 8) {
             Image(systemName: "cup.and.saucer.fill")
-                .font(.system(size: 30))
+                .font(.system(size: cupSize))
                 .foregroundStyle(Theme.accent)
                 .accessibilityHidden(true)
             Text(Self.title)
@@ -51,6 +55,9 @@ struct TipTierRow: View {
     let purchase: () -> Void
 
     @Environment(\.dynamicTypeSize) private var typeSize
+    /// One width for every tier's symbol, scaled with the text, so the
+    /// names line up whatever the symbol's shape.
+    @ScaledMetric(relativeTo: .title2) private var symbolWidth: CGFloat = 32
 
     var body: some View {
         Button(action: purchase) {
@@ -89,7 +96,7 @@ struct TipTierRow: View {
         Image(systemName: tier.symbol)
             .font(.title2)
             .foregroundStyle(Theme.accent)
-            .frame(minWidth: 32)
+            .frame(width: symbolWidth)
             .accessibilityHidden(true)
     }
 

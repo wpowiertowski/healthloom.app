@@ -7,7 +7,7 @@
 // purchase lane is impossible until Apple fixes the framework. What IS
 // proven here, all live and hermetic:
 // - the committed Tips.storekit config contracts the tier IDs, the
-//   Consumable type, and the 0.99/2.99/6.99 prices (parsed from the file
+//   Consumable type, the 0.99/2.99/6.99/14.99 prices and the descriptions (parsed from the file
 //   in the test bundle) — PLUS one raw-literal canary (round-2 item 9)
 //   so an enum+fixture drift that defeats every derived assertion still
 //   fails here;
@@ -115,6 +115,12 @@ struct TipStoreTests {
             #expect(TipProductID(rawValue: id) != nil, "config ID not in TipProductID: \(id)")
             seen[id] = try #require(product["displayPrice"] as? String)
             #expect(product["type"] as? String == "Consumable")
+            // WP-124 review F4: the fixture's description is the App Store
+            // copy, and the app shows `thanks` -- one line per tier.
+            let localizations = try #require(product["localizations"] as? [[String: Any]])
+            for localization in localizations {
+                #expect(localization["description"] as? String == TipProductID(rawValue: id)?.thanks)
+            }
         }
         #expect(Set(seen.keys) == Set(TipProductID.allCases.map(\.rawValue)))
         #expect(seen == [

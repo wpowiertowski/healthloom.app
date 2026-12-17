@@ -9434,3 +9434,20 @@ Tests:
 
 TipStoreTests and SettingsSnapshotTests: 29 pass with zero warnings. Preview for the owner:
 https://claude.ai/artifact/ThygghznBk68RLrW8PfbMp
+
+**Review round 1** (F1–F4, F6 and F7 taken):
+- **F1 (blocker):** the project was regenerated before the snapshots were recorded, so the
+  committed project lacked the four PNG resources and the drift job would fail. Regenerated
+  after recording and committed (now six PNGs).
+- **F2:** the intro asked for a tip even with nothing to buy (a past tipper, empty catalogue).
+  It shows only when tiers, a spinner or an error follow.
+- **F3:** the intro cup is a `@ScaledMetric`, so it stays the section's largest symbol at
+  accessibility sizes. The rows' symbol column is one scaled width, so names line up whatever
+  the symbol's shape (seen at XXXL).
+- **F4:** `configContract` asserts each fixture description equals the tier's `thanks`: the
+  fixture is the App Store copy, so the owner enters `thanks` as each product's description.
+- **F6:** the TipStoreTests header names four prices.
+- **F7:** an XXXL snapshot covers the tightest side-by-side layout.
+- **F5** (not taken, unreachable): the view drops a product whose ID isn't a tier, which
+  `Product.products(for:)` never returns. Exposing typed tiers from `TipStore` can wait for
+  that file's next change.
