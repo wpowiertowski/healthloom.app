@@ -140,8 +140,17 @@ nonisolated public protocol BackfillHorizonRecordStore: Sendable {
     /// header for the same rationale applied there.
     nonisolated func completedHorizon(for type: GoogleDataType) -> BackfillHorizon?
     /// Records that `type`'s backfill has fully completed `horizon`, or
-    /// clears the record when `nil` (`BackfillCoordinator.restartHistory`).
+    /// clears the record when `nil` (a chunk applying a pending restart).
     nonisolated func setCompletedHorizon(_ horizon: BackfillHorizon?, for type: GoogleDataType)
+    /// Whether `type`'s history is to be walked again from the start
+    /// (`BackfillCoordinator.restartHistory`), not yet applied. Kept here,
+    /// outside SwiftData, because a restart can't safely write the cursor
+    /// itself: whoever holds the type's `SyncState` row at that moment (a
+    /// chunk, an incremental sync) saves its own copy over the change. The
+    /// next chunk applies it under its claim, when nobody else holds the
+    /// row. Survives a relaunch like the completed record.
+    nonisolated func isRestartPending(for type: GoogleDataType) -> Bool
+    nonisolated func setRestartPending(_ pending: Bool, for type: GoogleDataType)
 }
 
 /// Production store: one `UserDefaults` key per type, namespaced under
@@ -174,6 +183,22 @@ nonisolated public final class UserDefaultsBackfillHorizonRecordStore: BackfillH
             defaults.set(horizon.rawValue, forKey: k)
         } else {
             defaults.removeObject(forKey: k)
+        }
+    }
+
+    private func restartKey(for type: GoogleDataType) -> String {
+        "com.healthloom.backfill.restartPending.\(type.rawValue)"
+    }
+
+    public func isRestartPending(for type: GoogleDataType) -> Bool {
+        defaults.bool(forKey: restartKey(for: type))
+    }
+
+    public func setRestartPending(_ pending: Bool, for type: GoogleDataType) {
+        if pending {
+            defaults.set(true, forKey: restartKey(for: type))
+        } else {
+            defaults.removeObject(forKey: restartKey(for: type))
         }
     }
 }

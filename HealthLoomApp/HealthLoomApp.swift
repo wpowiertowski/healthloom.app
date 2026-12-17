@@ -173,7 +173,7 @@ struct HealthLoomApp: App {
                         try await syncEngine.removeDuplicateWrites(of: type)
                     }
                     await HRVHealthKitMigration.runIfNeeded(
-                        restartHistory: { try await backfill.restartHistory(for: .heartRateVariability) },
+                        restartHistory: { await backfill.restartHistory(for: .heartRateVariability) },
                         deleteLocalRows: { try HRVHealthKitMigration.deleteLocalRows(in: container) }
                     )
                     await HRVRMSSDRepair.runIfNeeded(
@@ -182,7 +182,7 @@ struct HealthLoomApp: App {
                             try await HealthKitWriter().deleteAllAppData(types: [HRVRMSSDRepair.retiredType])
                                 .deletedCounts.values.reduce(0, +)
                         },
-                        restartHistory: { try await backfill.restartHistory(for: .heartRateVariability) }
+                        restartHistory: { await backfill.restartHistory(for: .heartRateVariability) }
                     )
                 }
                 appEnvironment.cloudSyncMonitor.start()

@@ -38,6 +38,18 @@ final class InMemoryBackfillHorizonRecordStore: BackfillHorizonRecordStore, @unc
         defer { lock.unlock() }
         storage[type.rawValue] = horizon
     }
+
+    private nonisolated(unsafe) var pendingRestarts: Set<String> = []
+
+    nonisolated func isRestartPending(for type: GoogleDataType) -> Bool {
+        lock.withLock { pendingRestarts.contains(type.rawValue) }
+    }
+
+    nonisolated func setRestartPending(_ pending: Bool, for type: GoogleDataType) {
+        lock.withLock {
+            if pending { pendingRestarts.insert(type.rawValue) } else { pendingRestarts.remove(type.rawValue) }
+        }
+    }
 }
 
 /// Scriptable `BackfillBusyProbe` -- lets a test mark specific types "busy"

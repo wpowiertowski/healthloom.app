@@ -9685,3 +9685,47 @@ failed. Offline, or with the Google grant gone, that never stopped.
 
 Tests (`BackfillRoundRobinTests`): `roundsThatOnlyFailWaitLongerEachTime`,
 `aRoundThatImportsWaitsTheInterChunkDelay`, `theDelayDoublesFromTheInterChunkDelayUpToItsCap`.
+
+## WP-130 — A history restart holds against a backfill chunk in flight
+
+From the 2026-12-17 code review, finding 7.
+
+`BackfillCoordinator.restartHistory(for:)` cleared the cursor through its own context. A chunk of
+the same type already in flight had read the old cursor and, on finishing, saved its own advance
+over the reset. The walk then went on from the middle of the history, and the newer stretch was
+never walked again; the one-time HRV migrations that call it had already marked themselves done.
+
+- `restartHistory` only marks the restart, in `BackfillHorizonRecordStore` (`isRestartPending`),
+  beside the completed record and as durable. It no longer writes the cursor.
+- The type's next chunk applies the mark first thing, under its claim (`applyPendingRestart`):
+  cursor cleared and saved, completed record cleared, then the mark. Nobody else holds the row
+  then, so nothing writes the old cursor back.
+- Until then the type reads as not begun (`status(for:)`, `completedHorizon(for:)`), so the loop
+  doesn't take it for done.
+- What a chunk in flight wrote stays. The restarted walk's existence diff skips it.
+- `restartHistory` no longer throws: it has nothing left that can fail.
+
+**Review round 1** (F1-F3 taken by redesign; F4 gone with it):
+- The first version counted restarts in the actor and had a chunk that found the count moved
+  leave the cursor cleared. That held only for a chunk whose pull succeeded.
+- **F1** (high): an incremental sync of the type in flight has the row from before and saves the
+  whole of it after each span, old cursor included. The sync on open and the HRV migrations
+  start from the same handler. A count in the coordinator can't reach the other actor.
+- **F2:** the chunk's own failure path saved an error status, and the old cursor with it.
+- Both are closed by not writing the cursor from outside a claim at all (above).
+- Tests: `aRestartDuringAChunkStartsTheWalkAgainAtThePresent` (was `…KeepsTheCursorCleared`),
+  `aRestartDuringTheLastChunkIsNotACompletion`, `aRestartDuringAnIncrementalSyncHolds` (the real
+  `SyncEngine` as the claim), `aRestartDuringAChunksFailurePathHolds`,
+  `aPendingRestartSurvivesARelaunchAndIsAppliedOnce`.
+
+**Review round 2** (signed off for the packages; N1 and N2 taken):
+- **N1:** the failure-path test held the chunk at its request, a shape the first version already
+  survived. It now holds the chunk inside the catch (a conflict filter that gates the drain),
+  where the old direct write was undone.
+- **N2:** the shipped store's mark had no test; `theDefaultsStoreKeepsARestartMarkPerType`
+  round-trips it on its own defaults suite.
+- **N3** (part): the protocol's doc no longer credits `restartHistory` with clearing the
+  completed record. The apply's failed save still returns `.failed` with no error row.
+
+Tests (`BackfillChunkingTests`), both mutation-checked (the comparison made always-false fails
+both): `aRestartDuringAChunkKeepsTheCursorCleared`, `aRestartDuringTheLastChunkIsNotACompletion`.

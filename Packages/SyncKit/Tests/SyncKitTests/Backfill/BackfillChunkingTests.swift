@@ -107,6 +107,209 @@ actor StopFlag {
         #expect(windows.count == 13)
     }
 
+    // catches: a chunk in flight saving its cursor over a history restart,
+    // so the walk goes on from the middle and the newer stretch is never
+    // walked again (WP-130).
+    @Test func aRestartDuringAChunkStartsTheWalkAgainAtThePresent() async throws {
+        let container = try CoreModel.makeContainer(inMemory: true)
+        let clock = TestSyncClock(Self.fixedNow)
+        let mock = MockGoogleReconcileClient()
+        mock.setPage(type: .steps, pageToken: nil, page: Page(points: [], nextPageToken: nil))
+        let coordinator = Self.makeCoordinator(client: mock, container: container, clock: clock)
+
+        // One chunk lands: the cursor is 30 days back.
+        guard case .processedChunk(let first, _) = await coordinator.runNextChunk(for: .steps) else {
+            Issue.record("the first chunk didn't process")
+            return
+        }
+        #expect(try BackfillTestFixtures.syncState(container, type: .steps)?.backfillCursor == first.lowerBound)
+
+        // The second is held at its request while the history restarts.
+        let gate = AsyncGate()
+        mock.gate = gate
+        let second = Task { await coordinator.runNextChunk(for: .steps) }
+        await gate.waitUntilEntered()
+        await coordinator.restartHistory(for: .steps)
+        mock.gate = nil
+        await gate.open()
+        guard case .processedChunk = await second.value else {
+            Issue.record("the held chunk didn't process")
+            return
+        }
+        // Until the next chunk applies it, the type reads as not begun.
+        #expect(await coordinator.status(for: .steps).reachedDate == nil)
+
+        // The walk begins again at the present.
+        guard case .processedChunk(let again, _) = await coordinator.runNextChunk(for: .steps) else {
+            Issue.record("the restarted walk didn't process")
+            return
+        }
+        #expect(again.upperBound == Self.fixedNow)
+        #expect(try BackfillTestFixtures.syncState(container, type: .steps)?.backfillCursor == again.lowerBound)
+    }
+
+    // catches: a restart during the walk's last chunk recorded as a
+    // completed history, so the restarted walk never runs.
+    @Test func aRestartDuringTheLastChunkIsNotACompletion() async throws {
+        let container = try CoreModel.makeContainer(inMemory: true)
+        let clock = TestSyncClock(Self.fixedNow)
+        let mock = MockGoogleReconcileClient()
+        mock.setPage(type: .steps, pageToken: nil, page: Page(points: [], nextPageToken: nil))
+        let coordinator = Self.makeCoordinator(client: mock, container: container, clock: clock)
+        await coordinator.setHorizon(.days30)
+
+        let gate = AsyncGate()
+        mock.gate = gate
+        let only = Task { await coordinator.runNextChunk(for: .steps) }
+        await gate.waitUntilEntered()
+        await coordinator.restartHistory(for: .steps)
+        mock.gate = nil
+        await gate.open()
+        _ = await only.value
+
+        #expect(await coordinator.completedHorizon(for: .steps) == nil)
+        #expect(await coordinator.isFullyDone() == false)
+        guard case .processedChunk(let again, _) = await coordinator.runNextChunk(for: .steps) else {
+            Issue.record("the restarted walk didn't run")
+            return
+        }
+        #expect(again.upperBound == Self.fixedNow)
+    }
+
+    // catches: a restart undone by an incremental sync of the same type in
+    // flight -- the sync has the type's row in hand from before, and its
+    // next save writes the old cursor back (the HRV migrations run beside
+    // the sync on open).
+    @Test func aRestartDuringAnIncrementalSyncHolds() async throws {
+        let container = try CoreModel.makeContainer(inMemory: true)
+        let clock = TestSyncClock(Self.fixedNow)
+        let mock = MockGoogleReconcileClient()
+        mock.setPage(type: .steps, pageToken: nil, page: Page(points: [], nextPageToken: nil))
+        let engine = SyncEngine(
+            client: mock, writer: HealthKitWriter(store: MockHealthStore()), modelContainer: container, clock: clock
+        )
+        let coordinator = Self.makeCoordinator(client: mock, container: container, clock: clock, busyProbe: engine)
+
+        guard case .processedChunk = await coordinator.runNextChunk(for: .steps) else {
+            Issue.record("the first chunk didn't process")
+            return
+        }
+        // The sync is held at its first request, the row already fetched.
+        let gate = AsyncGate()
+        mock.gate = gate
+        let sync = Task { await engine.sync(type: .steps) }
+        await gate.waitUntilEntered()
+        await coordinator.restartHistory(for: .steps)
+        mock.gate = nil
+        await gate.open()
+        #expect(await sync.value.status == .ok)
+
+        guard case .processedChunk(let again, _) = await coordinator.runNextChunk(for: .steps) else {
+            Issue.record("the restarted walk didn't process")
+            return
+        }
+        // From the sync's cursor (now), not from the old backfill cursor.
+        #expect(again.upperBound == Self.fixedNow)
+    }
+
+    /// Holds a chunk inside its failure path: the drain the catch awaits
+    /// after its rollback and refetch, before it saves the error status.
+    final class GatedDrainFilter: ConflictFiltering, @unchecked Sendable {
+        nonisolated(unsafe) var gate: AsyncGate?
+        func resolve(_ mapped: MappedObject, for point: GoogleDataPoint) async -> MappedObject { mapped }
+        func drainDeferredSessionLinks(for type: GoogleDataType) async -> [String: UUID] {
+            if let gate { await gate.enter() }
+            return [:]
+        }
+        func drainSuppressedCount(for type: GoogleDataType) async -> Int { 0 }
+    }
+
+    // catches: a restart undone by the failure path of a chunk in flight.
+    // The catch refetches the row, then awaits, then saves an error status:
+    // a restart that wrote the cursor during that await was written over.
+    @Test func aRestartDuringAChunksFailurePathHolds() async throws {
+        let container = try CoreModel.makeContainer(inMemory: true)
+        let mock = MockGoogleReconcileClient()
+        let empty = Page(points: [], nextPageToken: nil)
+        mock.setScript(type: .steps, pageToken: nil, results: [.success(empty), .failure(.rateLimited), .success(empty)])
+        let filter = GatedDrainFilter()
+        let coordinator = BackfillCoordinator(
+            types: [.steps], client: mock, writer: HealthKitWriter(store: MockHealthStore()),
+            modelContainer: container, clock: TestSyncClock(Self.fixedNow), conflictFilter: filter,
+            horizonStore: InMemoryBackfillHorizonRecordStore(), horizon: .year1
+        )
+
+        guard case .processedChunk = await coordinator.runNextChunk(for: .steps) else {
+            Issue.record("the first chunk didn't process")
+            return
+        }
+        // Held in the catch's drain, the row already refetched.
+        let gate = AsyncGate()
+        filter.gate = gate
+        let failing = Task { await coordinator.runNextChunk(for: .steps) }
+        await gate.waitUntilEntered()
+        await coordinator.restartHistory(for: .steps)
+        filter.gate = nil
+        await gate.open()
+        guard case .failed = await failing.value else {
+            Issue.record("the held chunk didn't fail")
+            return
+        }
+
+        guard case .processedChunk(let again, _) = await coordinator.runNextChunk(for: .steps) else {
+            Issue.record("the restarted walk didn't process")
+            return
+        }
+        #expect(again.upperBound == Self.fixedNow)
+    }
+
+    // catches: the store the app ships dropping the mark -- every restart
+    // lost while the migration that asked for it marks itself done -- or
+    // one type's mark read as another's.
+    @Test func theDefaultsStoreKeepsARestartMarkPerType() throws {
+        let suiteName = "healthloom.tests.backfill.restart.\(UUID().uuidString)"
+        let defaults = try #require(UserDefaults(suiteName: suiteName))
+        defer { defaults.removePersistentDomain(forName: suiteName) }
+        let store = UserDefaultsBackfillHorizonRecordStore(defaults: defaults)
+
+        #expect(store.isRestartPending(for: .heartRateVariability) == false)
+        store.setRestartPending(true, for: .heartRateVariability)
+        // A second store over the same defaults: the relaunch.
+        let relaunched = UserDefaultsBackfillHorizonRecordStore(defaults: defaults)
+        #expect(relaunched.isRestartPending(for: .heartRateVariability))
+        #expect(relaunched.isRestartPending(for: .steps) == false)
+        relaunched.setRestartPending(false, for: .heartRateVariability)
+        #expect(store.isRestartPending(for: .heartRateVariability) == false)
+    }
+
+    // catches: the mark dropped when the app is killed before a chunk
+    // applies it, or applied twice.
+    @Test func aPendingRestartSurvivesARelaunchAndIsAppliedOnce() async throws {
+        let container = try CoreModel.makeContainer(inMemory: true)
+        let clock = TestSyncClock(Self.fixedNow)
+        let mock = MockGoogleReconcileClient()
+        mock.setPage(type: .steps, pageToken: nil, page: Page(points: [], nextPageToken: nil))
+        let horizonStore = InMemoryBackfillHorizonRecordStore()
+        let before = Self.makeCoordinator(client: mock, container: container, clock: clock, horizonStore: horizonStore)
+        guard case .processedChunk = await before.runNextChunk(for: .steps) else {
+            Issue.record("the first chunk didn't process")
+            return
+        }
+        await before.restartHistory(for: .steps)
+
+        // A new coordinator over the same stores: the relaunch.
+        let after = Self.makeCoordinator(client: mock, container: container, clock: clock, horizonStore: horizonStore)
+        guard case .processedChunk(let first, _) = await after.runNextChunk(for: .steps),
+              case .processedChunk(let second, _) = await after.runNextChunk(for: .steps)
+        else {
+            Issue.record("the restarted walk didn't process")
+            return
+        }
+        #expect(first.upperBound == Self.fixedNow)
+        #expect(second.upperBound == first.lowerBound)
+        #expect(horizonStore.isRestartPending(for: .steps) == false)
+    }
+
     @Test func everyChunkRequestSendsTheExactWindowToTheReconcileClient() async throws {
         let container = try CoreModel.makeContainer(inMemory: true)
         let clock = TestSyncClock(Self.fixedNow)
@@ -698,7 +901,7 @@ extension BackfillChunkingTests {
         #expect(outcome == .alreadyDone)
         let callsBefore = mock.calls.count
 
-        try await coordinator.restartHistory(for: .steps)
+        await coordinator.restartHistory(for: .steps)
 
         guard case .processedChunk = await coordinator.runNextChunk(for: .steps) else {
             Issue.record("expected the history walk to start again"); return
