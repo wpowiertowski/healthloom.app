@@ -76,6 +76,13 @@ public struct ModelCatalog: Sendable {
     /// the design-time working figure, stands in. `live()` reads
     /// `SystemLanguageModel.contextSize`; tests inject a size.
     public var onDeviceContextSize: @MainActor @Sendable () -> Int?
+    /// The Apple cloud model's real context window (WP-138), nil until it
+    /// is known -- then `ContextAssembler.privateCloudComputeContextSize`,
+    /// Apple's quoted figure, stands in. `live()` reads
+    /// `PrivateCloudComputeLanguageModel.contextSize` once, through
+    /// `PCCContextSizeCache`, and only while the tier is live; tests inject
+    /// a size.
+    public var pccContextSize: @MainActor @Sendable () -> Int?
 
     public init(
         onDeviceAvailable: @MainActor @Sendable @escaping () -> Bool,
@@ -84,7 +91,8 @@ public struct ModelCatalog: Sendable {
         pccAvailable: @MainActor @Sendable @escaping () -> Bool = { false },
         pccQuota: @MainActor @Sendable @escaping () -> PCCQuota = { .exhausted(resetDate: nil) },
         liveTiers: Set<ModelTier> = [.onDevice],
-        onDeviceContextSize: @MainActor @Sendable @escaping () -> Int? = { nil }
+        onDeviceContextSize: @MainActor @Sendable @escaping () -> Int? = { nil },
+        pccContextSize: @MainActor @Sendable @escaping () -> Int? = { nil }
     ) {
         self.onDeviceAvailable = onDeviceAvailable
         self.hasConsent = hasConsent
@@ -93,6 +101,7 @@ public struct ModelCatalog: Sendable {
         self.pccQuota = pccQuota
         self.liveTiers = liveTiers
         self.onDeviceContextSize = onDeviceContextSize
+        self.pccContextSize = pccContextSize
     }
 
     /// Catalog with the live on-device gate wired (`AvailabilityGate`,
@@ -105,14 +114,16 @@ public struct ModelCatalog: Sendable {
         hasKey: @Sendable @escaping (ModelTier) -> Bool = { _ in false },
         liveTiers: Set<ModelTier> = [.onDevice]
     ) -> ModelCatalog {
-        ModelCatalog(
+        let pccWindow = PCCContextSizeCache(read: Self.livePCCContextSize)
+        return ModelCatalog(
             onDeviceAvailable: { AvailabilityGate.current() == .available },
             hasConsent: hasConsent,
             hasKey: hasKey,
             pccAvailable: { Self.livePCCAvailability() },
             pccQuota: { Self.pccQuota(liveTiers: liveTiers, read: Self.livePCCQuota) },
             liveTiers: liveTiers,
-            onDeviceContextSize: { Self.liveOnDeviceContextSize() }
+            onDeviceContextSize: { Self.liveOnDeviceContextSize() },
+            pccContextSize: { Self.pccContextSize(liveTiers: liveTiers, cache: pccWindow) }
         )
     }
 
@@ -150,6 +161,23 @@ public struct ModelCatalog: Sendable {
     /// a live tier.
     static func pccQuota(liveTiers: Set<ModelTier>, read: () -> PCCQuota) -> PCCQuota {
         liveTiers.contains(.privateCloudCompute) ? read() : .ok
+    }
+
+    /// WP-138: like the quota (N1 above), a PCC tier that isn't live never
+    /// asks Apple for its window.
+    static func pccContextSize(liveTiers: Set<ModelTier>, cache: PCCContextSizeCache) -> Int? {
+        liveTiers.contains(.privateCloudCompute) ? cache.current() : nil
+    }
+
+    /// `PrivateCloudComputeLanguageModel.contextSize`, which asks Apple and
+    /// can throw: a failed read is nil, and the cache asks again next time.
+    private static func livePCCContextSize() async -> Int? {
+#if swift(>=6.4)
+        if #available(iOS 27.0, macOS 27.0, visionOS 27.0, watchOS 27.0, *) {
+            return try? await PrivateCloudComputeLanguageModel().contextSize
+        }
+#endif
+        return nil
     }
 
     private static func livePCCQuota() -> PCCQuota {
@@ -234,15 +262,16 @@ public struct ModelCatalog: Sendable {
     /// Explicit `@MainActor` for the same reason as `isEnabled`.
     ///
     /// WP-100: on-device, half the model's real window after the reply's
-    /// reserve, when the SDK reports it (`onDeviceBudget`). The cloud tiers
-    /// keep their working figures: their providers report no window.
+    /// reserve, when the SDK reports it (`onDeviceBudget`). WP-138: the
+    /// Apple cloud the same, over its real window (`pccBudget`). Claude and
+    /// Gemini keep their working figure: their providers report no window.
     @MainActor
     public func tokenBudget(for tier: ModelTier) -> Int {
         switch tier {
         case .onDevice:
             Self.onDeviceBudget(contextSize: onDeviceContextSize())
         case .privateCloudCompute:
-            ContextAssembler.privateCloudComputeTokenBudget
+            Self.pccBudget(contextSize: pccContextSize())
         case .claude, .gemini:
             ContextAssembler.largeCloudTokenBudget
         }
@@ -265,7 +294,25 @@ public struct ModelCatalog: Sendable {
     /// starve the turn); the working figure when the window is unknown.
     static func onDeviceBudget(contextSize: Int?) -> Int {
         guard let contextSize else { return ContextAssembler.onDeviceTokenBudget }
-        return max((contextSize - ContextFit.responseReserve) / 2, ContextAssembler.onDeviceTokenBudget / 4)
+        return halvedWindow(contextSize)
+    }
+
+    /// The Apple cloud turn budget (WP-138, WP-102 review F4): the same even
+    /// split, over the model's real window, or Apple's quoted 32K until
+    /// that is read. The split is the estimator's margin here too -- the
+    /// whole 32K, at the measured 1.4-1.6x undercount, overflowed from
+    /// ~20K estimated tokens. PCC has no tokenizer (`tokenCount` is
+    /// `SystemLanguageModel`'s), so its turns can't be measured before
+    /// sending; this budget is the only guard.
+    static func pccBudget(contextSize: Int?) -> Int {
+        halvedWindow(contextSize ?? ContextAssembler.privateCloudComputeContextSize)
+    }
+
+    /// Half of a window after the reply's reserve, never below a quarter
+    /// of the on-device working figure (a nonsense report can't starve the
+    /// turn).
+    private static func halvedWindow(_ contextSize: Int) -> Int {
+        max((contextSize - ContextFit.responseReserve) / 2, ContextAssembler.onDeviceTokenBudget / 4)
     }
 
 #if swift(>=6.4)

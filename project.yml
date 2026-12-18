@@ -243,6 +243,10 @@ targets:
           - iCloud.app.healthloom
         com.apple.developer.icloud-services:
           - CloudKit
+        # WP-138: Apple's managed Private Cloud Compute entitlement, granted
+        # 2026-12-18 and enabled on the App ID (Additional Capabilities).
+        # `PCCEntitlement.isGranted` must match it (PCCTierTests).
+        com.apple.developer.private-cloud-compute: true
     dependencies:
       - package: CoreModel
       - package: Secrets

@@ -9911,3 +9911,46 @@ never-retry mutant, planted in the shared tree during the review run.
 
 **Tests:** no behaviour change, so none added; CoachKit's suites (232 + 29) and the app's
 pass unchanged with zero warnings.
+
+## WP-138 — The Apple cloud (PCC) tier goes live
+
+Apple granted the managed `com.apple.developer.private-cloud-compute` entitlement on
+2026-12-18, and the owner enabled it on the `app.healthloom` App ID (Additional
+Capabilities). WP-125's going-live steps:
+
+1. Done: the grant.
+2. Done: the key is under `entitlements.properties` in `project.yml` (regenerated), and
+   `PCCEntitlement.isGranted` is true. `theSwitchFollowsTheEntitlementsFile` holds them
+   together. PCC is now a production live tier and its session is wired.
+3. **Open, before App Store release:** the privacy policy must name Apple Private Cloud
+   Compute (chat, and opted-in insights). It waits for Google's OAuth review to end; TestFlight
+   builds can use the tier meanwhile.
+4. Done (WP-102 review F4): `ModelCatalog.pccBudget` gives PCC the on-device even split --
+   half the window after the reply's reserve -- over the model's real `contextSize` once read,
+   else Apple's quoted 32K (`ContextAssembler.privateCloudComputeContextSize`, renamed from
+   `...TokenBudget`: it is a window, not a budget). So a turn's context is 15.5K estimated
+   tokens until the window is read; the whole 32K overflowed from ~20K estimated at the
+   measured 1.4-1.6x undercount. `contextSize` is async and asks Apple, so
+   `PCCContextSizeCache` reads it once (the first ask starts the read and the quoted figure
+   stands in for that turn), retries a failed read on the next ask, and is asked only while
+   the tier is live (`ModelCatalog.pccContextSize(liveTiers:cache:)`, like the quota's N1
+   gate). PCC has no tokenizer (`tokenCount` is `SystemLanguageModel`'s), so its turns can't
+   be measured before sending; the budget is the only guard.
+5. Done: `theAppleCloudProviderBuildsTheAppleCloudSession` -- the provider builds a
+   `PCCCoachSession` (WP-38's serving-model check).
+   - Settings now shows "Generate via Apple cloud" under Morning Insights (WP-94 hid it while
+     the tier wasn't live). `testInsightTogglesEnableWithPermissionGrant` asserted it hidden; it
+     now expects the row and flips it on.
+6. **Owner, on device:** a chat turn on Apple's cloud, an Apple cloud morning insight, and
+   (when it happens) a reached quota's "has reached its limit until …" line.
+
+No Info.plist key: `AppleLLMPrivateCloudCompute`, named by some write-ups, is a third-party
+library's own opt-in flag (callstack `ai` PR #278); the iOS 27.2 SDK has no such key.
+
+**Tests:** CoachKit -- the budget is half the window after the reserve (quoted, real, and the
+floor) and the catalog uses the read window; the cache reads once with one read in flight,
+retries a failure, and a non-live tier never reads. App -- the serving-model check.
+Mutation-checked (each restored, cmp): two reads at once, no retry, a read while not live,
+the whole window as budget, and the provider building a bare provider session (skipping
+PCC's error mapping) -- each fails a test. CoachKit 234 + 29 and the app's tier, insight and
+AI Models suites (72) pass with zero warnings.

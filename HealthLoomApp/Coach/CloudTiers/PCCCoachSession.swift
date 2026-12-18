@@ -116,5 +116,5 @@ final class PCCCoachSession: CoachSession {
 /// would crash on the first Apple cloud prompt.
 enum PCCEntitlement {
     static let key = "com.apple.developer.private-cloud-compute"
-    static let isGranted = false
+    static let isGranted = true
 }

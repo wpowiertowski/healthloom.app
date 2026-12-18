@@ -26,14 +26,17 @@ public final class ContextAssembler {
         case dailyInsight
     }
 
-    /// Working token budgets (WP-20 step 2). The on-device (~4K) and PCC
-    /// (32K) figures come from architecture.md D9/D14; the cloud figure is
-    /// deliberately round -- WP-27's `ModelCatalog` replaces these constants
-    /// with per-model queries where the framework exposes them. This WP only
+    /// Working token budgets (WP-20 step 2). The on-device (~4K) figure
+    /// comes from architecture.md D9/D14; the cloud figure is deliberately
+    /// round -- WP-27's `ModelCatalog` replaces these constants with
+    /// per-model queries where the framework exposes them. This WP only
     /// trims to the budget it is given and reports overflow; the escalation
     /// *offer* is WP-27's decision (D14.2), never an auto-switch here.
     public static let onDeviceTokenBudget = 4_000
-    public static let privateCloudComputeTokenBudget = 32_000
+    /// The Apple cloud model's context window as Apple quotes it (32K), a
+    /// window and not a budget (WP-138): `ModelCatalog.pccBudget` halves it
+    /// until the model's own `contextSize` is read.
+    public static let privateCloudComputeContextSize = 32_000
     public static let largeCloudTokenBudget = 100_000
 
     /// Working cap on stored `ContextSnapshot` rows (see `assemble`). Every
