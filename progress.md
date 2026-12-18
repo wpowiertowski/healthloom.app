@@ -9800,3 +9800,26 @@ after the wipe's keychain step, that token outlived a wipe that had reported eve
 
 Test (`GoogleAuthManagerTests`), mutation-checked (both guards loosened fails it):
 `refreshAnsweredAfterRevokeIsDropped`.
+
+## WP-133 — CodeQL runs on pushes to main, not on pull requests
+
+The owner asked (2026-12-17) for CodeQL to run only on pushes to main. WP-121 had restored both
+the push and pull_request triggers. Each PR ran a second Swift build on the one Mac, beside CI's
+app job.
+
+- `codeql.yml`: the `pull_request` trigger is gone. `push` (main, markdown-only changes ignored)
+  and `workflow_dispatch` stay. A PR's code is analyzed once it merges.
+- The concurrency group is `codeql-${{ github.ref }}`, since there's no PR number to group by.
+- Comments: the header's parity line, the note above `on:` (the reason and the owner's decision),
+  and the Swift job's sandbox note, which leaned on how a fork's PR run is controlled. Only pushes
+  to main and manual runs reach the job now.
+- Nothing else depended on it: the repo's ruleset requires no status checks (checked by the stack
+  owner session before it was archived), and README and `route-macos.yml` make no claim that
+  CodeQL runs on PRs.
+
+**Review round 1** (approve; all taken): the security note's "never a fork's" dropped the
+caveat that still holds (F1). A fork's PR that re-adds a trigger runs its own copy, behind
+route-macos.yml's controls, and a dispatch can target any branch here. The note above `on:` now
+says PRs no longer queue behind the Swift build, and that merges never waited on it (F2). The
+header calls the PR exclusion a difference from default setup, not parity (F3). Expected: this
+PR itself runs no CodeQL check.
