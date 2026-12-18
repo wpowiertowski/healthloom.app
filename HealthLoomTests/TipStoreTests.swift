@@ -142,7 +142,7 @@ struct TipStoreTests {
         // Connect; this canary fails first. Touch these literals only
         // when ASC changes.
         #expect(Set(TipProductID.allCases.map(\.rawValue)) == [
-            "app.healthloom.tip.small",
+            "app.healthloom.tip.small2",
             "app.healthloom.tip.medium",
             "app.healthloom.tip.large",
             "app.healthloom.tip.generous",
