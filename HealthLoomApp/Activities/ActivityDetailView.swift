@@ -230,7 +230,7 @@ struct ActivitySeriesChart: View {
                     HStack(alignment: .firstTextBaseline, spacing: 6) {
                         // Sits beside the first line of the label, however
                         // it wraps.
-                        Rectangle().fill(Self.color(line.origin)).frame(width: 10, height: Self.lineWidth(line, in: series) + 1.5)
+                        Rectangle().fill(Self.color(line.origin)).frame(width: 10, height: Self.lineWidth + 1.5)
                             .opacity(Self.opacity(line, in: series))
                             .alignmentGuide(.firstTextBaseline) { $0[.bottom] + lift }
                             .accessibilityHidden(true)
@@ -255,15 +255,15 @@ struct ActivitySeriesChart: View {
         .accessibilityIdentifier("activity.detail.chart.\(series.metric.rawValue)")
     }
 
-    /// WP-99: where a chart has a comparison line read from Google, the
-    /// lines the app uses (in Apple Health) are drawn wider and the
-    /// comparison line thinner and lighter. Charts of Apple Health lines
-    /// only -- one device or several -- keep the plain width.
-    static func lineWidth(_ line: ActivitySeriesLine, in series: ActivityMetricSeries) -> CGFloat {
-        guard series.lines.contains(where: \.keptOutOfAppleHealth) else { return 1.5 }
-        return line.keptOutOfAppleHealth ? 1 : 2.5
-    }
+    /// WP-136 (owner): every line is drawn at one width, the thin one --
+    /// the lines the app uses (in Apple Health) and a comparison line read
+    /// from Google alike. WP-99 drew the used lines wider; the comparison
+    /// line still reads as secondary by being lighter (`opacity`) and
+    /// drawn underneath (`drawOrder`).
+    static let lineWidth: CGFloat = 1
 
+    /// WP-99: a comparison line read from Google is lighter than the lines
+    /// the app uses.
     static func opacity(_ line: ActivitySeriesLine, in series: ActivityMetricSeries) -> Double {
         line.keptOutOfAppleHealth ? 0.55 : 1
     }
@@ -294,7 +294,7 @@ struct ActivitySeriesChart: View {
                     )
                     .foregroundStyle(Self.color(line.origin))
                     .opacity(Self.opacity(line, in: series))
-                    .lineStyle(StrokeStyle(lineWidth: Self.lineWidth(line, in: series)))
+                    .lineStyle(StrokeStyle(lineWidth: Self.lineWidth))
                 }
             }
         }

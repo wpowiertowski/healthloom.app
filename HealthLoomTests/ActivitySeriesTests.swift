@@ -665,23 +665,23 @@ import Testing
         #expect(series.lines.map(\.keptOutOfAppleHealth) == [false, true])
     }
 
-    // catches: the line the app uses not standing out from the comparison
-    // line (the owner's ask), the comparison line drawn on top of it, or
-    // (review F6) two Apple Health lines widened as if one were compared.
-    @Test func theLineTheAppUsesIsDrawnWiderAndOnTop() throws {
+    // catches: the comparison line not lighter than the line the app uses,
+    // drawn on top of it, or legended without its note; or (review F6) two
+    // Apple Health lines drawn as if one were compared. WP-136: every line
+    // has one width (`ActivitySeriesChart.lineWidth`), so width no longer
+    // tells them apart.
+    @Test func theComparisonLineIsLighterAndUnderneath() throws {
         var keptOut = ActivitySeriesTests.sample(.heartRate, at: 2, 118, .fitbit)
         keptOut.keptOutOfAppleHealth = true
         let both = try #require(ActivitySeriesBuilder.series([keptOut, Self.watchHeartRate], from: Self.start, to: Self.end, units: .metric).first)
         let used = try #require(both.lines.first { !$0.keptOutOfAppleHealth })
         let comparison = try #require(both.lines.first { $0.keptOutOfAppleHealth })
-        #expect(ActivitySeriesChart.lineWidth(used, in: both) > ActivitySeriesChart.lineWidth(comparison, in: both))
         #expect(ActivitySeriesChart.opacity(comparison, in: both) < 1)
         #expect(ActivitySeriesChart.drawOrder(both.lines).last == used)
         #expect(ActivitySeriesChart.legendName(comparison)
             == ActivitySource(.fitbit).label(detail: ActivitySeriesChart.notInAppleHealth))
         let inHealth = [Self.watchHeartRate, ActivitySeriesTests.sample(.heartRate, at: 2, 120, .fitbit)]
         let twoInHealth = try #require(ActivitySeriesBuilder.series(inHealth, from: Self.start, to: Self.end, units: .metric).first)
-        #expect(twoInHealth.lines.allSatisfy { ActivitySeriesChart.lineWidth($0, in: twoInHealth) == 1.5 })
         #expect(twoInHealth.lines.allSatisfy { ActivitySeriesChart.opacity($0, in: twoInHealth) == 1 })
     }
 }
