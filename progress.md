@@ -9839,8 +9839,15 @@ Knotted Heart.
 - No migration, by the forward-looking rule. A phone set to Woven or Classic by an earlier build
   falls back to the primary icon once those alternates are gone from the bundle. To be sure,
   choose Knotted Heart in the current build's Settings before installing.
-- No screenshot: the panel showed only where `supportsAlternateIcons` is true, and earlier
-  simulator runs show Settings going straight from the insight note to iCloud Sync. On the
-  phone, the App Icon section between those two is gone.
+- The App Icon section sat between the Units note and the first data-type section (Activity &
+  Fitness). Settings now goes straight from one to the other. A simulator screenshot of that spot
+  was sent to the owner before the PR.
+
+**Review round 1** (ships; both taken):
+- **F1:** the first version of this note put the section in the wrong place (near iCloud Sync)
+  and skipped the screenshot on that basis. Corrected, and the screenshot was taken.
+- **F2:** `AppIconTests` no longer claims to catch an alternate `.icon` added back without
+  `ASSETCATALOG_COMPILER_ALTERNATE_APPICON_NAMES`. Without that setting actool doesn't declare
+  it, so the test couldn't see it.
 
 AppIconTests, SettingsSnapshotTests and SettingsUITests pass with zero warnings.

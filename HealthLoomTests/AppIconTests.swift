@@ -9,8 +9,7 @@ import Testing
 
 @Suite struct AppIconTests {
     // catches: an alternate icon still declared to iOS (a stale
-    // ASSETCATALOG_COMPILER_ALTERNATE_APPICON_NAMES in project.yml, or an
-    // alternate `.icon` added back without a way to choose it), or the
+    // ASSETCATALOG_COMPILER_ALTERNATE_APPICON_NAMES in project.yml), or the
     // primary icon not being Knotted Heart's `AppIcon`.
     @Test func theAppShipsOnlyTheKnottedHeart() throws {
         let icons = try #require(Bundle.main.infoDictionary?["CFBundleIcons"] as? [String: Any])
