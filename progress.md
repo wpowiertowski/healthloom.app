@@ -9823,3 +9823,24 @@ route-macos.yml's controls, and a dispatch can target any branch here. The note 
 says PRs no longer queue behind the Swift build, and that merges never waited on it (F2). The
 header calls the PR exclusion a difference from default setup, not parity (F3). Expected: this
 PR itself runs no CodeQL check.
+
+## WP-134 — The app ships with one icon, Knotted Heart
+
+The owner asked (2026-12-17) to remove every icon but the default: the app will ship with only the
+Knotted Heart.
+- Removed the Woven and Classic `.icon` bundles, the picker's `IconPreviews.xcassets`, the
+  Settings App Icon panel (`AppIconPicker.swift`: `AppIconChoice`, `AppIconSetting`,
+  `AppIconPickerModel`, `AppIconPickerPanel`) and `AppIconPickerTests`.
+- `project.yml` keeps only `AppIcon.icon`, and `ASSETCATALOG_COMPILER_ALTERNATE_APPICON_NAMES` is
+  gone. The comment says why. `AppIcons/LICENSE` now describes the one icon.
+- `AppIconTests.theAppShipsOnlyTheKnottedHeart` reads the built Info.plist: the primary icon is
+  `AppIcon` and no `CFBundleAlternateIcons` is declared. On main before this change, the same
+  assertion fails: the bundle declared two alternates, which WP-90's own test pinned.
+- No migration, by the forward-looking rule. A phone set to Woven or Classic by an earlier build
+  falls back to the primary icon once those alternates are gone from the bundle. To be sure,
+  choose Knotted Heart in the current build's Settings before installing.
+- No screenshot: the panel showed only where `supportsAlternateIcons` is true, and earlier
+  simulator runs show Settings going straight from the insight note to iCloud Sync. On the
+  phone, the App Icon section between those two is gone.
+
+AppIconTests, SettingsSnapshotTests and SettingsUITests pass with zero warnings.
