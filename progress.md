@@ -9897,8 +9897,17 @@ Apple Health and the Google Health comparison line should be the same width, the
 Follow-up from the WP-122 review (N2): `KnowledgeStore.healthKitAuth` had no reader once the
 app asked for Health access in one request. It is gone from the store and its nine
 construction sites (the app's `AppEnvironment` and eight in tests). CoachKit's
-`Package.swift` comment now names what it still takes from SyncKit (`isClinicalType`,
-`TypeMapper`, the Activities folding) and says the app asks for the reads.
+`Package.swift` comment now names what it still takes from SyncKit -- `isClinicalType` and
+the sync's reading rules (Activities folding, night HRV, sleep source, short Fitbit walks,
+the import stamp) -- and says the app asks for the reads.
+
+**Review (independent `/code-review`, reviews/wp-137-review.md):** ships. F1 (low): the
+comment named `TypeMapper` (comments only) and missed `NightlyHRV`, `SleepSourceSelection`,
+`ShortFitbitWalk` and `MappedMetadata`; now listed, so a change to those rules reads as a
+coach change too. F2 (nit): reflowed. F3 (nit): `import SyncKit` dropped from
+`YouViewModelTests` and `TierSwitcherTests`, whose only SyncKit symbol was `HealthKitAuth()`.
+The reviewer's one failure of WP-138's `pccWindowIsReadOnce` came from that WP's
+never-retry mutant, planted in the shared tree during the review run.
 
 **Tests:** no behaviour change, so none added; CoachKit's suites (232 + 29) and the app's
 pass unchanged with zero warnings.

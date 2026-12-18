@@ -9,9 +9,13 @@ import PackageDescription
 // Depends on CoreModel, Secrets, and (as of WP-19) SyncKit -- reuses
 // `isClinicalType` (WP-14's `Routing/ClinicalClassification.swift`, whose
 // header explicitly asks WP-19 to call it rather than re-deriving the
-// ECG/IRN list), `TypeMapper`, and the Activities folding
-// (`SessionWorkoutMatcher`, the watch-priority preference). Access to the
-// reads is asked by the app, in its one Health request (WP-122). Module map ordering (architecture.md §2)
+// ECG/IRN list) and the sync's own reading rules, so the coach reads Health
+// as the app does: the Activities folding (`SessionWorkoutMatcher`, the
+// watch-priority preference), the night's HRV (`NightlyHRV`), the sleep
+// source (`SleepSourceSelection`), short Fitbit walks (`ShortFitbitWalk`)
+// and the import stamp (`MappedMetadata.externalID`). A change to those
+// rules changes the coach's profile too. The app asks for the reads, in
+// its one Health request (WP-122). Module map ordering (architecture.md §2)
 // allows this: SyncKit sits above CoachKit, so CoachKit may depend on it.
 // Reads health data only through KnowledgeStore (HealthKit queries +
 // LocalSample) -- never through GoogleHealthClient. See architecture.md §2

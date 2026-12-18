@@ -12,7 +12,6 @@ import CoreModel
 import Foundation
 import FoundationModels
 import SwiftData
-import SyncKit
 import Testing
 
 @testable import HealthLoom

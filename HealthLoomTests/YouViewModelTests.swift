@@ -9,7 +9,6 @@ import CoachKit
 import CoreModel
 import Foundation
 import SwiftData
-import SyncKit
 import Testing
 
 @testable import HealthLoom
