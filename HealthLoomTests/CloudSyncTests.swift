@@ -1203,8 +1203,7 @@ struct KnowledgeRefreshTriggerTests {
         let container = try CoreModel.makeContainer(inMemory: true)
         let store = KnowledgeStore(
             modelContainer: container,
-            healthReadStore: EmptyReadStore(),
-            healthKitAuth: HealthKitAuth()
+            healthReadStore: EmptyReadStore()
         )
         // App launch order: trigger FIRST, then fixture seeding, then
         // the toggle — a trigger that breaks later writes must surface

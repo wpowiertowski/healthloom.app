@@ -135,8 +135,7 @@ struct TierSwitcherTests {
         )
         let store = KnowledgeStore(
             modelContainer: container,
-            healthReadStore: EmptyReadStore(),
-            healthKitAuth: HealthKitAuth()
+            healthReadStore: EmptyReadStore()
         )
         let factory = CoachSessionFactory(build: { tier, instructions, _ in
             log.append(instructions)
@@ -381,8 +380,7 @@ struct TierSwitcherTests {
         )
         let store = KnowledgeStore(
             modelContainer: container,
-            healthReadStore: EmptyReadStore(),
-            healthKitAuth: HealthKitAuth()
+            healthReadStore: EmptyReadStore()
         )
         let viewModel = CoachChatViewModel(deps: CoachChatViewModel.Dependencies(
             container: container,
@@ -460,8 +458,7 @@ struct TierSwitcherTests {
         )
         let store = KnowledgeStore(
             modelContainer: container,
-            healthReadStore: EmptyReadStore(),
-            healthKitAuth: HealthKitAuth()
+            healthReadStore: EmptyReadStore()
         )
         // Sendable box: the build closure is `@MainActor @Sendable`,
         // so tier observations can't mutate a captured local (same

@@ -7,10 +7,11 @@ import PackageDescription
 
 // CoachKit: provider abstraction, prompt/knowledge/context layers, readiness.
 // Depends on CoreModel, Secrets, and (as of WP-19) SyncKit -- reuses
-// `HealthKitAuth` for its reads (the app asks for access in one request,
-// WP-122) and `isClinicalType` (WP-14's `Routing/ClinicalClassification
-// .swift`, whose header explicitly asks WP-19 to call it rather than
-// re-deriving the ECG/IRN list). Module map ordering (architecture.md §2)
+// `isClinicalType` (WP-14's `Routing/ClinicalClassification.swift`, whose
+// header explicitly asks WP-19 to call it rather than re-deriving the
+// ECG/IRN list), `TypeMapper`, and the Activities folding
+// (`SessionWorkoutMatcher`, the watch-priority preference). Access to the
+// reads is asked by the app, in its one Health request (WP-122). Module map ordering (architecture.md §2)
 // allows this: SyncKit sits above CoachKit, so CoachKit may depend on it.
 // Reads health data only through KnowledgeStore (HealthKit queries +
 // LocalSample) -- never through GoogleHealthClient. See architecture.md §2

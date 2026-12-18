@@ -9891,3 +9891,14 @@ Apple Health and the Google Health comparison line should be the same width, the
   is nothing left to compare, since one constant holds the width.
 - The activity detail snapshots were re-recorded (three references; the list snapshots came out
   byte-identical). ActivitySeriesTests and ActivitiesSnapshotTests (31) pass with zero warnings.
+
+## WP-137 — The coach's store no longer holds the Health permission object
+
+Follow-up from the WP-122 review (N2): `KnowledgeStore.healthKitAuth` had no reader once the
+app asked for Health access in one request. It is gone from the store and its nine
+construction sites (the app's `AppEnvironment` and eight in tests). CoachKit's
+`Package.swift` comment now names what it still takes from SyncKit (`isClinicalType`,
+`TypeMapper`, the Activities folding) and says the app asks for the reads.
+
+**Tests:** no behaviour change, so none added; CoachKit's suites (232 + 29) and the app's
+pass unchanged with zero warnings.

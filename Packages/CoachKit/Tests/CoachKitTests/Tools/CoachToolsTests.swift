@@ -23,7 +23,6 @@ private func makeToolsStore(
     let store = KnowledgeStore(
         modelContainer: container,
         healthReadStore: readStore,
-        healthKitAuth: HealthKitAuth(),
         // Fixed, not the host's UserDefaults: workout counts fold by it.
         watchPriority: AlwaysOnWatchPriorityPreference()
     )

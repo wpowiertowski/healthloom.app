@@ -476,8 +476,7 @@ final class AppEnvironment {
         // `refresh()` simply reads empty until granted.
         let knowledgeStore = KnowledgeStore(
             modelContainer: container,
-            healthReadStore: HealthKitReadStore(),
-            healthKitAuth: healthKitAuth
+            healthReadStore: HealthKitReadStore()
         )
         self.knowledgeStore = knowledgeStore
         // Round-10 item 3: the trigger that feeds non-Coach users —
