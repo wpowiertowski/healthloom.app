@@ -6,9 +6,9 @@
 # uses, on the same runner route-macos.yml picks (WP-110).
 #
 # Coverage parity with the default setup it replaces: languages
-# swift+actions, default query suite (no `queries:` override), on pushes to
-# main -- not on pull requests (WP-133) or a weekly re-scan (see the note
-# above `on:`).
+# swift+actions, default query suite (no `queries:` override). Unlike
+# default setup, it runs only on pushes to main -- not on pull requests
+# (WP-133) or a weekly re-scan (see the note above `on:`).
 #
 # WP-121: each language is its own job. Actions needs no build
 # (`build-mode: none`), so it runs on ubuntu-latest. Swift is a MANUAL
@@ -35,9 +35,11 @@
 #   or writing files during the build. The local packages are first-party
 #   (whoever can change them can change this file), the one remote package
 #   is pinned by revision in Package.resolved and resolution is disabled,
-#   and the job runs only for pushes to main and manual dispatches -- code
-#   already on this repository, never a fork's (WP-133). The checkout keeps
-#   no credentials, so build code can't read a token from .git.
+#   and this file runs the job only for pushes to main and manual dispatches
+#   (any branch here; both need write access) -- code already on this
+#   repository (WP-133). A fork's PR that re-adds a trigger runs its own
+#   copy, behind route-macos.yml's controls. The checkout keeps no
+#   credentials, so build code can't read a token from .git.
 #
 # CodeQL's build is not a gate build (ci.yml's is), so it carries none of
 # AGENTS.md §1's warning flags; it suppresses nothing either.
@@ -46,9 +48,10 @@ name: CodeQL
 
 # Runs on pushes to main (after a PR merges) and by hand. WP-121 restored
 # the triggers suspended on 2026-09-26 (PR #53); WP-133 (owner decision,
-# 2026-12-17) drops `pull_request`, so a PR doesn't wait on a second Swift
-# build on the one Mac. Analysis reports what reached main; no check is
-# required, so nothing waited on it. No weekly `schedule`: it is outside
+# 2026-12-17) drops `pull_request`, so a PR's CI app job doesn't queue
+# behind a second Swift build on the one Mac. Analysis reports what reached
+# main (or the dispatched branch). No ruleset requires a CodeQL check, so
+# merges never waited on it. No weekly `schedule`: it is outside
 # route-macos.yml's trusted events, so it would run on GitHub's `xcode-27`
 # image, where this build is untried.
 on:

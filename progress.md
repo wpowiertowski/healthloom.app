@@ -9816,3 +9816,10 @@ app job.
 - Nothing else depended on it: the repo's ruleset requires no status checks (checked by the stack
   owner session before it was archived), and README and `route-macos.yml` make no claim that
   CodeQL runs on PRs.
+
+**Review round 1** (approve; all taken): the security note's "never a fork's" dropped the
+caveat that still holds (F1). A fork's PR that re-adds a trigger runs its own copy, behind
+route-macos.yml's controls, and a dispatch can target any branch here. The note above `on:` now
+says PRs no longer queue behind the Swift build, and that merges never waited on it (F2). The
+header calls the PR exclusion a difference from default setup, not parity (F3). Expected: this
+PR itself runs no CodeQL check.
