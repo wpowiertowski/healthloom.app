@@ -46,9 +46,9 @@ import StoreKit
 /// project.yml — no manual attach step; the file deliberately lives
 /// outside HealthLoomApp/ so it never ships in the app bundle).
 enum TipProductID: String, CaseIterable, Sendable {
-    /// `small2` (WP-135): `app.healthloom.tip.small` was claimed in App
-    /// Store Connect by a product created with the wrong type and then
-    /// deleted, and App Store Connect never reuses a product ID.
+    /// `small2` (WP-135): `app.healthloom.tip.small` was created in App
+    /// Store Connect and then deleted (2026-12-18), and App Store Connect
+    /// never reuses a product ID.
     case small = "app.healthloom.tip.small2"
     case medium = "app.healthloom.tip.medium"
     case large = "app.healthloom.tip.large"
