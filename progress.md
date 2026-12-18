@@ -9851,3 +9851,28 @@ Knotted Heart.
   it, so the test couldn't see it.
 
 AppIconTests, SettingsSnapshotTests and SettingsUITests pass with zero warnings.
+
+## WP-135 — The small tip's product ID is app.healthloom.tip.small2
+
+In App Store Connect the owner created `app.healthloom.tip.small` and then deleted it (2026-12-18).
+It was Consumable, the right type; it was deleted while the type was in question. App Store
+Connect never reuses a product ID, so that ID can't be created again.
+- `TipProductID.small` is now `app.healthloom.tip.small2`. The other three keep their IDs.
+- The tier's short name, accessibility identifier `settings.tips.small`, symbol and line of
+  thanks are unchanged.
+- The StoreKit fixture and the App Store ID canary in `TipStoreTests.configContract` name the new
+  ID. The canary exists for this: it is the one place that re-types the App Store IDs.
+- Type: the tips stay **Consumable**. The Tip Jar is built for consumables: a tier can be bought
+  again, there is no restore path, and it expects no entitlements. LumiVault uses the same type.
+  **Owner step:** create `app.healthloom.tip.small2` in App Store Connect as a Consumable ($0.99,
+  "Small Tip", description "A small token of appreciation").
+
+TipStoreTests (26) pass with zero warnings. The owner created all four consumables in App Store
+Connect, `small2` included (2026-12-18).
+
+**Review round 1** (approve): F1 was taken. The rationale said the deleted product had "the
+wrong type", but it was Consumable, the right one; the wording now says only that it was created
+and deleted. The review also confirmed that non-consumable tips would break the design: they
+appear in `currentEntitlements`, they need a restore path for App Review, a repeat purchase is a
+free re-download that would inflate the tip count, and other devices' purchases arrive through
+`Transaction.updates`.

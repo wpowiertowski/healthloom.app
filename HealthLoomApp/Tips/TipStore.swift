@@ -3,7 +3,7 @@
 // Consumable tip jar (StoreKit 2). Four tiers, LumiVault's (WP-124); product
 // IDs below must be created in App Store Connect with matching tiers once
 // the app record exists (human step):
-//   app.healthloom.tip.small    — Small Tip    ($0.99)
+//   app.healthloom.tip.small2   — Small Tip    ($0.99)
 //   app.healthloom.tip.medium   — Medium Tip   ($2.99)
 //   app.healthloom.tip.large    — Large Tip    ($6.99)
 //   app.healthloom.tip.generous — Generous Tip ($14.99)
@@ -46,7 +46,10 @@ import StoreKit
 /// project.yml — no manual attach step; the file deliberately lives
 /// outside HealthLoomApp/ so it never ships in the app bundle).
 enum TipProductID: String, CaseIterable, Sendable {
-    case small = "app.healthloom.tip.small"
+    /// `small2` (WP-135): `app.healthloom.tip.small` was created in App
+    /// Store Connect and then deleted (2026-12-18), and App Store Connect
+    /// never reuses a product ID.
+    case small = "app.healthloom.tip.small2"
     case medium = "app.healthloom.tip.medium"
     case large = "app.healthloom.tip.large"
     case generous = "app.healthloom.tip.generous"
