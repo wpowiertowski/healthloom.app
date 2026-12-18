@@ -93,7 +93,7 @@ private enum ActivitiesSnapshotSubject {
 /// chart per metric, one with two devices' lines. No route: MapKit draws
 /// nothing off-screen, so the map is left to the device check. WP-99: the
 /// Fitbit's heart rate is the comparison line read from Google (kept out
-/// of Apple Health during a watch workout), drawn thinner and lighter.
+/// of Apple Health during a watch workout), drawn lighter and underneath.
 @MainActor
 private enum ActivityDetailSnapshotSubject {
     static var detail: some View {

@@ -9876,3 +9876,18 @@ and deleted. The review also confirmed that non-consumable tips would break the 
 appear in `currentEntitlements`, they need a restore path for App Review, a repeat purchase is a
 free re-download that would inflate the tip count, and other devices' purchases arrive through
 `Transaction.updates`.
+
+## WP-136 — One line width for every activity chart line
+
+The owner asked (2026-12-18) to drop the wider line for the data the app uses: the lines in
+Apple Health and the Google Health comparison line should be the same width, the thinner one.
+- `ActivitySeriesChart.lineWidth` is a single constant, 1 pt (the comparison line's width), for
+  every line in every chart. It replaces WP-99's per-line rule (2.5 pt for used lines beside a
+  comparison, 1.5 pt in single-source charts).
+- The comparison line still reads as secondary: lighter (`opacity` 0.55) and drawn underneath
+  (`drawOrder`). The legend swatches follow the same width.
+- Unchanged: the 3 pt route line on the activity map (not a chart line).
+- `theLineTheAppUsesIsDrawnWiderAndOnTop` became `theComparisonLineIsLighterAndUnderneath`. There
+  is nothing left to compare, since one constant holds the width.
+- The activity detail snapshots were re-recorded (three references; the list snapshots came out
+  byte-identical). ActivitySeriesTests and ActivitiesSnapshotTests (31) pass with zero warnings.

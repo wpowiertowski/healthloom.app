@@ -193,7 +193,8 @@ nonisolated extension ActivitySeriesSummary {
 nonisolated struct ActivitySeriesLine: Equatable, Sendable {
     let origin: SleepOrigin
     /// WP-99: read from Google for comparison, not in Apple Health -- drawn
-    /// thinner and lighter than the line the app uses.
+    /// lighter than, and underneath, the line the app uses (WP-136: every
+    /// line has the same width).
     let keptOutOfAppleHealth: Bool
     let points: [ActivitySeriesPoint]
     let summary: ActivitySeriesSummary
