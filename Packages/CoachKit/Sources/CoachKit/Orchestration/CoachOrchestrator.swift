@@ -338,11 +338,17 @@ public final class CoachOrchestrator: Sendable {
         // Snapshot persists inside `assemble` (WP-20); the ID rides the
         // result so chat turns link to it (WP-32 trace UI). Offer turns
         // persist too, deliberately (WP-27 review §8).
+        let budget: Int
+        if let tokenBudget {
+            budget = tokenBudget
+        } else {
+            budget = await catalog.tokenBudget(for: tier)
+        }
         let assembled: ContextAssembler.AssembledContext
         do {
             assembled = try assembler.assemble(
                 for: purpose,
-                tokenBudget: tokenBudget ?? catalog.tokenBudget(for: tier),
+                tokenBudget: budget,
                 promptTokens: PromptManager.estimatedTokens(for: instructions)
             )
         } catch {

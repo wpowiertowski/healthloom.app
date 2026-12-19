@@ -569,14 +569,14 @@ struct CoachOrchestratorTests {
     // (review F1) the first turn taking the whole window so later turns run
     // out of room, or a nonsense report starving the turn.
     @Test("the on-device budget comes from the model's window")
-    func onDeviceBudgetFromContextSize() {
+    func onDeviceBudgetFromContextSize() async {
         #expect(ModelCatalog.onDeviceBudget(contextSize: nil) == ContextAssembler.onDeviceTokenBudget)
         let half = (8_192 - ContextFit.responseReserve) / 2
         #expect(ModelCatalog.onDeviceBudget(contextSize: 8_192) == half)
         #expect(ModelCatalog.onDeviceBudget(contextSize: 10) == ContextAssembler.onDeviceTokenBudget / 4)
         let catalog = ModelCatalog(onDeviceAvailable: { true }, onDeviceContextSize: { 8_192 })
-        #expect(catalog.tokenBudget(for: .onDevice) == half)
-        #expect(catalog.tokenBudget(for: .claude) == ContextAssembler.largeCloudTokenBudget)
+        #expect(await catalog.tokenBudget(for: .onDevice) == half)
+        #expect(await catalog.tokenBudget(for: .claude) == ContextAssembler.largeCloudTokenBudget)
     }
 
     @Test("reply surfaces fields-dropped signal")

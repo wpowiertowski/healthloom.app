@@ -12,8 +12,13 @@
     coach messages are sent to the user's chosen cloud AI provider (Claude,
     with the user's own key) after consent, to answer the user -- App
     Functionality, linked to the user, not tracking. Google data is fetched to
-    the device and iCloud holds settings only, so neither is "collected". Keep
-    this list and App Store Connect's privacy labels identical.
+    the device and iCloud holds settings only, so neither is "collected".
+    Apple's Private Cloud Compute (WP-138), also after consent, isn't either:
+    it processes a request only to answer it and keeps nothing, and neither
+    HealthLoom nor Apple can read it afterwards -- Apple's definition of
+    collection is data kept longer than servicing the request needs. The
+    privacy policy still names it. Keep this list and App Store Connect's
+    privacy labels identical.
 -->
 <plist version="1.0">
 <dict>

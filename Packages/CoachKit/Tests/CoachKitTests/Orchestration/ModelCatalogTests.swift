@@ -108,12 +108,12 @@ struct ModelCatalogTests {
     }
 
     @Test("each tier owns its window")
-    func tierBudgets() {
+    func tierBudgets() async {
         let catalog = ModelCatalog(onDeviceAvailable: { true })
-        #expect(catalog.tokenBudget(for: .onDevice) == ContextAssembler.onDeviceTokenBudget)
-        #expect(catalog.tokenBudget(for: .privateCloudCompute) == ModelCatalog.pccBudget(contextSize: nil))
-        #expect(catalog.tokenBudget(for: .claude) == ContextAssembler.largeCloudTokenBudget)
-        #expect(catalog.tokenBudget(for: .gemini) == ContextAssembler.largeCloudTokenBudget)
+        #expect(await catalog.tokenBudget(for: .onDevice) == ContextAssembler.onDeviceTokenBudget)
+        #expect(await catalog.tokenBudget(for: .privateCloudCompute) == ModelCatalog.pccBudget(contextSize: nil))
+        #expect(await catalog.tokenBudget(for: .claude) == ContextAssembler.largeCloudTokenBudget)
+        #expect(await catalog.tokenBudget(for: .gemini) == ContextAssembler.largeCloudTokenBudget)
     }
 
     // catches (WP-102 review F4): the Apple cloud given its whole 32K window
@@ -121,50 +121,91 @@ struct ModelCatalogTests {
     // profile overflowed from ~20K estimated tokens -- or its real window
     // ignored once read.
     @Test("the Apple cloud budget is half its window after the reply's reserve")
-    func pccBudgetFromContextSize() {
+    func pccBudgetFromContextSize() async {
         let quoted = (ContextAssembler.privateCloudComputeContextSize - ContextFit.responseReserve) / 2
         #expect(ModelCatalog.pccBudget(contextSize: nil) == quoted)
         #expect(ModelCatalog.pccBudget(contextSize: 65_536) == (65_536 - ContextFit.responseReserve) / 2)
         #expect(ModelCatalog.pccBudget(contextSize: 10) == ContextAssembler.onDeviceTokenBudget / 4)
         let catalog = ModelCatalog(onDeviceAvailable: { true }, pccContextSize: { 65_536 })
-        #expect(catalog.tokenBudget(for: .privateCloudCompute) == (65_536 - ContextFit.responseReserve) / 2)
+        #expect(await catalog.tokenBudget(for: .privateCloudCompute) == (65_536 - ContextFit.responseReserve) / 2)
     }
 
-    // catches: the window asked of Apple on every budget read (or twice at
-    // once), a known window forgotten, a failed read never retried, or a
-    // build where the tier isn't live asking at all.
+    // catches: the window asked of Apple on every turn (or twice when two
+    // turns ask at once), a known window forgotten, a failed read never
+    // retried, or a build where the tier isn't live asking at all.
     @Test("the Apple cloud window is read once, retried after a failure, and only while live")
     func pccWindowIsReadOnce() async {
-        nonisolated final class Script: @unchecked Sendable {
-            let lock = NSLock()
-            var answers: [Int?]
-            var reads = 0
-            init(_ answers: [Int?]) { self.answers = answers }
-            func next() -> Int? {
-                lock.withLock {
-                    reads += 1
-                    return answers.removeFirst()
-                }
-            }
-        }
-        let script = Script([nil, 65_536])
-        let cache = PCCContextSizeCache(read: { script.next() })
+        let script = WindowScript([nil, 65_536])
+        let gate = ReadGate()
+        let cache = PCCContextSizeCache(read: {
+            await gate.wait()
+            return script.next()
+        })
         let live: Set<ModelTier> = [.onDevice, .privateCloudCompute]
 
-        #expect(ModelCatalog.pccContextSize(liveTiers: [.onDevice], cache: cache) == nil)
-        await cache.settle()
-        #expect(script.reads == 0)
+        let unread = WindowScript([65_536])
+        let notLive = PCCContextSizeCache(read: { unread.next() })
+        #expect(await ModelCatalog.pccContextSize(liveTiers: [.onDevice], cache: notLive) == nil)
+        #expect(unread.reads == 0)
 
-        #expect(ModelCatalog.pccContextSize(liveTiers: live, cache: cache) == nil)
-        #expect(ModelCatalog.pccContextSize(liveTiers: live, cache: cache) == nil)
-        await cache.settle()
-        #expect(script.reads == 1) // one read in flight, not two; it failed
+        // Two turns ask while the first read is held open: one read.
+        async let first = ModelCatalog.pccContextSize(liveTiers: live, cache: cache)
+        async let second = ModelCatalog.pccContextSize(liveTiers: live, cache: cache)
+        while await gate.waiting == 0 { await Task.yield() }
+        for _ in 0 ..< 20 { await Task.yield() }
+        await gate.open()
+        #expect(await first == nil)
+        #expect(await second == nil)
+        #expect(script.reads == 1) // and it failed
 
-        #expect(ModelCatalog.pccContextSize(liveTiers: live, cache: cache) == nil)
-        await cache.settle()
+        #expect(await ModelCatalog.pccContextSize(liveTiers: live, cache: cache) == 65_536)
         #expect(script.reads == 2) // the failure is asked again
-        #expect(ModelCatalog.pccContextSize(liveTiers: live, cache: cache) == 65_536)
+        #expect(await ModelCatalog.pccContextSize(liveTiers: live, cache: cache) == 65_536)
         #expect(script.reads == 2) // and once known, never again
     }
 
+}
+
+/// Scripted window reads for `pccWindowIsReadOnce`: answers in order, nil
+/// once they run out (an extra read fails the count, not the suite).
+private nonisolated final class WindowScript: @unchecked Sendable {
+    private let lock = NSLock()
+    private var answers: [Int?]
+    private var count = 0
+
+    init(_ answers: [Int?]) {
+        self.answers = answers
+    }
+
+    var reads: Int {
+        lock.withLock { count }
+    }
+
+    func next() -> Int? {
+        lock.withLock {
+            count += 1
+            return answers.isEmpty ? nil : answers.removeFirst()
+        }
+    }
+}
+
+/// Holds window reads until opened, so concurrent asks overlap for sure.
+private actor ReadGate {
+    private var parked: [CheckedContinuation<Void, Never>] = []
+    private var isOpen = false
+
+    var waiting: Int {
+        parked.count
+    }
+
+    func wait() async {
+        if isOpen { return }
+        await withCheckedContinuation { parked.append($0) }
+    }
+
+    func open() {
+        isOpen = true
+        parked.forEach { $0.resume() }
+        parked = []
+    }
 }

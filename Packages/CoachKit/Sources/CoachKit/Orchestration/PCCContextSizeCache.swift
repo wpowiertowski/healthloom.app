@@ -1,19 +1,21 @@
 // PCCContextSizeCache.swift
 //
-// WP-138: the Apple cloud model's context window, read once. Budgets are
-// read synchronously (`ModelCatalog.tokenBudget(for:)`), but
-// `PrivateCloudComputeLanguageModel.contextSize` is async and asks Apple.
-// The first ask starts the read and answers nil, so Apple's quoted figure
-// stands in for that turn; every later ask answers the real window. A read
-// that fails is asked again on the next turn.
+// WP-138: the Apple cloud model's context window, read once.
+// `PrivateCloudComputeLanguageModel.contextSize` is async and asks Apple;
+// the turn budget (`ModelCatalog.tokenBudget(for:)`) awaits it here, so
+// every Apple cloud turn -- the first of a launch and a cold-start
+// overnight insight included -- is sized from the real window once it can
+// be read (review F3). Concurrent asks share one read. A read that fails
+// answers nil (Apple's quoted figure stands in) and is asked again next
+// turn.
 
 import Foundation
 
 @MainActor
 final class PCCContextSizeCache {
     private let read: @Sendable () async -> Int?
-    private(set) var value: Int?
-    private var reading: Task<Void, Never>?
+    private var value: Int?
+    private var reading: Task<Int?, Never>?
 
     /// `read` is the I/O seam: production asks the PCC model, tests count
     /// and script the answers.
@@ -21,21 +23,15 @@ final class PCCContextSizeCache {
         self.read = read
     }
 
-    /// The window if known; otherwise starts one read (never two at once)
-    /// and answers nil.
-    func current() -> Int? {
-        if value == nil, reading == nil {
-            reading = Task { [read] in
-                let size = await read()
-                self.value = size
-                self.reading = nil
-            }
-        }
-        return value
-    }
-
-    /// The read in flight, for tests to wait on.
-    func settle() async {
-        await reading?.value
+    /// The window: the known one, the read in flight, or a new read.
+    func contextSize() async -> Int? {
+        if let value { return value }
+        if let reading { return await reading.value }
+        let task = Task { [read] in await read() }
+        reading = task
+        let size = await task.value
+        reading = nil
+        value = size
+        return size
     }
 }

@@ -135,21 +135,25 @@ struct MorningInsightRunner {
                 recentScores: deps.history.recentScores(today: now)
             )
             guard readiness.signalsUsed > 0 else { return .skipped(.noSignals) }
+            // The serving tier's own window, for a one-shot request (WP-102):
+            // the assembler's default is the on-device figure, which trimmed
+            // an Apple cloud insight's context to a fraction of what that
+            // tier can take. Half the window on either tier: the margin the
+            // bytes/4 estimate needs (`ModelCatalog.onDeviceBudget`,
+            // `pccBudget`). Awaited before the re-check below: on Apple's
+            // cloud the first read of the window asks Apple (WP-138), and
+            // the re-check stays the last step before dispatch.
+            let budget = await deps.catalog.tokenBudget(for: tier)
             // Dispatch re-check (TOCTOU): consent/toggles may have flipped
             // since scheduling. A changed or vanished tier aborts — a
             // withdrawn PCC consent must never serve PCC unattended.
             guard await deps.routeTier() == tier else { return .skipped(.tierChangedMidFlight) }
 
             let instructions = try deps.promptManager.effectivePrompt()
-            // The serving tier's own window, for a one-shot request (WP-102):
-            // the assembler's default is the on-device figure, which trimmed
-            // an Apple cloud insight's context to a fraction of what that
-            // tier can take. On-device this is half the window: the margin
-            // the bytes/4 estimate needs (see `ModelCatalog.onDeviceBudget`).
             let context = try deps.assembler.assemble(
                 for: .dailyInsight,
                 now: now,
-                tokenBudget: deps.catalog.tokenBudget(for: tier),
+                tokenBudget: budget,
                 promptTokens: PromptManager.estimatedTokens(for: instructions)
             )
             guard !context.promptOverBudget else { return .skipped(.promptTooLong) }

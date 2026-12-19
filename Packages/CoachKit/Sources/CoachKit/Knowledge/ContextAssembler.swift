@@ -36,7 +36,7 @@ public final class ContextAssembler {
     /// The Apple cloud model's context window as Apple quotes it (32K), a
     /// window and not a budget (WP-138): `ModelCatalog.pccBudget` halves it
     /// until the model's own `contextSize` is read.
-    public static let privateCloudComputeContextSize = 32_000
+    static let privateCloudComputeContextSize = 32_000
     public static let largeCloudTokenBudget = 100_000
 
     /// Working cap on stored `ContextSnapshot` rows (see `assemble`). Every

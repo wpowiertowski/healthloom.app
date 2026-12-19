@@ -9954,3 +9954,34 @@ Mutation-checked (each restored, cmp): two reads at once, no retry, a read while
 the whole window as budget, and the provider building a bare provider session (skipping
 PCC's error mapping) -- each fails a test. CoachKit 234 + 29 and the app's tier, insight and
 AI Models suites (72) pass with zero warnings.
+
+**Review (independent `/code-review`, reviews/wp-138-review.md):** ships.
+- **F1 (high, owner):** Apple PCC now gets health context in production while the privacy
+  policy names only Anthropic. Fine while the owner is the only tester. **Before any build
+  reaches anyone else** (Google's OAuth reviewer via TestFlight, external testers, the App
+  Store): the policy names Apple PCC, or `isGranted` goes false for that build. Raised with
+  the owner.
+- **F2 (taken):** the window read logs its size (`notice`) or its error (`error`) instead of
+  a silent `try?`, so the device check can read the window the budget used.
+- **F3 (taken):** the first turn of a launch, and a cold-start overnight insight, were sized
+  from the quoted 32K because the first ask only started the read. `pccContextSize` and
+  `tokenBudget(for:)` are now async: every Apple cloud turn awaits the window
+  (`PCCContextSizeCache.contextSize()` -- the known value, the read in flight, or a new
+  read; concurrent asks share one). The insight runner awaits it before its dispatch
+  re-check, so the re-check stays the last step before generating.
+- **F4 (taken):** the test double answers nil when its script runs out (an extra read fails
+  the count instead of crashing the suite) and reads its count under the lock. The cache test
+  now holds the read open behind a gate, so two concurrent asks really overlap.
+- **F5 (taken, wording):** the serving test's "catches" says it sees the wrapper, not the
+  model inside (the SDK has no model accessor); the device check confirms who answers.
+- **F6 (taken):** `PrivacyInfo.xcprivacy`'s comment says why PCC isn't "collected" (Apple
+  keeps nothing past the request).
+- **F7 (taken):** the 32K overflow is called a projection from the on-device ratio; the
+  insight runner's comment covers both tiers' halving.
+- **F8 (nit, not taken):** `live()`'s wiring of the not-live gate is untested; the gate itself
+  is.
+- **F9 (partly):** `privateCloudComputeContextSize` is internal; `pccContextSize` stays a
+  public init parameter like `onDeviceContextSize`, its sibling.
+- Mutation-checked after the rework (each restored, cmp): no sharing of the read in flight, no
+  retry, the value never stored, a read while not live, the window ignored -- each fails a
+  test. The concurrency test passed 5 of 5 repeats.
