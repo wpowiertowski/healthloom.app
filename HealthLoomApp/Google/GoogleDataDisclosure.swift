@@ -137,18 +137,20 @@ struct GoogleDisclosure {
 
     /// The one control that makes a `GoogleDataAgreement`.
     func agreeButton(
-        style: GoogleDisclosureAgreeButton.Style = .sheet,
         isLoading: Bool = false,
         accessibilityIdentifier: String = "google.disclosure.agree",
         onAgree: @escaping (GoogleDataAgreement) -> Void
     ) -> GoogleDisclosureAgreeButton {
         GoogleDisclosureAgreeButton(
-            scopes: scopes, style: style, isLoading: isLoading,
+            scopes: scopes, isLoading: isLoading,
             accessibilityIdentifier: accessibilityIdentifier, onAgree: onAgree
         )
     }
 }
 
+/// The disclosure on the app's panels (WP-143): the lead, then what is read
+/// and how it is used as two facts on one panel, the Limited Use statement,
+/// and both policies as link rows. The words are `GoogleDataDisclosure`'s.
 private struct GoogleDisclosureText: View {
     let scopes: [GoogleDataType.Scope]
 
@@ -157,46 +159,54 @@ private struct GoogleDisclosureText: View {
             Text(GoogleDataDisclosure.lead)
                 .font(Theme.font(Theme.Step.body, .regular, relativeTo: .body))
                 .foregroundStyle(Theme.ink)
+                .fixedSize(horizontal: false, vertical: true)
                 .accessibilityIdentifier("google.disclosure.lead")
 
-            section(
-                GoogleDataDisclosure.readsHeading,
-                lines: scopes.map(GoogleDataDisclosure.readLine(for:)) + [GoogleDataDisclosure.accountLine]
-            )
-                .accessibilityIdentifier("google.disclosure.reads")
-            section(GoogleDataDisclosure.usesHeading, lines: GoogleDataDisclosure.uses)
-                .accessibilityIdentifier("google.disclosure.uses")
+            ThemedPanel {
+                section(
+                    GoogleDataDisclosure.readsHeading,
+                    lines: scopes.map(GoogleDataDisclosure.readLine(for:)) + [GoogleDataDisclosure.accountLine]
+                )
+                    .accessibilityIdentifier("google.disclosure.reads")
+                ThemedRowDivider()
+                section(GoogleDataDisclosure.usesHeading, lines: GoogleDataDisclosure.uses)
+                    .accessibilityIdentifier("google.disclosure.uses")
+            }
 
             Text(GoogleDataDisclosure.limitedUse)
                 .font(Theme.font(Theme.Step.caption, .regular, relativeTo: .footnote))
                 .foregroundStyle(Theme.secondary)
+                .lineSpacing(3)
+                .fixedSize(horizontal: false, vertical: true)
 
-            VStack(alignment: .leading, spacing: 6) {
-                Link(AppLinks.privacyPolicyTitle, destination: AppLinks.privacyPolicy)
-                    .accessibilityIdentifier("google.disclosure.privacyPolicy")
-                Link(GoogleDataDisclosure.healthAPIPolicyTitle, destination: GoogleDataDisclosure.healthAPIPolicy)
-                    .accessibilityIdentifier("google.disclosure.healthAPIPolicy")
+            ThemedPanel {
+                ThemedLinkRow(
+                    title: AppLinks.privacyPolicyTitle,
+                    destination: AppLinks.privacyPolicy,
+                    accessibilityIdentifier: "google.disclosure.privacyPolicy"
+                )
+                ThemedRowDivider()
+                ThemedLinkRow(
+                    title: GoogleDataDisclosure.healthAPIPolicyTitle,
+                    destination: GoogleDataDisclosure.healthAPIPolicy,
+                    accessibilityIdentifier: "google.disclosure.healthAPIPolicy"
+                )
             }
-            .font(Theme.font(Theme.Step.caption, .medium, relativeTo: .footnote))
-            .foregroundStyle(Theme.accent)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
     }
 
     private func section(_ heading: String, lines: [String]) -> some View {
-        VStack(alignment: .leading, spacing: 6) {
-            Text(heading)
-                .font(Theme.font(Theme.Step.caption, .medium, relativeTo: .caption))
-                .foregroundStyle(Theme.secondary)
-            ForEach(lines, id: \.self) { line in
-                HStack(alignment: .firstTextBaseline, spacing: 8) {
-                    Text("·")
-                        .accessibilityHidden(true)
-                    Text(line)
-                        .fixedSize(horizontal: false, vertical: true)
+        ThemedFactRow(label: heading) {
+            VStack(alignment: .leading, spacing: 6) {
+                ForEach(lines, id: \.self) { line in
+                    HStack(alignment: .firstTextBaseline, spacing: 8) {
+                        Text("·")
+                            .accessibilityHidden(true)
+                        Text(line)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
                 }
-                .font(Theme.font(Theme.Step.body, .regular, relativeTo: .callout))
-                .foregroundStyle(Theme.ink)
             }
         }
         .accessibilityElement(children: .combine)
@@ -206,46 +216,31 @@ private struct GoogleDisclosureText: View {
 /// Made only by `GoogleDisclosure.agreeButton` (its initializer is private
 /// to this file), so its scopes are always a disclosure's.
 struct GoogleDisclosureAgreeButton: View {
-    enum Style {
-        /// Onboarding's full-width primary button.
-        case onboarding
-        /// A sheet's prominent system button.
-        case sheet
-    }
-
     private let scopes: [GoogleDataType.Scope]
-    private let style: Style
     private let isLoading: Bool
     /// Onboarding passes its own, which its UI tests tap.
     private let accessibilityIdentifier: String
     private let onAgree: (GoogleDataAgreement) -> Void
 
     fileprivate init(
-        scopes: [GoogleDataType.Scope], style: Style, isLoading: Bool,
+        scopes: [GoogleDataType.Scope], isLoading: Bool,
         accessibilityIdentifier: String, onAgree: @escaping (GoogleDataAgreement) -> Void
     ) {
         self.scopes = scopes
-        self.style = style
         self.isLoading = isLoading
         self.accessibilityIdentifier = accessibilityIdentifier
         self.onAgree = onAgree
     }
 
+    /// The app's primary button, in onboarding and in the sheet alike
+    /// (WP-143; the sheet's was the system's capsule).
     var body: some View {
-        switch style {
-        case .onboarding:
-            OnboardingPrimaryButton(
-                title: GoogleDataDisclosure.agreeTitle,
-                isLoading: isLoading,
-                accessibilityIdentifier: accessibilityIdentifier,
-                action: agree
-            )
-        case .sheet:
-            Button(GoogleDataDisclosure.agreeTitle, action: agree)
-                .buttonStyle(.borderedProminent)
-                .frame(maxWidth: .infinity)
-                .accessibilityIdentifier(accessibilityIdentifier)
-        }
+        ThemedPrimaryButton(
+            title: GoogleDataDisclosure.agreeTitle,
+            isLoading: isLoading,
+            accessibilityIdentifier: accessibilityIdentifier,
+            action: agree
+        )
     }
 
     private func agree() {
@@ -312,26 +307,19 @@ struct GoogleDisclosureSheet: View {
     let presenter: GoogleDisclosurePresenter
 
     var body: some View {
-        NavigationStack {
-            ScrollView {
-                let disclosure = GoogleDisclosure(scopes: request.scopes)
-                VStack(alignment: .leading, spacing: 16) {
-                    disclosure.text
-                    disclosure.agreeButton { agreement in
-                        presenter.answer(agreement)
-                    }
-                    Button(GoogleDataDisclosure.declineTitle, role: .cancel) {
-                        presenter.answer(nil)
-                    }
-                    .frame(maxWidth: .infinity)
-                    .accessibilityIdentifier("google.disclosure.decline")
-                }
-                .padding(20)
-                .accessibilityElement(children: .contain)
-                .accessibilityIdentifier("google.disclosure.sheet")
+        let disclosure = GoogleDisclosure(scopes: request.scopes)
+        ThemedSheet(title: GoogleDataDisclosure.title, accessibilityIdentifier: "google.disclosure.sheet") {
+            disclosure.text
+        } actions: {
+            disclosure.agreeButton { agreement in
+                presenter.answer(agreement)
             }
-            .navigationTitle(GoogleDataDisclosure.title)
-            .navigationBarTitleDisplayMode(.inline)
+            ThemedSecondaryButton(
+                title: GoogleDataDisclosure.declineTitle,
+                accessibilityIdentifier: "google.disclosure.decline"
+            ) {
+                presenter.answer(nil)
+            }
         }
     }
 }

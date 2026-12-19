@@ -344,6 +344,10 @@ assigned to **different layers**, which is also Apple's own content/control mode
 - **Control layer is Glass.** Only the chrome — the detached tab-bar capsule, the
   round header buttons and the coach's input capsule (WP-141) — uses `.glassEffect`,
   lifting off the matte content rather than sitting in it. Nothing that holds a number is ever translucent.
+- **Buttons are content.** A screen's or sheet's call to action is a square, full-width
+  bar: solid rust for the primary, the panel's surface and hairline for the secondary
+  beside it; an action on a panel row has an `accentDeep` label. One definition each, with
+  the sheets' frame, in `Shared/ThemedButtons.swift` (WP-143).
 
 The split is load-bearing, not stylistic: refraction only reads as refraction when there
 is precise geometry behind it to bend, and a blurred soft surface shows nothing.

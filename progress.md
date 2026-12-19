@@ -10275,3 +10275,42 @@ injector is experiment code) stays as is -- a test-only stall hook in the app is
 its surface.
 
 AIModelsUITests (6) and YouTabUITests (4) pass with zero warnings.
+
+## WP-143 — Consent sheets on the app's panels; one set of buttons
+
+The owner asked for better consent panels and buttons that match across the app. A call
+to action had three looks: onboarding's solid rust bar, copies of it on Wipe and the Data
+tab (white label, other paddings), and the system's rust capsule over a bare "Cancel" in
+every sheet. The consent sheets were system navigation sheets: caption-and-body pairs on
+white, a small accent "Privacy Policy" link, and the buttons left-aligned under a gap.
+
+- `Shared/ThemedButtons.swift` (one definition each): `ThemedPrimaryButton` and
+  `ThemedSecondaryButton` (onboarding's, moved and renamed; both square now, as D16's
+  panels are, and the same height), `ThemedActionRow` (an action on a panel row,
+  `accentDeep` label), `ThemedSheet` (the themed header, which wraps a long title instead of
+  cutting it; scrolling content; the buttons kept at the bottom on the canvas),
+  `ThemedFactRow` (a tracked uppercase label over its text) and `themedField()`.
+- Sheets on `ThemedSheet`: the AI tiers' consent (the facts on one panel, the privacy
+  policy a link row) and API key, the Google disclosure, and the You tab's correction.
+  The Google disclosure, inline in onboarding too, shows what it reads and how it is used
+  as two facts on a panel and both policies as link rows. Its words are unchanged, and so
+  is every accessibility identifier. `GoogleDisclosureAgreeButton.Style` is gone: onboarding
+  and the sheet both get the primary button.
+- Wipe's Delete everything and the Data tab's Connect Google use the primary button
+  (Connect Google shows the spinner while connecting). Wipe's white label on the dark
+  palette's light rust was not an audited pair; the canvas colour is.
+- Panel actions use `ThemedActionRow`: the You tab's Reset and Erase, Settings' tip Retry and
+  Check Health access. Export keeps its inline button (its tap note) in the same colour.
+- architecture.md D16: buttons belong to the content layer.
+
+- `themedField()` focuses its field from anywhere in the box: the text view is only the
+  unpadded inside, so a tap in the padding did nothing. Caught by
+  `YouTabUITests.testCorrectionPersists` (it taps the field's trailing edge): without the
+  tap layer it fails with "Neither element nor any descendant has keyboard focus".
+- The six Welcome snapshots are re-recorded: the primary button lost its 4 pt corners and
+  nothing else moved (compared old against new).
+
+Checked with simulator screenshots in light and dark mode (both onboarding screens, the
+Data tab, AI tiers' consent and key sheets, the Google sheet, the You tab, Settings,
+Wipe); the owner approved the look. The six snapshot suites and the AIModels, Insight,
+Onboarding, Settings, Wipe and You UI suites pass with zero warnings.

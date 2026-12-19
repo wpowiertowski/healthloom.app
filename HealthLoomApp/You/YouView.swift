@@ -241,10 +241,9 @@ struct YouView: View {
         ThemedSectionHeader(title: "Forget")
         ThemedPanel {
             VStack(alignment: .leading, spacing: 0) {
-                Button("Reset derived insights") { confirmReset = true }
-                    .accessibilityIdentifier("you.forget.insights")
-                    .padding(.horizontal, 16)
-                    .padding(.vertical, 11)
+                ThemedActionRow(title: "Reset derived insights", accessibilityIdentifier: "you.forget.insights") {
+                    confirmReset = true
+                }
                 ThemedRowDivider()
                 // The only `.red` left in the app was here. The palette has
                 // no red -- rust is its one functional colour (Theme.swift),
@@ -252,11 +251,9 @@ struct YouView: View {
                 // The destructive signal is not lost: the confirmation
                 // dialog's `role: .destructive` still renders system-red at
                 // the moment the choice actually matters.
-                Button("Erase chat history") { confirmWipe = true }
-                    .foregroundStyle(Theme.accentDeep)
-                    .accessibilityIdentifier("you.forget.chat")
-                    .padding(.horizontal, 16)
-                    .padding(.vertical, 11)
+                ThemedActionRow(title: "Erase chat history", accessibilityIdentifier: "you.forget.chat") {
+                    confirmWipe = true
+                }
             }
         }
         Text("Excluding a field above stops future use immediately; past replies already sent can't be recalled.")
@@ -268,37 +265,32 @@ struct YouView: View {
 
     // MARK: - Correction sheet
 
-    @ViewBuilder
     private var correctionSheet: some View {
-        NavigationStack {
-            VStack(alignment: .leading, spacing: 12) {
+        ThemedSheet(title: "Correct field", accessibilityIdentifier: "you.correct.sheet") {
+            VStack(alignment: .leading, spacing: 14) {
                 Text("Your text replaces what the coach learned for this field. It wins over future re-derivation.")
                     .font(Theme.font(Theme.Step.body, .regular, relativeTo: .body))
                     .foregroundStyle(Theme.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
                 TextField("Corrected text", text: $correctionDraft)
-                    .textFieldStyle(.roundedBorder)
+                    .themedField()
                     .accessibilityIdentifier("you.correct.field")
                 if let error = viewModel.errorMessage {
                     ThemedErrorText(message: error, accessibilityIdentifier: "you.correct.error")
                 }
-                Spacer()
-                Button("Save correction") {
-                    if let key = editingKey {
-                        viewModel.pinCorrection(correctionDraft, forKey: key)
-                        if viewModel.errorMessage == nil {
-                            editingKey = nil
-                        }
+            }
+        } actions: {
+            ThemedPrimaryButton(title: "Save correction", accessibilityIdentifier: "you.correct.save") {
+                if let key = editingKey {
+                    viewModel.pinCorrection(correctionDraft, forKey: key)
+                    if viewModel.errorMessage == nil {
+                        editingKey = nil
                     }
                 }
-                .buttonStyle(.borderedProminent)
-                .accessibilityIdentifier("you.correct.save")
-                Button("Cancel", role: .cancel) { editingKey = nil }
-                    .accessibilityIdentifier("you.correct.cancel")
             }
-            .padding(20)
-            .navigationTitle("Correct field")
-            .accessibilityElement(children: .contain)
-            .accessibilityIdentifier("you.correct.sheet")
+            ThemedSecondaryButton(title: "Cancel", accessibilityIdentifier: "you.correct.cancel") {
+                editingKey = nil
+            }
         }
     }
 }

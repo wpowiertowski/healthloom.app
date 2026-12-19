@@ -250,81 +250,71 @@ struct AIModelsView: View {
 
     // MARK: - Consent sheet
 
+    /// WP-143: the consent on the app's panel -- each fact a labelled row,
+    /// the privacy policy a link row -- in a `ThemedSheet`, whose header
+    /// wraps a long title ("Enable Apple cloud (PCC)?") instead of cutting
+    /// it, as the large navigation title did (WP-138).
     private func consentSheet(for tier: ModelTier) -> some View {
-        NavigationStack {
-            VStack(alignment: .leading, spacing: 12) {
-                if let copy = TierConsentCopy.forTier(tier) {
-                    consentField(title: "Destination", value: copy.destination)
-                    consentField(title: "What leaves your device", value: copy.dataLeaves)
-                    consentField(title: "Privacy", value: copy.privacy)
-                    consentField(title: "If you change your mind", value: copy.forgetNote)
+        ThemedSheet(title: "Enable \(tier.displayName)?", accessibilityIdentifier: "aimodels.consent.sheet") {
+            if let copy = TierConsentCopy.forTier(tier) {
+                ThemedPanel {
+                    ThemedFactRow(label: "Destination", text: copy.destination)
+                    ThemedRowDivider()
+                    ThemedFactRow(label: "What leaves your device", text: copy.dataLeaves)
+                    ThemedRowDivider()
+                    ThemedFactRow(label: "Privacy", text: copy.privacy)
+                    ThemedRowDivider()
+                    ThemedFactRow(label: "If you change your mind", text: copy.forgetNote)
+                    ThemedRowDivider()
                     // WP-92: the full policy, before anything is sent.
-                    Link(AppLinks.privacyPolicyTitle, destination: AppLinks.privacyPolicy)
-                        .font(Theme.font(Theme.Step.caption, .medium, relativeTo: .footnote))
-                        .foregroundStyle(Theme.accent)
-                        .accessibilityIdentifier("aimodels.consent.privacyPolicy")
+                    ThemedLinkRow(
+                        title: AppLinks.privacyPolicyTitle,
+                        destination: AppLinks.privacyPolicy,
+                        accessibilityIdentifier: "aimodels.consent.privacyPolicy"
+                    )
                 }
-                Spacer()
-                Button("Accept and continue") { viewModel.acceptConsent() }
-                    .buttonStyle(.borderedProminent)
-                    .accessibilityIdentifier("aimodels.consent.accept")
-                Button("Not now", role: .cancel) { viewModel.dismissSheet() }
-                    .accessibilityIdentifier("aimodels.consent.decline")
             }
-            .padding(20)
-            .navigationTitle("Enable \(tier.displayName)?")
-            // WP-138: inline, as the Google disclosure sheet. The large
-            // title cut "Enable Apple cloud (PCC)?" to "Enable Apple
-            // cloud (P..." on an iPhone 18 Pro, and the key tiers' titles
-            // are as long.
-            .navigationBarTitleDisplayMode(.inline)
-            .accessibilityElement(children: .contain)
-            .accessibilityIdentifier("aimodels.consent.sheet")
-        }
-    }
-
-    private func consentField(title: String, value: String) -> some View {
-        VStack(alignment: .leading, spacing: 2) {
-            Text(title)
-                .font(Theme.font(Theme.Step.caption, .medium, relativeTo: .caption))
-                .foregroundStyle(Theme.secondary)
-            Text(value)
-                .font(Theme.font(Theme.Step.body, .regular, relativeTo: .body))
-                .foregroundStyle(Theme.ink)
+        } actions: {
+            ThemedPrimaryButton(title: "Accept and continue", accessibilityIdentifier: "aimodels.consent.accept") {
+                viewModel.acceptConsent()
+            }
+            ThemedSecondaryButton(title: "Not now", accessibilityIdentifier: "aimodels.consent.decline") {
+                viewModel.dismissSheet()
+            }
         }
     }
 
     // MARK: - Key sheet
 
     private func keySheet(for tier: ModelTier) -> some View {
-        NavigationStack {
-            VStack(alignment: .leading, spacing: 12) {
+        ThemedSheet(title: KeyCheckCopy.title(for: tier), accessibilityIdentifier: "aimodels.key.sheet") {
+            VStack(alignment: .leading, spacing: 14) {
                 Text(KeyCheckCopy.intro(for: tier))
                     .font(Theme.font(Theme.Step.body, .regular, relativeTo: .body))
                     .foregroundStyle(Theme.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
                 SecureField("API key", text: Binding(
                     get: { viewModel.keyDraft },
                     set: { viewModel.keyDraft = $0 }
                 ))
-                .textFieldStyle(.roundedBorder)
+                .themedField()
                 .accessibilityIdentifier("aimodels.key.field")
                 if let error = viewModel.keyError {
                     ThemedErrorText(message: error, accessibilityIdentifier: "aimodels.key.error")
                 }
-                Spacer()
-                Button("Save key") {
-                    Task { await viewModel.saveKey() }
-                }
-                .buttonStyle(.borderedProminent)
-                .disabled(viewModel.isValidating)
-                .accessibilityIdentifier("aimodels.key.save")
-                Button("Cancel", role: .cancel) { viewModel.dismissSheet() }
-                    .accessibilityIdentifier("aimodels.key.cancel")
             }
-            .padding(20)
-            .navigationTitle(KeyCheckCopy.title(for: tier))
-            .accessibilityElement(children: .contain)
-            .accessibilityIdentifier("aimodels.key.sheet")
+        } actions: {
+            ThemedPrimaryButton(
+                title: "Save key",
+                isLoading: viewModel.isValidating,
+                accessibilityIdentifier: "aimodels.key.save"
+            ) {
+                Task { await viewModel.saveKey() }
+            }
+            .disabled(viewModel.isValidating)
+            ThemedSecondaryButton(title: "Cancel", accessibilityIdentifier: "aimodels.key.cancel") {
+                viewModel.dismissSheet()
+            }
         }
     }
 }

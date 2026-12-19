@@ -30,23 +30,12 @@
 // is left-aligned everywhere and never centers body copy.
 //
 // **The one genuine extension:** the mockup is a dashboard and contains no
-// primary call-to-action button, so `OnboardingPrimaryButton`'s treatment
-// has no direct source to copy. It is derived from the palette's own rules
-// rather than borrowed from elsewhere: rust is "the one functional color"
-// (Theme.swift), so the primary action is a solid `Theme.accent` fill at the
-// mockup's 4 pt `--radius`, labelled in `Theme.canvas`. Using canvas as the
-// label color is deliberate and works in both palettes -- near-white
-// (#F2F0EF) on deep rust (#733E24) in light, near-black (#201D1A) on
-// lightened rust (#C98A63) in dark -- so neither variant needs a special
-// case. Flagged here as a deviation for the WP-37 accessibility pass, whose
-// "color-contrast check for both palettes" should verify these two pairings
-// alongside Theme.swift's own hand-computed figures.
-//
-// Buttons are built as plain views with `.buttonStyle(.plain)` rather than
-// as a `ButtonStyle`, matching `HomeTabBar`'s existing convention in this
-// codebase. Accessibility identifiers are passed *in* and applied directly
-// to the `Button`/content rather than to any wrapper, per the override
-// gotcha documented in WelcomeView.swift and SyncTypeRow.swift.
+// primary call-to-action button. Onboarding derived one from the palette's
+// own rules, and since WP-143 it is the app's: `ThemedPrimaryButton` and
+// `ThemedSecondaryButton` (Shared/ThemedButtons.swift, which carries the
+// derivation and the colour pairing). Identifiers are passed *in* and
+// applied directly to the `Button`/content rather than to any wrapper, per
+// the override gotcha documented in WelcomeView.swift and SyncTypeRow.swift.
 
 import SwiftUI
 
@@ -66,7 +55,7 @@ struct OnboardingScaffold<Content: View, Actions: View>: View {
     let footnote: String?
     /// Identifier applied to the footnote text (third-party F11): a
     /// parameter, not a literal, per this file's convention of taking
-    /// identifiers from the call site (`OnboardingPrimaryButton` does the
+    /// identifiers from the call site (`ThemedPrimaryButton` does the
     /// same for its button).
     let footnoteAccessibilityIdentifier: String
     // Plain stored properties -- `@ViewBuilder` belongs on the `init`
@@ -213,83 +202,6 @@ enum OnboardingStepIndex: Int {
     var label: String { "STEP \(rawValue) OF \(Self.total)" }
     /// Spelled out so VoiceOver doesn't read the tracked uppercase form.
     var accessibilityLabel: String { "Step \(rawValue) of \(Self.total)" }
-}
-
-// MARK: - Actions
-
-/// Solid-rust primary action. See this file's header for why this treatment
-/// is a derivation rather than a port.
-struct OnboardingPrimaryButton: View {
-    let title: String
-    var isLoading = false
-    var accessibilityIdentifier: String
-    let action: () -> Void
-
-    @Environment(\.isEnabled) private var isEnabled
-
-    var body: some View {
-        Button(action: action) {
-            ZStack {
-                // The label stays in place (hidden) behind the spinner so the
-                // button never changes height mid-request -- the previous
-                // screens swapped `Text` for `ProgressView` and visibly
-                // resized.
-                Text(title)
-                    .font(Theme.font(Theme.Step.body, .medium, relativeTo: .callout))
-                    .opacity(isLoading ? 0 : 1)
-                if isLoading {
-                    // Tinted `ink`, not `canvas`: while a request is in
-                    // flight the button is also `.disabled`, so it is filled
-                    // `Theme.gray` -- a canvas-colored spinner on that fill
-                    // was very nearly invisible.
-                    ProgressView()
-                        .tint(Theme.ink)
-                }
-            }
-            .foregroundStyle(isEnabled ? Theme.canvas : Theme.secondary)
-            .frame(maxWidth: .infinity)
-            .padding(.vertical, 15)
-            .background(RoundedRectangle(cornerRadius: 4).fill(isEnabled ? Theme.accent : Theme.gray))
-        }
-        .buttonStyle(.plain)
-        // `.isButton` is explicit, not decorative. `OnboardingUITests` finds
-        // this control with a *typed* `app.buttons[...]` query, and swapping
-        // `.borderedProminent` for `.plain` with a custom `ZStack` label was
-        // enough for the iOS 27 accessibility bridge to stop reporting it as
-        // a button element -- the test failed with "Welcome screen never
-        // appeared" until these traits were pinned down. Collapsing the label
-        // into one element also keeps the hidden `Text` behind the spinner
-        // from being surfaced separately.
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel(title)
-        .accessibilityAddTraits(.isButton)
-        .accessibilityIdentifier(accessibilityIdentifier)
-    }
-}
-
-/// Quiet secondary action: hairline-stroked surface, ink label.
-struct OnboardingSecondaryButton: View {
-    let title: String
-    var accessibilityIdentifier: String
-    let action: () -> Void
-
-    var body: some View {
-        Button(action: action) {
-            Text(title)
-                .font(Theme.font(Theme.Step.body, .medium, relativeTo: .callout))
-                .foregroundStyle(Theme.ink)
-                .frame(maxWidth: .infinity)
-                .padding(.vertical, 15)
-                .background(Rectangle().fill(Theme.surface))
-                .overlay(Rectangle().stroke(Theme.border))
-        }
-        .buttonStyle(.plain)
-        // Same explicit traits as `OnboardingPrimaryButton` -- see its note.
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel(title)
-        .accessibilityAddTraits(.isButton)
-        .accessibilityIdentifier(accessibilityIdentifier)
-    }
 }
 
 // MARK: - Panels

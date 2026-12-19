@@ -42,7 +42,7 @@ struct HealthKitPermissionView: View {
                 .padding(.top, 20)
             }
         } actions: {
-            OnboardingPrimaryButton(
+            ThemedPrimaryButton(
                 title: "Allow Access",
                 isLoading: isRequesting,
                 accessibilityIdentifier: "onboarding.healthkit.allow",

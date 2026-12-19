@@ -81,7 +81,7 @@ struct FirstSyncView: View {
                 .padding(.top, 20)
             }
         } actions: {
-            OnboardingPrimaryButton(
+            ThemedPrimaryButton(
                 title: googleSkipped || !isSyncing ? "Continue to Dashboard" : Self.continueWhileSyncingTitle,
                 accessibilityIdentifier: "onboarding.firstSync.continue",
                 action: onFinished

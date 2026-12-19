@@ -9,6 +9,7 @@
 /* Begin PBXBuildFile section */
 		013BAC8CFE7D0B224F7396B5 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 86CD8BFAD0971DF362990C41 /* Assets.xcassets */; };
 		015B20449B07438AC7634442 /* tipJar-dark-AXXXL.png in Resources */ = {isa = PBXBuildFile; fileRef = 8D28B82E7A287722D9C034F6 /* tipJar-dark-AXXXL.png */; };
+		015D579FD4267BA51722F923 /* ThemedButtons.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4D5934AFDC17EE8440FC5982 /* ThemedButtons.swift */; };
 		02044B3BD6F82BB5D6DE9586 /* detail-light-XL.png in Resources */ = {isa = PBXBuildFile; fileRef = 1906C8B82BDC1BE2EC252828 /* detail-light-XL.png */; };
 		026FA68CC32045A6930347F7 /* ActivitiesProvider.swift in Sources */ = {isa = PBXBuildFile; fileRef = F832D79C0293DFF02EB3AAF6 /* ActivitiesProvider.swift */; };
 		02ABBBD1C21C78714BA6CC35 /* panel-light-AXXXL.png in Resources */ = {isa = PBXBuildFile; fileRef = 5FA41B36FFB4A4D18BE188AC /* panel-light-AXXXL.png */; };
@@ -371,6 +372,7 @@
 		49FAAA860E41C6B11DCA77E5 /* LaunchHealthSheetRecord.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LaunchHealthSheetRecord.swift; sourceTree = "<group>"; };
 		4C550F4E92C3575964B896C7 /* SyncLogView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SyncLogView.swift; sourceTree = "<group>"; };
 		4CA392AAA7D1F600063563B4 /* coachPlaceholder-light-XL.png */ = {isa = PBXFileReference; lastKnownFileType = image.png; path = "coachPlaceholder-light-XL.png"; sourceTree = "<group>"; };
+		4D5934AFDC17EE8440FC5982 /* ThemedButtons.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ThemedButtons.swift; sourceTree = "<group>"; };
 		4DC22CFE060BA63386BB8546 /* OnboardingSnapshotTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OnboardingSnapshotTests.swift; sourceTree = "<group>"; };
 		509E3E08BFA749BE0BDEADD6 /* StubGoogleReconcileClient.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StubGoogleReconcileClient.swift; sourceTree = "<group>"; };
 		50A4CFE54F909A83ADD49EF7 /* CloudSyncChangeMonitor.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CloudSyncChangeMonitor.swift; sourceTree = "<group>"; };
@@ -690,6 +692,7 @@
 			children = (
 				037C651658970282235EE872 /* AppLinks.swift */,
 				9D4500CAE777D32C4DE32CE5 /* SyncRunProgressView.swift */,
+				4D5934AFDC17EE8440FC5982 /* ThemedButtons.swift */,
 				EAEBB2ED3F0DBC079C134BF3 /* ThemedChrome.swift */,
 			);
 			path = Shared;
@@ -1492,6 +1495,7 @@
 				1EF408517F5632BD78CA4911 /* SyncRunProgressView.swift in Sources */,
 				EFF7B5047D177B2BC46A083F /* SyncTypeRow.swift in Sources */,
 				34E677A1DCDEB8E3DE9868CF /* Theme.swift in Sources */,
+				015D579FD4267BA51722F923 /* ThemedButtons.swift in Sources */,
 				26BCAEA64CE04C06D9EF857B /* ThemedChrome.swift in Sources */,
 				4374162EE066433416AD131E /* TierSettingsStore.swift in Sources */,
 				A7CB94AF7290F63EC2940C48 /* TipJarViews.swift in Sources */,

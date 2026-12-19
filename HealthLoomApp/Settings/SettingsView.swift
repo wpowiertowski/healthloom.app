@@ -364,19 +364,11 @@ struct SettingsView: View {
                                 .padding(.horizontal, 16).padding(.vertical, 13)
                                 .accessibilityIdentifier("settings.tips.loadError")
                             ThemedRowDivider()
-                            Button {
+                            ThemedActionRow(title: "Retry", accessibilityIdentifier: "settings.tips.retry") {
                                 Task {
                                     await appEnvironment.tipStore.loadProducts()
                                 }
-                            } label: {
-                                Text("Retry")
-                                    .font(Theme.font(Theme.Step.body, .medium, relativeTo: .subheadline))
-                                    .foregroundStyle(Theme.ink)
-                                    .frame(maxWidth: .infinity, alignment: .leading)
-                                    .padding(.horizontal, 16).padding(.vertical, 13)
                             }
-                            .buttonStyle(.plain)
-                            .accessibilityIdentifier("settings.tips.retry")
                         } else if slot == .spinner {
                             ProgressView()
                                 .frame(maxWidth: .infinity)
@@ -433,9 +425,11 @@ struct SettingsView: View {
                     prepareExport()
                 } label: {
                     HStack {
+                        // `ThemedActionRow`'s look (WP-143), kept inline for
+                        // the tap note below.
                         Text("Export my data")
                             .font(Theme.font(Theme.Step.body, .medium, relativeTo: .subheadline))
-                            .foregroundStyle(Theme.ink)
+                            .foregroundStyle(Theme.accentDeep)
                         Spacer()
                         if isExporting {
                             ProgressView().controlSize(.mini).tint(Theme.accent)
