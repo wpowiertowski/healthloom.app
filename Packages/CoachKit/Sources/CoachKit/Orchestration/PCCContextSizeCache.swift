@@ -73,7 +73,7 @@ final class PCCContextSizeCache {
         }
         guard !answered, number == readNumber, self.reading != nil, !readOverran else { return }
         readOverran = true
-        Self.logger.notice("PCC context size: no answer within \(String(describing: limit), privacy: .public); turns use the quoted window until it lands")
+        Self.logger.notice("Apple cloud context window: no answer within \(String(describing: limit), privacy: .public); turns use the quoted window until it lands")
     }
 
     /// The read stores its own answer, so one that outlives a turn's wait

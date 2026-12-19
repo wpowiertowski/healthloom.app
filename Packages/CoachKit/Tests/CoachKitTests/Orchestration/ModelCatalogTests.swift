@@ -211,9 +211,9 @@ struct ModelCatalogTests {
     }
 
     // catches (review round 2, F11): a window read that never answers
-    // hanging the turn -- and every later turn joined to it -- instead of
-    // using the quoted figure after the time limit; or the late answer lost
-    // (asked again, or never used). The read lets itself through after 5 s
+    // hanging the turn instead of using the quoted figure after the time
+    // limit; a later turn starting a second read while it is out; or the
+    // late answer lost (asked again, or never used). The read lets itself through after 5 s
     // (round 3, F17): without the time limit the turn then waits for it,
     // and the test fails instead of hanging the suite.
     @Test("a slow Apple cloud window read times out and lands for a later turn", .timeLimit(.minutes(1)))
@@ -234,7 +234,7 @@ struct ModelCatalogTests {
         await cache.prepare()
         #expect(cache.contextSize == nil) // this turn uses the quoted figure
         await cache.prepare()
-        #expect(await gate.awaitWaiting(1)) // still the one read, not a second
+        #expect(await gate.awaitWaiting(1)) // the later turn starts no second read
         await gate.open()
         for _ in 0 ..< 500 where cache.contextSize == nil {
             try? await Task.sleep(for: .milliseconds(10))

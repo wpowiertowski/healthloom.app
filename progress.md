@@ -10038,6 +10038,18 @@ now has the policy PR. New:
   fails a test. The window tests passed 20 of 20 repeats. CoachKit 239 + 29 pass with zero
   warnings.
 
+**Review round 4 (reviews/wp-138-review.md, round 4):** ships; F16-F21 ✅, the F19 decision
+holds (the reviewer adds: a request that reached Apple before the stop may count against the
+daily quota).
+- **F22 (nit, decided):** the cache's bookkeeping (the flag resets, the read-number guard, the
+  log-once guard) is correct on every interleaving the reviewer walked, but removing any one
+  passes the tests. > Decided: keep as is, unpinned for now -- the code is right, and each
+  guard covers only a read that overruns, then fails, then is joined during the next read's
+  wait (a test needs a held wait to stage it); pin it when the cache next changes.
+- **F23 (nit, taken):** the timeout log line starts "Apple cloud context window:", as the read's
+  lines do, so one log filter finds all three; `pccWindowReadTimesOut`'s comments no longer
+  say later turns join the read.
+
 **Screenshot check (before the PR):** the consent sheet's large title cut "Enable Apple cloud
 (PCC)?" to "Enable Apple cloud (P..." on the iPhone 18 Pro simulator -- seen only now that the
 tier shows. `AIModelsView.consentSheet` uses an inline title, as the Google disclosure sheet
