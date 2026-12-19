@@ -108,7 +108,7 @@ struct WipeFlowView: View {
                 .padding(.horizontal, Theme.Inset.screenGutter)
                 .padding(.top, 10)
 
-            Button {
+            ThemedPrimaryButton(title: "Delete everything", accessibilityIdentifier: "wipe.confirm") {
                 coordinator = WipeCoordinator(deps: liveDeps(), includeHealthKit: includeHealthKit)
                 phase = .running
                 Task {
@@ -131,18 +131,9 @@ struct WipeFlowView: View {
                     appEnvironment.gateCache.reset()
                     phase = .done
                 }
-            } label: {
-                Text("Delete everything")
-                    .font(Theme.font(Theme.Step.body, .semibold, relativeTo: .callout))
-                    .foregroundStyle(.white)
-                    .frame(maxWidth: .infinity)
-                    .padding(.vertical, 14)
-                    .background(RoundedRectangle(cornerRadius: 4).fill(Theme.accent))
             }
-            .buttonStyle(.plain)
             .padding(.horizontal, Theme.Inset.screenGutter)
             .padding(.top, 20)
-            .accessibilityIdentifier("wipe.confirm")
         }
     }
 

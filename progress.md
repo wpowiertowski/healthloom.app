@@ -10275,3 +10275,72 @@ injector is experiment code) stays as is -- a test-only stall hook in the app is
 its surface.
 
 AIModelsUITests (6) and YouTabUITests (4) pass with zero warnings.
+
+## WP-143 — Consent sheets on the app's panels; one set of buttons
+
+The owner asked for better consent panels and buttons that match across the app. A call
+to action had three looks: onboarding's solid rust bar, copies of it on Wipe and the Data
+tab (white label, other paddings), and the system's rust capsule over a bare "Cancel" in
+every sheet. The consent sheets were system navigation sheets: caption-and-body pairs on
+white, a small accent "Privacy Policy" link, and the buttons left-aligned under a gap.
+
+- `Shared/ThemedButtons.swift` (one definition each): `ThemedPrimaryButton` and
+  `ThemedSecondaryButton` (onboarding's, moved and renamed; both square now, as D16's
+  panels are, and the same height), `ThemedActionRow` (an action on a panel row,
+  `accentDeep` label), `ThemedSheet` (the themed header, which wraps a long title instead of
+  cutting it; scrolling content; the buttons kept at the bottom on the canvas),
+  `ThemedFactRow` (a tracked uppercase label over its text) and `themedField()`.
+- Sheets on `ThemedSheet`: the AI tiers' consent (the facts on one panel, the privacy
+  policy a link row) and API key, the Google disclosure, and the You tab's correction.
+  The Google disclosure, inline in onboarding too, shows what it reads and how it is used
+  as two facts on a panel and both policies as link rows. Its words are unchanged, and so
+  is every accessibility identifier. `GoogleDisclosureAgreeButton.Style` is gone: onboarding
+  and the sheet both get the primary button.
+- Wipe's Delete everything and the Data tab's Connect Google use the primary button
+  (Connect Google shows the spinner while connecting). Wipe's white label on the dark
+  palette's light rust was not an audited pair; the canvas colour is.
+- Panel actions use `ThemedActionRow`: the You tab's Reset and Erase, Settings' tip Retry,
+  Update Google Access and Apple Health Sharing, and the Sync Log's Check Health access.
+  Export keeps its inline button (its tap note) in the same colour.
+- architecture.md D16: buttons belong to the content layer.
+
+- `themedField()` focuses its field from anywhere in the box: the text view is only the
+  unpadded inside, so a tap in the padding did nothing. Caught by
+  `YouTabUITests.testCorrectionPersists` (it taps the field's trailing edge): without the
+  tap layer it fails with "Neither element nor any descendant has keyboard focus".
+- The six Welcome snapshots are re-recorded: the primary button lost its 4 pt corners and
+  nothing else moved (compared old against new).
+
+Checked with simulator screenshots in light and dark mode (both onboarding screens, the
+Data tab, AI tiers' consent and key sheets, the Google sheet, the You tab, Settings,
+Wipe); the owner approved the look. The six snapshot suites and the AIModels, Insight,
+Onboarding, Settings, Wipe and You UI suites pass with zero warnings.
+
+**Review fixes (`reviews/wp-143-review.md`):**
+- F1: `ThemedPrimaryButton` disables itself while loading (every caller added `.disabled`
+  by hand; one that forgot had a second request one tap away behind an invisible spinner).
+- F2: Settings' Update Google Access and Apple Health Sharing rows are `ThemedActionRow`s.
+  D16 names the small trailing text controls (Edit, Sync Now, Withdraw, Delete key, Enter
+  key), which stay accent text buttons. Left as they are, on purpose: Backfill's Pause (an
+  icon and label row already in `accentDeep`), Share export (a `ShareLink`, same look),
+  the prompt editor's footer (a toolbar of text buttons) and Today's Edit chip.
+- F3: the loading primary tells VoiceOver "In progress" (Connect Google used to say
+  "Connecting…" in its label).
+- F4: one gap between stacked bars, `ThemedButtonStack.spacing` (12, WP-118's), in
+  onboarding and the sheets.
+- F5: at accessibility text sizes a sheet's buttons follow its content in the scroll, as
+  onboarding's do, rather than taking a large part of the screen. The Google disclosure
+  puts Agree after its text at every size, so the order matches onboarding's step and the
+  submitted review (text, Limited Use, both policies, then Agree).
+  `ConsentSheetSnapshotTests` pins both sheets in light and dark at XL and AXXXL (8
+  references); `TierConsentSheet` is its own view so the test can host it.
+- F6: the themed header's title is a VoiceOver heading.
+- F7: the header comment says only the bars pin traits; Check Health access is in the
+  Sync Log.
+- Re-review N1: the project lists the eight new snapshot references (it had been
+  regenerated before they were recorded, which CI's project-drift job would have failed).
+- Decided: N2 (no test fails if `ThemedPrimaryButton` loses its own `.disabled(isLoading)`)
+  stays as is. The snapshot colours follow `isActive` either way, and a unit host can't
+  read SwiftUI's disabled state; every caller also disables from outside today. N3 (the
+  Google snapshot's viewport ends before the policies) needs nothing: the order is the
+  code's.

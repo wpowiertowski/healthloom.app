@@ -147,6 +147,9 @@ struct ThemedHeader<Actions: View>: View {
                 Text(title)
                     .font(Theme.font(Theme.Step.hero, .light, relativeTo: .title))
                     .foregroundStyle(Theme.ink)
+                    // A screen's or sheet's title, for VoiceOver's headings
+                    // rotor (the system navigation title was one).
+                    .accessibilityAddTraits(.isHeader)
                 Spacer(minLength: 12)
                 HStack(spacing: 18) { actions }
             }

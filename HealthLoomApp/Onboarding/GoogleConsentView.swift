@@ -48,13 +48,12 @@ struct GoogleConsentView: View {
             }
         } actions: {
             disclosure.agreeButton(
-                style: .onboarding,
                 isLoading: isConsenting,
                 accessibilityIdentifier: "onboarding.google.signIn",
                 onAgree: beginConsent
             )
             .disabled(isConsenting)
-            OnboardingSecondaryButton(
+            ThemedSecondaryButton(
                 title: "Continue without Google",
                 accessibilityIdentifier: "onboarding.google.skip",
                 action: onSkip
