@@ -135,17 +135,21 @@ struct MorningInsightRunner {
                 recentScores: deps.history.recentScores(today: now)
             )
             guard readiness.signalsUsed > 0 else { return .skipped(.noSignals) }
+            // The serving tier's own window, for a one-shot request (WP-102):
+            // the assembler's default is the on-device figure, which trimmed
+            // an Apple cloud insight's context to a fraction of what that
+            // tier can take. Half the window on either tier: the margin the
+            // bytes/4 estimate needs (`ModelCatalog.onDeviceBudget`,
+            // `pccBudget`). On Apple's cloud the window is read from Apple
+            // (WP-138, a bounded wait): prepared before the re-check below,
+            // so the re-check stays the last wait before generating.
+            await deps.catalog.prepareBudget(for: tier)
             // Dispatch re-check (TOCTOU): consent/toggles may have flipped
             // since scheduling. A changed or vanished tier aborts — a
             // withdrawn PCC consent must never serve PCC unattended.
             guard await deps.routeTier() == tier else { return .skipped(.tierChangedMidFlight) }
 
             let instructions = try deps.promptManager.effectivePrompt()
-            // The serving tier's own window, for a one-shot request (WP-102):
-            // the assembler's default is the on-device figure, which trimmed
-            // an Apple cloud insight's context to a fraction of what that
-            // tier can take. On-device this is half the window: the margin
-            // the bytes/4 estimate needs (see `ModelCatalog.onDeviceBudget`).
             let context = try deps.assembler.assemble(
                 for: .dailyInsight,
                 now: now,

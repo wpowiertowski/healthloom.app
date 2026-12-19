@@ -38,6 +38,25 @@ import Testing
         #expect(providers[.claude] != nil)
     }
 
+    // catches (WP-38's serving-model check, going-live step 5): the Apple
+    // cloud provider building some session other than `PCCCoachSession` --
+    // a bare provider session that skips PCC's error mapping (a reached
+    // quota shown as a generic failure), or another tier's session. It
+    // can't see the model inside the wrapper (iOS 27.2's
+    // `LanguageModelSession` has no model accessor): that
+    // `PCCCoachSession(instructions:tools:)` builds over
+    // `PrivateCloudComputeLanguageModel` is read, and the device check
+    // confirms who answers.
+    @Test func theAppleCloudProviderBuildsTheAppleCloudSession() throws {
+        let ephemeral = try EphemeralDefaults(prefix: "pccserving")
+        let providers = AppEnvironment.liveCoachProviders(
+            keys: InMemoryCloudKeyStore(), settings: TierSettingsStore(defaults: ephemeral.defaults)
+        )
+        let provider = try #require(providers[.privateCloudCompute])
+        let session = provider.build(provider.configuration(), "Be brief.", [])
+        #expect(session is PCCCoachSession)
+    }
+
     // catches: a reached daily quota shown as a generic failure, or without
     // its reset time; an outage named as something else; a non-PCC error
     // rewritten instead of left to the orchestrator.

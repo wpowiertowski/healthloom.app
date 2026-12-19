@@ -9911,3 +9911,147 @@ never-retry mutant, planted in the shared tree during the review run.
 
 **Tests:** no behaviour change, so none added; CoachKit's suites (232 + 29) and the app's
 pass unchanged with zero warnings.
+
+## WP-138 — The Apple cloud (PCC) tier goes live
+
+Apple granted the managed `com.apple.developer.private-cloud-compute` entitlement on
+2026-12-18, and the owner enabled it on the `app.healthloom` App ID (Additional
+Capabilities). WP-125's going-live steps:
+
+1. Done: the grant.
+2. Done: the key is under `entitlements.properties` in `project.yml` (regenerated), and
+   `PCCEntitlement.isGranted` is true. `theSwitchFollowsTheEntitlementsFile` holds them
+   together. PCC is now a production live tier and its session is wired.
+3. The privacy policy names Apple Private Cloud Compute (chat, and opted-in insights): the
+   owner had it written on 2026-12-18 (site repo PR #60); live at healthloom.app/privacy/ the
+   same day (checked: effective December 18, 2026, names Private Cloud Compute). Review F1 met.
+4. Done (WP-102 review F4; reworked in the review rounds below): `ModelCatalog.pccBudget`
+   gives PCC the on-device even split --
+   half the window after the reply's reserve -- over the model's real `contextSize` once read,
+   else Apple's quoted 32K (`ContextAssembler.privateCloudComputeContextSize`, renamed from
+   `...TokenBudget`: it is a window, not a budget). So a turn's context is 15.5K estimated
+   tokens until the window is read; the whole 32K would overflow from ~20K estimated at the
+   1.4-1.6x undercount measured on-device (a projection, review F7). `contextSize` is async and asks Apple, so
+   `PCCContextSizeCache` reads it once (each turn waits up to 3 s for it before its checks; the
+   quoted figure stands in only while a read runs over), retries a failed read on the next
+   ask, and is asked only while
+   the tier is live (`ModelCatalog.pccContextSize(liveTiers:cache:)`, like the quota's N1
+   gate). PCC has no tokenizer (`tokenCount` is `SystemLanguageModel`'s), so its turns can't
+   be measured before sending; the budget is the only guard.
+5. Done: `theAppleCloudProviderBuildsTheAppleCloudSession` -- the provider builds a
+   `PCCCoachSession` (WP-38's serving-model check).
+   - Settings now shows "Generate via Apple cloud" under Morning Insights (WP-94 hid it while
+     the tier wasn't live). `testInsightTogglesEnableWithPermissionGrant` asserted it hidden; it
+     now expects the row and flips it on.
+6. **Owner, on device:** a chat turn on Apple's cloud, an Apple cloud morning insight, and
+   (when it happens) a reached quota's "has reached its limit until …" line.
+
+No Info.plist key: `AppleLLMPrivateCloudCompute`, named by some write-ups, is a third-party
+library's own opt-in flag (callstack `ai` PR #278); the iOS 27.2 SDK has no such key.
+
+**Tests:** CoachKit -- the budget is half the window after the reserve (quoted, real, and the
+floor) and the catalog uses the read window; the cache reads once with one read in flight,
+retries a failure, and a non-live tier never reads. App -- the serving-model check.
+Mutation-checked (each restored, cmp): two reads at once, no retry, a read while not live,
+the whole window as budget, and the provider building a bare provider session (skipping
+PCC's error mapping) -- each fails a test. CoachKit 234 + 29 and the app's tier, insight and
+AI Models suites (72) pass with zero warnings.
+
+**Review (independent `/code-review`, reviews/wp-138-review.md):** ships.
+- **F1 (high, owner):** Apple PCC now gets health context in production while the privacy
+  policy names only Anthropic. Fine while the owner is the only tester. **Before any build
+  reaches anyone else** (Google's OAuth reviewer via TestFlight, external testers, the App
+  Store): the policy names Apple PCC, or `isGranted` goes false for that build. Raised with
+  the owner.
+- **F2 (taken):** the window read logs its size (`notice`) or its error (`error`) instead of
+  a silent `try?`, so the device check can read the window the budget used.
+- **F3 (taken):** the first turn of a launch, and a cold-start overnight insight, were sized
+  from the quoted 32K because the first ask only started the read. `pccContextSize` and
+  `tokenBudget(for:)` are now async: every Apple cloud turn awaits the window
+  (`PCCContextSizeCache.contextSize()` -- the known value, the read in flight, or a new
+  read; concurrent asks share one). The insight runner awaits it before its dispatch
+  re-check, so the re-check stays the last step before generating.
+- **F4 (taken):** the test double answers nil when its script runs out (an extra read fails
+  the count instead of crashing the suite) and reads its count under the lock. The cache test
+  now holds the read open behind a gate, so two concurrent asks really overlap.
+- **F5 (taken, wording):** the serving test's "catches" says it sees the wrapper, not the
+  model inside (the SDK has no model accessor); the device check confirms who answers.
+- **F6 (taken):** `PrivacyInfo.xcprivacy`'s comment says why PCC isn't "collected" (Apple
+  keeps nothing past the request).
+- **F7 (taken):** the 32K overflow is called a projection from the on-device ratio; the
+  insight runner's comment covers both tiers' halving.
+- **F8 (nit, not taken):** `live()`'s wiring of the not-live gate is untested; the gate itself
+  is.
+- **F9 (partly):** `privateCloudComputeContextSize` is internal; `pccContextSize` stays a
+  public init parameter like `onDeviceContextSize`, its sibling.
+- Mutation-checked after the rework (each restored, cmp): no sharing of the read in flight, no
+  retry, the value never stored, a read while not live, the window ignored -- each fails a
+  test. The concurrency test passed 5 of 5 repeats.
+
+**Review round 2 (reviews/wp-138-review.md, round 2):** F2-F7 ✅, F8 not taken, F9 partly; F1
+now has the policy PR. New:
+- **F10 (medium, taken):** round 1's F3 made the budget await the window, which put a wait
+  between the chat path's consent/quota checks (`quotaRoute`) and the request: consent
+  withdrawn during the read still sent the turn to Apple (the reviewer's probe confirmed it).
+  The read now happens first -- `ModelCatalog.prepareBudget(for:)`, awaited by `respond`,
+  `stream` and the insight runner BEFORE their checks, and only for an enabled Apple cloud
+  turn -- and `tokenBudget(for:)` is synchronous again, so nothing waits between the checks
+  and the request. `consentWithdrawnDuringTheWindowReadStopsTheTurn` (both paths) pins it.
+- **F11 (medium, taken):** the read had no time limit; a stalled `contextSize` would hang the
+  turn and every later one. `PCCContextSizeCache.prepare()` races the read against
+  `readTimeLimit` (3 s, injected `wait` seam) with a once-guarded continuation; on timeout the
+  turn uses the quoted 32K and the read keeps going, storing its own answer for a later turn.
+  The log line carries how long the read took.
+- **F12 (taken):** the shared read is scripted to succeed, and the test checks neither turn
+  goes ahead while it is out (a joiner that skips the wait now fails).
+- **F13 (taken):** every wait in the window tests is time-bounded and each test has a
+  one-minute `.timeLimit` (not enough on its own: round 3, F17).
+- **F14, F15 (taken):** the privacy manifest comment and steps 3-4 above match the review.
+- Mutation-checked (each restored, cmp): `respond` or `stream` preparing after the route, no
+  shared read, a joiner skipping the wait, the read never stored, a failure remembered, a read
+  while not live, a read without consent -- each fails a test. The new tests passed 20 of 20
+  repeats. CoachKit 238 + 29 pass with zero warnings (the round-3 review's count).
+
+**Review round 3 (reviews/wp-138-review.md, round 3):** ships. F10, F11, F12, F14 ✅; F1 closed
+(the live policy names Private Cloud Compute, effective December 18, 2026). New:
+- **F16 (low, taken):** a read Apple never answers cost every later Apple cloud turn the full
+  3 s again (quota fallbacks too, since the read comes before the quota check). The cache
+  now waits once per read: after a wait runs out, later turns don't wait for that read, and
+  the timeout is logged once. A failed read is still asked again, with its own wait.
+- **F17 (low, taken):** without the time limit `pccWindowReadTimesOut` hung the run instead of
+  failing (`.timeLimit` can't end a test parked on a continuation). The timeout tests now
+  let their read through after 5 s themselves, so that version fails in finite time.
+- **F18 (low, taken):** `consentWithdrawnDuringTheWindowReadSkips` (MorningInsightTests): the
+  runner's read withdraws consent; the insight is skipped as `tierChangedMidFlight` and no
+  session is built. A runner that read after its re-check fails it.
+- **F19 (low, decided):** Stop tapped during the first read of a session (at most 3 s) isn't
+  seen until the turn dispatches; the request then starts and is cancelled at once by the
+  stopped stream. > Decided: keep. Consent stands for a message the user sent; Stop ends the
+  reply, as a Stop just after sending does on every tier. Making the read cancellable would
+  need a cancellation outcome for `stream`/`respond`, whose errors are `CoachError`.
+- **F20 (nit, taken):** the stuck-read test records the time limit the wait gets and expects
+  `readTimeLimit`.
+- **F21 (nit, taken):** step 4's "overflowed" and "the quoted figure stands in for that turn",
+  and round 2's "no spin can hang the suite" and test count, are corrected above.
+- Mutation-checked (each restored, cmp): waiting on every turn, a time limit of 1,000 x, no
+  time limit (fails in a minute, no hang), and the runner reading after its re-check -- each
+  fails a test. The window tests passed 20 of 20 repeats. CoachKit 239 + 29 pass with zero
+  warnings.
+
+**Review round 4 (reviews/wp-138-review.md, round 4):** ships; F16-F21 ✅, the F19 decision
+holds (the reviewer adds: a request that reached Apple before the stop may count against the
+daily quota).
+- **F22 (nit, decided):** the cache's bookkeeping (the flag resets, the read-number guard, the
+  log-once guard) is correct on every interleaving the reviewer walked, but removing any one
+  passes the tests. > Decided: keep as is, unpinned for now -- the code is right, and each
+  guard covers only a read that overruns, then fails, then is joined during the next read's
+  wait (a test needs a held wait to stage it); pin it when the cache next changes.
+- **F23 (nit, taken):** the timeout log line starts "Apple cloud context window:", as the read's
+  lines do, so one log filter finds all three; `pccWindowReadTimesOut`'s comments no longer
+  say later turns join the read.
+
+**Screenshot check (before the PR):** the consent sheet's large title cut "Enable Apple cloud
+(PCC)?" to "Enable Apple cloud (P..." on the iPhone 18 Pro simulator -- seen only now that the
+tier shows. `AIModelsView.consentSheet` uses an inline title, as the Google disclosure sheet
+does; the screenshot shows it whole. No test: it is layout, checked by screenshot.
+AIModelsUITests (5) pass.

@@ -269,6 +269,12 @@ private actor TierScript {
         guard !answers.isEmpty else { return nil }
         return answers.removeFirst() ?? nil
     }
+
+    /// Every answer still to come becomes `tier`: a consent or toggle
+    /// change while the run is in flight.
+    func answerFromNow(_ tier: ModelTier?) {
+        answers = answers.map { _ in tier }
+    }
 }
 
 @Suite("MorningInsightRunner")
@@ -565,6 +571,40 @@ struct MorningInsightRunnerTests {
         // The user enables in Settings (a different instance).
         settingsCopy.morningInsightsEnabled = true
         #expect(await runner.runIfDue() == .ran(tier: .onDevice))
+    }
+
+    // catches (WP-138 review round 3, F18): the Apple cloud window read
+    // moved after the dispatch re-check -- consent withdrawn during the read
+    // (up to its time limit) and the insight still sent to Apple, unattended.
+    @Test("consent withdrawn during the Apple cloud window read stops the insight")
+    func consentWithdrawnDuringTheWindowReadSkips() async throws {
+        let container = try CoreModel.makeContainer(inMemory: true)
+        try seedSync(container: container, at: try #require(Self.at("2026-09-08 06:00")))
+        let ephemeral = try Self.makeDefaults()
+        let now = try #require(Self.at("2026-09-08 08:00"))
+        let route = TierScript([.privateCloudCompute, .privateCloudCompute])
+        let builds = SessionBuildCounter()
+        let session = ScriptedInsightSession(Self.scriptedInsight())
+        let catalog = ModelCatalog(
+            onDeviceAvailable: { true },
+            hasConsent: { _ in true },
+            pccAvailable: { true },
+            pccQuota: { .ok },
+            liveTiers: [.onDevice, .privateCloudCompute],
+            preparePCCContextSize: { await route.answerFromNow(nil) }
+        )
+        let (runner, _) = makeRunner(
+            container: container, defaults: ephemeral.defaults, enabled: true,
+            notifier: StubInsightNotifier(status: .authorized), tier: route,
+            inputs: Self.signalInputs(),
+            factory: CoachSessionFactory(build: { _, _, _ in
+                _ = builds.next()
+                return session
+            }),
+            catalog: catalog, now: now
+        )
+        #expect(await runner.runIfDue() == .skipped(.tierChangedMidFlight))
+        #expect(builds.count == 0)
     }
 
     @Test("tier flip mid-flight aborts") func toctou() async throws {

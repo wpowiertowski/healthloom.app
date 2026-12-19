@@ -90,10 +90,10 @@ public final class CoachOrchestrator: Sendable {
     /// Per-tier session factories (F2 finding 2). `sessions` serves
     /// on-device; any other dispatched tier MUST have an entry here --
     /// without one, `respond` throws instead of silently answering from
-    /// whatever provider `sessions` was built with (e.g. a 32K PCC context
-    /// fed to the 4K on-device model, dying with no escalation offer).
-    /// Empty until WP-29 wires the first provider (PCC build blocked on
-    /// the P-1.5 entitlement, Claude on the key UI + SDK drift).
+    /// whatever provider `sessions` was built with (e.g. a PCC-sized
+    /// context fed to the on-device model, dying with no escalation offer).
+    /// The app wires Claude (WP-85) and the Apple cloud (WP-125, live with
+    /// its entitlement since WP-138).
     public let providerFactories: [ModelTier: CoachSessionFactory]
     public let catalog: ModelCatalog
 
@@ -138,6 +138,9 @@ public final class CoachOrchestrator: Sendable {
         // fallback flag so the UI says so (D14.3). Offers are suppressed
         // on fallback turns (round-2 F3): the offered rung would be the
         // exhausted PCC tier itself — accept loops forever.
+        // WP-138: the budget's inputs are read first, so no wait falls
+        // between the route's consent/quota checks and the request.
+        await catalog.prepareBudget(for: tier)
         let route = try quotaRoute(for: tier)
         let turn = try await runTurn(
             to: message,
@@ -189,6 +192,8 @@ public final class CoachOrchestrator: Sendable {
         toolSetID: String? = nil,
         tokenBudget: Int? = nil
     ) async throws(CoachError) -> StreamTurn {
+        // WP-138: as `respond` -- read the budget's inputs before the route.
+        await catalog.prepareBudget(for: tier)
         let route = try quotaRoute(for: tier)
         let planned = try await prepareTurn(
             to: message,
