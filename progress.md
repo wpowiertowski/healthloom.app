@@ -9930,10 +9930,11 @@ Capabilities). WP-125's going-live steps:
    half the window after the reply's reserve -- over the model's real `contextSize` once read,
    else Apple's quoted 32K (`ContextAssembler.privateCloudComputeContextSize`, renamed from
    `...TokenBudget`: it is a window, not a budget). So a turn's context is 15.5K estimated
-   tokens until the window is read; the whole 32K overflowed from ~20K estimated at the
-   measured 1.4-1.6x undercount. `contextSize` is async and asks Apple, so
-   `PCCContextSizeCache` reads it once (the first ask starts the read and the quoted figure
-   stands in for that turn), retries a failed read on the next ask, and is asked only while
+   tokens until the window is read; the whole 32K would overflow from ~20K estimated at the
+   1.4-1.6x undercount measured on-device (a projection, review F7). `contextSize` is async and asks Apple, so
+   `PCCContextSizeCache` reads it once (each turn waits up to 3 s for it before its checks; the
+   quoted figure stands in only while a read runs over), retries a failed read on the next
+   ask, and is asked only while
    the tier is live (`ModelCatalog.pccContextSize(liveTiers:cache:)`, like the quota's N1
    gate). PCC has no tokenizer (`tokenCount` is `SystemLanguageModel`'s), so its turns can't
    be measured before sending; the budget is the only guard.
@@ -10004,12 +10005,38 @@ now has the policy PR. New:
 - **F12 (taken):** the shared read is scripted to succeed, and the test checks neither turn
   goes ahead while it is out (a joiner that skips the wait now fails).
 - **F13 (taken):** every wait in the window tests is time-bounded and each test has a
-  one-minute `.timeLimit`; no spin can hang the suite.
+  one-minute `.timeLimit` (not enough on its own: round 3, F17).
 - **F14, F15 (taken):** the privacy manifest comment and steps 3-4 above match the review.
 - Mutation-checked (each restored, cmp): `respond` or `stream` preparing after the route, no
   shared read, a joiner skipping the wait, the read never stored, a failure remembered, a read
   while not live, a read without consent -- each fails a test. The new tests passed 20 of 20
-  repeats. CoachKit 237 + 29 pass with zero warnings.
+  repeats. CoachKit 238 + 29 pass with zero warnings (the round-3 review's count).
+
+**Review round 3 (reviews/wp-138-review.md, round 3):** ships. F10, F11, F12, F14 ✅; F1 closed
+(the live policy names Private Cloud Compute, effective December 18, 2026). New:
+- **F16 (low, taken):** a read Apple never answers cost every later Apple cloud turn the full
+  3 s again (quota fallbacks too, since the read comes before the quota check). The cache
+  now waits once per read: after a wait runs out, later turns don't wait for that read, and
+  the timeout is logged once. A failed read is still asked again, with its own wait.
+- **F17 (low, taken):** without the time limit `pccWindowReadTimesOut` hung the run instead of
+  failing (`.timeLimit` can't end a test parked on a continuation). The timeout tests now
+  let their read through after 5 s themselves, so that version fails in finite time.
+- **F18 (low, taken):** `consentWithdrawnDuringTheWindowReadSkips` (MorningInsightTests): the
+  runner's read withdraws consent; the insight is skipped as `tierChangedMidFlight` and no
+  session is built. A runner that read after its re-check fails it.
+- **F19 (low, decided):** Stop tapped during the first read of a session (at most 3 s) isn't
+  seen until the turn dispatches; the request then starts and is cancelled at once by the
+  stopped stream. > Decided: keep. Consent stands for a message the user sent; Stop ends the
+  reply, as a Stop just after sending does on every tier. Making the read cancellable would
+  need a cancellation outcome for `stream`/`respond`, whose errors are `CoachError`.
+- **F20 (nit, taken):** the stuck-read test records the time limit the wait gets and expects
+  `readTimeLimit`.
+- **F21 (nit, taken):** step 4's "overflowed" and "the quoted figure stands in for that turn",
+  and round 2's "no spin can hang the suite" and test count, are corrected above.
+- Mutation-checked (each restored, cmp): waiting on every turn, a time limit of 1,000 x, no
+  time limit (fails in a minute, no hang), and the runner reading after its re-check -- each
+  fails a test. The window tests passed 20 of 20 repeats. CoachKit 239 + 29 pass with zero
+  warnings.
 
 **Screenshot check (before the PR):** the consent sheet's large title cut "Enable Apple cloud
 (PCC)?" to "Enable Apple cloud (P..." on the iPhone 18 Pro simulator -- seen only now that the

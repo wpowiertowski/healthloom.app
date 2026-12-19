@@ -213,7 +213,9 @@ struct ModelCatalogTests {
     // catches (review round 2, F11): a window read that never answers
     // hanging the turn -- and every later turn joined to it -- instead of
     // using the quoted figure after the time limit; or the late answer lost
-    // (asked again, or never used).
+    // (asked again, or never used). The read lets itself through after 5 s
+    // (round 3, F17): without the time limit the turn then waits for it,
+    // and the test fails instead of hanging the suite.
     @Test("a slow Apple cloud window read times out and lands for a later turn", .timeLimit(.minutes(1)))
     func pccWindowReadTimesOut() async {
         let script = WindowScript([65_536])
@@ -225,6 +227,10 @@ struct ModelCatalogTests {
             },
             wait: { _ in } // the time limit passes at once
         )
+        let release = Task {
+            try? await Task.sleep(for: .seconds(5))
+            await gate.open()
+        }
         await cache.prepare()
         #expect(cache.contextSize == nil) // this turn uses the quoted figure
         await cache.prepare()
@@ -235,6 +241,57 @@ struct ModelCatalogTests {
         }
         #expect(cache.contextSize == 65_536)
         #expect(script.reads == 1)
+        release.cancel()
+    }
+
+    // catches (review round 3, F16, F20): a window read Apple never answers
+    // costing every later turn the whole time limit again (seconds on every
+    // Apple cloud message, quota fallbacks included); a time limit other
+    // than `readTimeLimit`; and once that read fails, the next turn not
+    // asking again, or asking without its own wait.
+    @Test("a stuck Apple cloud window read costs one wait", .timeLimit(.minutes(1)))
+    func aStuckWindowReadCostsOneWait() async {
+        let script = WindowScript([nil, 65_536])
+        let gate = ReadGate()
+        let waits = WaitLog()
+        let cache = PCCContextSizeCache(
+            read: {
+                await gate.wait()
+                return script.next()
+            },
+            wait: { waits.record($0) } // the time limit passes at once
+        )
+        let release = Task { // as above (F17)
+            try? await Task.sleep(for: .seconds(5))
+            await gate.open()
+        }
+        await cache.prepare()
+        await cache.prepare()
+        await cache.prepare()
+        #expect(waits.durations == [PCCContextSizeCache.readTimeLimit]) // one wait, of the limit
+        #expect(await gate.awaitWaiting(1))
+        release.cancel()
+        await gate.open() // Apple answers: the read failed
+        for _ in 0 ..< 500 where script.reads < 2 {
+            await cache.prepare()
+            try? await Task.sleep(for: .milliseconds(10))
+        }
+        #expect(script.reads == 2)
+        #expect(waits.durations.count == 2)
+    }
+}
+
+/// The time limits a cache waited for, in order.
+private nonisolated final class WaitLog: @unchecked Sendable {
+    private let lock = NSLock()
+    private var recorded: [Duration] = []
+
+    var durations: [Duration] {
+        lock.withLock { recorded }
+    }
+
+    func record(_ duration: Duration) {
+        lock.withLock { recorded.append(duration) }
     }
 }
 
