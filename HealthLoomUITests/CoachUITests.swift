@@ -36,9 +36,17 @@ final class CoachUITests: XCTestCase {
         let input = anyElement["chat.input"]
         XCTAssertTrue(input.waitForExistence(timeout: 10))
         XCTAssertTrue(input.isEnabled, "input must be enabled in the scripted available state")
+        // WP-141: send is disabled (and drawn gray) with nothing to send.
+        XCTAssertFalse(anyElement["chat.send"].isEnabled, "send must be disabled with an empty field")
 
-        input.tap()
+        // WP-141 review F5: the glass beside the field focuses it -- tapped
+        // in the bar's leading inset, 9 pt left of the field, so typing
+        // only lands if that tap focused the field.
+        input.coordinate(withNormalizedOffset: CGVector(dx: 0, dy: 0.5))
+            .withOffset(CGVector(dx: -9, dy: 0))
+            .tap()
         input.typeText(ping)
+        XCTAssertTrue(anyElement["chat.send"].isEnabled, "send must enable once there is text")
         anyElement["chat.send"].tap()
 
         // The user turn persists immediately...

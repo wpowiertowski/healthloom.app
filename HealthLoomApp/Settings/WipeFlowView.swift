@@ -57,7 +57,7 @@ struct WipeFlowView: View {
                     .accessibilityIdentifier("wipe.close")
                 }
             }
-            .padding(.horizontal, 22)
+            .padding(.horizontal, Theme.Inset.screenGutter)
 
             switch phase {
             case .options:
@@ -88,7 +88,7 @@ struct WipeFlowView: View {
                 .lineSpacing(3)
                 .fixedSize(horizontal: false, vertical: true)
                 .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(.horizontal, 22)
+                .padding(.horizontal, Theme.Inset.screenGutter)
                 .padding(.top, 18)
 
             ThemedPanel {
@@ -98,14 +98,14 @@ struct WipeFlowView: View {
                     isOn: $includeHealthKit
                 )
             }
-            .padding(.horizontal, 22)
+            .padding(.horizontal, Theme.Inset.screenGutter)
             .padding(.top, 20)
 
             Text("Only samples HealthLoom itself wrote are removed — nothing from your watch or other apps.")
                 .font(Theme.font(Theme.Step.caption, .regular, relativeTo: .caption))
                 .foregroundStyle(Theme.secondary)
                 .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(.horizontal, 22)
+                .padding(.horizontal, Theme.Inset.screenGutter)
                 .padding(.top, 10)
 
             Button {
@@ -140,7 +140,7 @@ struct WipeFlowView: View {
                     .background(RoundedRectangle(cornerRadius: 4).fill(Theme.accent))
             }
             .buttonStyle(.plain)
-            .padding(.horizontal, 22)
+            .padding(.horizontal, Theme.Inset.screenGutter)
             .padding(.top, 20)
             .accessibilityIdentifier("wipe.confirm")
         }
@@ -166,7 +166,7 @@ struct WipeFlowView: View {
                     }
                     Spacer()
                 }
-                .padding(.horizontal, 22)
+                .padding(.horizontal, Theme.Inset.screenGutter)
                 .padding(.vertical, 10)
                 .accessibilityIdentifier("wipe.step.\(step.rawValue)")
             }
@@ -207,26 +207,26 @@ struct WipeFlowView: View {
                 Text("Everything is deleted.")
                     .font(Theme.font(Theme.Step.lead, .medium, relativeTo: .title3))
                     .foregroundStyle(Theme.ink)
-                    .padding(.horizontal, 22)
+                    .padding(.horizontal, Theme.Inset.screenGutter)
                     .padding(.top, 18)
                     .accessibilityIdentifier("wipe.done")
             } else {
                 Text("Finished with errors.")
                     .font(Theme.font(Theme.Step.lead, .medium, relativeTo: .title3))
                     .foregroundStyle(Theme.ink)
-                    .padding(.horizontal, 22)
+                    .padding(.horizontal, Theme.Inset.screenGutter)
                     .padding(.top, 18)
                     .accessibilityIdentifier("wipe.donePartial")
                 Text("Some steps failed (see above). What was deleted stays deleted — fix the cause and run again for the rest.")
                     .font(Theme.font(Theme.Step.caption, .regular, relativeTo: .footnote))
                     .foregroundStyle(Theme.secondary)
-                    .padding(.horizontal, 22)
+                    .padding(.horizontal, Theme.Inset.screenGutter)
                     .padding(.top, 8)
             }
             Text("Restart HealthLoom now — the data store was removed while open.")
                 .font(Theme.font(Theme.Step.caption, .regular, relativeTo: .footnote))
                 .foregroundStyle(Theme.secondary)
-                .padding(.horizontal, 22)
+                .padding(.horizontal, Theme.Inset.screenGutter)
                 .padding(.top, 8)
             Spacer(minLength: 0)
         }

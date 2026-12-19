@@ -20,6 +20,7 @@ import SwiftUI
 
 struct CoachChatView: View {
     @State private var viewModel: CoachChatViewModel
+    @FocusState private var inputFocused: Bool
 
     init(viewModel: CoachChatViewModel) {
         _viewModel = State(initialValue: viewModel)
@@ -30,7 +31,15 @@ struct CoachChatView: View {
         // #12): the app header + tier slot come from the theme, and
         // `isScrollable: false` leaves scrolling to the transcript's
         // own ScrollView (a chat column must not double-scroll).
-        ThemedScreen(title: "Coach", isScrollable: false) {
+        // WP-141: the model label sits on the title's baseline (centered,
+        // the caption floated above it), and the input bar ends just above
+        // the tab bar.
+        ThemedScreen(
+            title: "Coach",
+            isScrollable: false,
+            actionsAlignment: .firstTextBaseline,
+            bottomPadding: Self.inputBarGap
+        ) {
             // WP-32 tier switcher, WP-109 label: the slot names the
             // selected tier (the one a send goes to) and opens the menu;
             // the menu offers enabled tiers only — a tier that
@@ -125,23 +134,43 @@ struct CoachChatView: View {
         }
     }
 
+    /// The space between the input bar and the tab bar below it, and
+    /// above the bar to the transcript.
+    private static let inputBarGap: CGFloat = 8
+    /// Half the bar's 46 pt height at the default text size: a capsule
+    /// there, a rounded rectangle at larger sizes.
+    private static let inputBarCorner: CGFloat = 23
+
+    /// WP-141: one glass field, the tab bar's width (its edges on the tab
+    /// bar's, past the screen gutter), with the send or stop control as a
+    /// round button inside it. One line: 44 pt plus 1 pt each side makes
+    /// it a 46 pt capsule (23 pt corner), the circle 8 pt from every edge.
     private var inputBar: some View {
-        HStack {
+        HStack(spacing: 4) {
             TextField(
                 viewModel.isBlockedByOnDeviceAvailability ? "Coach unavailable" : "Message the coach…",
                 text: $viewModel.inputText
             )
-            .textFieldStyle(.roundedBorder)
+            .textFieldStyle(.plain)
+            .font(Theme.font(Theme.Step.body, .regular, relativeTo: .body))
+            .foregroundStyle(Theme.ink)
+            .tint(Theme.accent)
+            // One line, centered on the 44 pt button beside it. Not
+            // `axis: .vertical`: its text view stays one text line tall
+            // whatever frame it is given, and fails the WP-37 hit-region
+            // audit (`testUnavailableStateRenders`); the single-line field
+            // passes.
+            .frame(minHeight: 44)
+            .focused($inputFocused)
             .disabled(!canSend)
             .accessibilityIdentifier("chat.input")
             if viewModel.isResponding {
-                Button("Stop", action: { viewModel.stop() })
-                    .accessibilityIdentifier("chat.stop")
-                    // WP-37: 44pt target for the text button (audit-small).
-                    .frame(minWidth: 44, minHeight: 44)
-                    .contentShape(Rectangle())
+                CoachInputButton(systemImage: "stop.fill", label: "Stop", isProminent: false) {
+                    viewModel.stop()
+                }
+                .accessibilityIdentifier("chat.stop")
             } else {
-                Button("Send") {
+                CoachInputButton(systemImage: "arrow.up", label: "Send", isProminent: true) {
                     // `send` reports whether the turn was queued; a `false`
                     // (failed save, became unavailable) keeps the typed text
                     // for resubmission (review #4).
@@ -151,16 +180,68 @@ struct CoachChatView: View {
                 }
                 .disabled(!canSend || viewModel.inputText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                 .accessibilityIdentifier("chat.send")
-                // WP-37: 44pt target for the text button (audit-small).
-                .frame(minWidth: 44, minHeight: 44)
-                .contentShape(Rectangle())
             }
         }
-        .padding(.vertical)
+        .padding(.leading, 18)
+        .padding(.trailing, 1)
+        .padding(.vertical, 1)
+        // The glass around the field focuses it too (review F5): the 18 pt
+        // leading inset and the edges are bar, not dead space. Behind the
+        // field and the button, so their own taps come first.
+        .background {
+            Color.clear
+                .contentShape(.rect(cornerRadius: Self.inputBarCorner))
+                .onTapGesture {
+                    // Not while the field is disabled (review R1): a
+                    // focus kept from then would raise the keyboard on its
+                    // own once the reply ends.
+                    if canSend { inputFocused = true }
+                }
+        }
+        // D16's control layer, as the tab bar: the real material, over the
+        // transcript.
+        .glassEffect(.regular, in: .rect(cornerRadius: Self.inputBarCorner))
+        .padding(.horizontal, Theme.Inset.floatingBar - Theme.Inset.screenGutter)
+        .padding(.top, Self.inputBarGap)
     }
 
     private var canSend: Bool {
         !viewModel.isBlockedByOnDeviceAvailability && !viewModel.isResponding
+    }
+}
+
+/// The input bar's send or stop control (WP-141): a 30 pt circle inside
+/// the bar, in a 44 pt touch target (WP-37). Send is the accent circle,
+/// grayed while there's nothing to send; stop is quieter, in the ink color.
+private struct CoachInputButton: View {
+    let systemImage: String
+    let label: String
+    let isProminent: Bool
+    let action: () -> Void
+    @Environment(\.isEnabled) private var isEnabled
+
+    /// 30 pt: in the 44 pt tap target the circle sits 7 pt inside it, 8 pt
+    /// from the field's edge, so it follows the field's 23 pt corner
+    /// (23 - 8 = 15, the circle's radius).
+    private static let diameter: CGFloat = 30
+
+    var body: some View {
+        Button(action: action) {
+            Image(systemName: systemImage)
+                .font(.system(size: 13, weight: .semibold))
+                .foregroundStyle(Theme.canvas)
+                .frame(width: Self.diameter, height: Self.diameter)
+                .background(Circle().fill(fill))
+                .frame(minWidth: 44, minHeight: 44)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(label)
+    }
+
+    private var fill: Color {
+        guard isEnabled else { return Theme.gray }
+        return isProminent ? Theme.accent : Theme.ink
     }
 }
 

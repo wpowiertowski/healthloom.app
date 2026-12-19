@@ -66,6 +66,11 @@ struct ThemedScreen<Actions: View, Content: View>: View {
     /// Set when the screen owns its scrolling (e.g. a `List`-free custom
     /// layout that must not double-scroll).
     var isScrollable = true
+    /// How the header's actions line up with the title (`ThemedHeader`).
+    var actionsAlignment: VerticalAlignment = .center
+    /// Space below the content. A screen whose last row is its own bar
+    /// (the coach's input) passes a smaller gap to sit near the tab bar.
+    var bottomPadding: CGFloat = 24
     let actions: Actions
     let content: Content
 
@@ -73,12 +78,16 @@ struct ThemedScreen<Actions: View, Content: View>: View {
         title: String,
         chrome: ScreenChrome = .tabRoot,
         isScrollable: Bool = true,
+        actionsAlignment: VerticalAlignment = .center,
+        bottomPadding: CGFloat = 24,
         @ViewBuilder actions: () -> Actions,
         @ViewBuilder content: () -> Content
     ) {
         self.title = title
         self.chrome = chrome
         self.isScrollable = isScrollable
+        self.actionsAlignment = actionsAlignment
+        self.bottomPadding = bottomPadding
         self.actions = actions()
         self.content = content()
     }
@@ -98,15 +107,15 @@ struct ThemedScreen<Actions: View, Content: View>: View {
 
     private var stack: some View {
         VStack(alignment: .leading, spacing: 0) {
-            ThemedHeader(title: title, topPadding: chrome == .tabRoot ? 12 : 4) {
+            ThemedHeader(title: title, topPadding: chrome == .tabRoot ? 12 : 4, actionsAlignment: actionsAlignment) {
                 actions
             }
 
             content
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(.horizontal, 22)
-        .padding(.bottom, 24)
+        .padding(.horizontal, Theme.Inset.screenGutter)
+        .padding(.bottom, bottomPadding)
     }
 }
 
@@ -121,16 +130,20 @@ struct ThemedScreen<Actions: View, Content: View>: View {
 struct ThemedHeader<Actions: View>: View {
     let title: String
     var topPadding: CGFloat = 12
+    /// `.center` by default (see below). A text-only action (the coach's
+    /// model label) passes `.firstTextBaseline`: centered, a caption floats
+    /// above the large title's baseline (WP-141).
+    var actionsAlignment: VerticalAlignment = .center
     @ViewBuilder var actions: Actions
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            // Centered, not `.firstTextBaseline` (WP-54): a symbol image
+            // Centered by default, not `.firstTextBaseline` (WP-54): a symbol image
             // has a text baseline but a busy `ProgressView` doesn't, so on
             // a baseline row the Sync spinner hung from the title's baseline
             // -- the buttons dropped and the row grew ~23 pt mid-sync.
             // Centering also keeps the buttons level with the title.
-            HStack(alignment: .center) {
+            HStack(alignment: actionsAlignment) {
                 Text(title)
                     .font(Theme.font(Theme.Step.hero, .light, relativeTo: .title))
                     .foregroundStyle(Theme.ink)

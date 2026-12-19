@@ -178,7 +178,7 @@ struct OnboardingScaffold<Content: View, Actions: View>: View {
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(.horizontal, 22)
+        .padding(.horizontal, Theme.Inset.screenGutter)
         .padding(.bottom, 24)
         .background(Theme.canvas.ignoresSafeArea())
     }

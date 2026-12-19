@@ -186,7 +186,7 @@ struct TodayView: View {
                 CoachPanel(insightText: latestMorningInsight?.text, onOpenCoach: onOpenCoach)
                     .padding(.top, 14)
             }
-            .padding(.horizontal, 22).padding(.bottom, 24)
+            .padding(.horizontal, Theme.Inset.screenGutter).padding(.bottom, 24)
         }
         // Not a `ThemedScreen`, so it reserves the floating bar's height
         // itself (HomeView).
