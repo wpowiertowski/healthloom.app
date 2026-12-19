@@ -20,8 +20,8 @@
 // under it: the shell measures the bar and hands its height down as
 // `tabBarClearance`, which `ThemedScreen`, `TodayView` and `WipeFlowView`
 // reserve as bottom safe area (`.clearsTabBar()`). A scroll view can
-// therefore always scroll its last row above the bar, and a fixed layout
-// (Coach's input) ends above it.
+// therefore always scroll its last row above the bar. Coach's input floats
+// as a second bar, a bottom safe-area inset on its transcript (WP-144).
 //
 // Why an overlay plus an explicit clearance, not `.safeAreaInset`: an
 // inset applied outside a `NavigationStack` never reaches the content

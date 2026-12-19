@@ -10367,3 +10367,23 @@ bar sat on a blank band instead of floating over the conversation.
 
 Checked with simulator screenshots in light and dark mode: four turns at rest (the last
 reply above the field) and scrolled up (messages passing under both bars).
+
+**Review fixes (`reviews/wp-144-review.md`), and the owner's margin ask:**
+- F1: an error or "Start fresh" that arrives with a turn (a `conversationFull` offer, an
+  overflow after a partial reply) could be left under the bars when the list's scroll to
+  that turn ran last. `CoachFooterFollower` scrolls to the footer a main-actor turn later.
+  Checked with a temporary overflow in the scripted coach (reverted, cmp): the offer copy
+  and Start fresh rest above the input bar.
+- F2: the follower is built outside the lazy stack (`.background` on the scroll view), so
+  an unbuilt footer can't miss the change, and `initial: true` brings a pending error
+  into view when the tab reopens (checked in the same run: Today, back to Coach).
+- F3: the `HomeView` header says Coach's input is a second floating bar; the stray
+  `floatingControls` reference names the inset.
+- F4: the footer is nothing at all while it has nothing to show, so it adds no 12 pt
+  spacing at the end of the transcript.
+- Owner: "make sure there's enough margin at the bottom so that user can always get the
+  last message on top of the floating panels". The last row rests 16 pt above the input
+  bar (`transcriptClearance`, part of the inset, so the scroll view's content insets carry
+  it), up from 8. `CoachUITests.testLastMessageClearsFloatingBars` sends four long
+  messages and checks the last row ends at least 8 pt above the bar's glass where the
+  reply leaves it and after dragging to the end by hand.
