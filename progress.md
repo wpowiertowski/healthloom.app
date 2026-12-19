@@ -10337,3 +10337,10 @@ Onboarding, Settings, Wipe and You UI suites pass with zero warnings.
 - F6: the themed header's title is a VoiceOver heading.
 - F7: the header comment says only the bars pin traits; Check Health access is in the
   Sync Log.
+- Re-review N1: the project lists the eight new snapshot references (it had been
+  regenerated before they were recorded, which CI's project-drift job would have failed).
+- Decided: N2 (no test fails if `ThemedPrimaryButton` loses its own `.disabled(isLoading)`)
+  stays as is. The snapshot colours follow `isActive` either way, and a unit host can't
+  read SwiftUI's disabled state; every caller also disables from outside today. N3 (the
+  Google snapshot's viewport ends before the policies) needs nothing: the order is the
+  code's.
