@@ -273,6 +273,11 @@ struct AIModelsView: View {
             }
             .padding(20)
             .navigationTitle("Enable \(tier.displayName)?")
+            // WP-138: inline, as the Google disclosure sheet. The large
+            // title cut "Enable Apple cloud (PCC)?" to "Enable Apple
+            // cloud (P..." on an iPhone 18 Pro, and the key tiers' titles
+            // are as long.
+            .navigationBarTitleDisplayMode(.inline)
             .accessibilityElement(children: .contain)
             .accessibilityIdentifier("aimodels.consent.sheet")
         }

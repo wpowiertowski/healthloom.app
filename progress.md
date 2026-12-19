@@ -10010,3 +10010,9 @@ now has the policy PR. New:
   shared read, a joiner skipping the wait, the read never stored, a failure remembered, a read
   while not live, a read without consent -- each fails a test. The new tests passed 20 of 20
   repeats. CoachKit 237 + 29 pass with zero warnings.
+
+**Screenshot check (before the PR):** the consent sheet's large title cut "Enable Apple cloud
+(PCC)?" to "Enable Apple cloud (P..." on the iPhone 18 Pro simulator -- seen only now that the
+tier shows. `AIModelsView.consentSheet` uses an inline title, as the Google disclosure sheet
+does; the screenshot shows it whole. No test: it is layout, checked by screenshot.
+AIModelsUITests (5) pass.
