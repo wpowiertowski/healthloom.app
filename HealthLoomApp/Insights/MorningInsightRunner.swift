@@ -150,7 +150,8 @@ struct MorningInsightRunner {
             // bytes/4 estimate needs (`ModelCatalog.onDeviceBudget`,
             // `pccBudget`). On Apple's cloud the window is read from Apple
             // (WP-138, a bounded wait): prepared before the re-check below,
-            // so the re-check stays the last wait before generating.
+            // so the re-check stays the last wait before anything goes to
+            // Apple (an on-device run may still measure after it; WP-140).
             await deps.catalog.prepareBudget(for: tier)
             // Dispatch re-check (TOCTOU): consent/toggles may have flipped
             // since scheduling. A changed or vanished tier aborts — a
@@ -174,21 +175,29 @@ struct MorningInsightRunner {
             var prompt = DailyInsight.prompt(readiness: readiness, context: context.context)
             // WP-140: measured before sending, as chat does (WP-86). The
             // budget counts bytes / 4, which undercounts health JSON; the
-            // even split is the margin, and this measures what the model
-            // will actually read. Only the on-device model can count
-            // (`contextFit` is nil elsewhere), and an on-device insight
-            // never leaves the phone, so this wait after the re-check above
-            // can't carry a withdrawn consent anywhere. Over the window:
-            // assemble once more with the field budget cut by the measured
-            // overshoot, then measure again; still over skips the run.
+            // even split is the margin, and this measures the instructions
+            // and the prompt in the model's own tokens. (The insight's
+            // schema is added when generating and isn't counted: it comes
+            // out of the reply's reserve.) Only the on-device model can
+            // count (`contextFit` is nil elsewhere), and an on-device
+            // insight never leaves the phone, so this wait after the
+            // re-check above can't carry a withdrawn consent anywhere.
+            // Over the window: assemble once more, the overshoot below what
+            // the first assembly used, then measure again; still over skips
+            // the run. No `promptOverBudget` check on the second assembly:
+            // under any budget it keeps at least one field, and the second
+            // measurement, not the estimate, decides.
             if tier == .onDevice, let fit = await session.contextFit(adding: prompt), !fit.fits {
                 context = try deps.assembler.assemble(
                     for: .dailyInsight,
                     now: now,
-                    tokenBudget: Self.refittedBudget(deps.catalog.tokenBudget(for: tier), after: fit),
+                    tokenBudget: Self.refittedBudget(
+                        used: context.estimatedTokens,
+                        of: deps.catalog.tokenBudget(for: tier),
+                        after: fit
+                    ),
                     promptTokens: promptTokens
                 )
-                guard !context.promptOverBudget else { return .skipped(.promptTooLong) }
                 prompt = DailyInsight.prompt(readiness: readiness, context: context.context)
                 if let refit = await session.contextFit(adding: prompt), !refit.fits {
                     return .skipped(.doesNotFit)
@@ -229,13 +238,18 @@ struct MorningInsightRunner {
     }
 
     /// WP-140: the estimated budget for a second assembly after a measured
-    /// overflow -- the first budget less the overshoot in real tokens. The
-    /// estimate undercounts real tokens (bytes / 4 against a tokenizer
-    /// that reads health JSON at ~1.5x), so removing as many estimated
-    /// tokens as the overshoot removes at least that many real ones.
-    static func refittedBudget(_ budget: Int, after fit: ContextFit) -> Int {
+    /// overflow -- what the first assembly used, less the overshoot in real
+    /// tokens. From what was used, not from the budget (review F1): fields
+    /// are kept in order up to the first that doesn't fit, so the first
+    /// assembly can stop well short of its budget, and a cut smaller than
+    /// that gap would assemble the same prompt again. `used` is capped at
+    /// `budget` (the keep-one fallback can exceed it). The estimate
+    /// undercounts real tokens (bytes / 4 against a tokenizer that reads
+    /// health JSON at ~1.5x), so removing as many estimated tokens as the
+    /// overshoot removes at least that many real ones.
+    static func refittedBudget(used: Int, of budget: Int, after fit: ContextFit) -> Int {
         let overshoot = fit.tokens + ContextFit.responseReserve - fit.contextSize
-        return max(budget - max(overshoot, 0), 0)
+        return max(min(used, budget) - max(overshoot, 0), 0)
     }
 
     /// Fresh-sync gate over existing `SyncState` rows: some sync completed

@@ -10165,3 +10165,27 @@ plus model tokens per estimated token, against a window):
   a cloud insight, an overshoot without the reply's reserve, and sending a request still over
   -- each fails a test. MorningInsightRunnerTests (19), YouViewModelTests and
   CoachChatViewModelTests pass with zero warnings; CoachKit 239 + 29.
+
+**Review fixes (`reviews/wp-140-review.md`):**
+- F1: the refit cut the overshoot from the budget, but field selection stops at the first
+  field that doesn't fit, so the first assembly can use well under its budget; an overshoot
+  smaller than that gap assembled the same prompt again and skipped a run that dropping a
+  field would have saved. `refittedBudget(used:of:after:)` now cuts from what was used
+  (capped at the budget, which the keep-one fallback can exceed).
+  `aRefitCutsWhatWasUsed`: 20 short fields then one far past the budget, 5% over by count.
+- F3: the second assembly's `promptOverBudget` check skipped as `.promptTooLong` on the
+  estimate when the overshoot exceeded the field budget; the assembler still keeps one field
+  there, so the second measurement decides. Check removed; `aDeepRefitIsMeasured` (3x over,
+  sent with one field).
+- F2: the measurement counts the instructions and the prompt; the insight's schema is added
+  when generating and comes out of the reply's 1,000-token reserve. Comments say so.
+- F4: the measuring double is now `ScriptedInsightSession` with an optional `Measure`
+  (nil: `contextFit` is nil, as before); the bulky profile is one helper shared with
+  `insightUsesTheTiersBudget`.
+- F5 (decided): a refit writes a second `ContextSnapshot`; the first is unlinked and ages
+  out under the 200-row cap. Kept: it records what was measured, and a refit is rare.
+- F6: the re-check comment says "the last wait before anything goes to Apple".
+- Mutation-checked (each restored, cmp): the refit cut from the budget again fails
+  `aRefitCutsWhatWasUsed` and `refittedBudget`; the refit's `promptOverBudget` check put back
+  fails `aDeepRefitIsMeasured` only. MorningInsightRunnerTests and YouViewModelTests (30)
+  pass with zero warnings.
