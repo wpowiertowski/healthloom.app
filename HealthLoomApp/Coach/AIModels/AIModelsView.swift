@@ -250,38 +250,12 @@ struct AIModelsView: View {
 
     // MARK: - Consent sheet
 
-    /// WP-143: the consent on the app's panel -- each fact a labelled row,
-    /// the privacy policy a link row -- in a `ThemedSheet`, whose header
-    /// wraps a long title ("Enable Apple cloud (PCC)?") instead of cutting
-    /// it, as the large navigation title did (WP-138).
     private func consentSheet(for tier: ModelTier) -> some View {
-        ThemedSheet(title: "Enable \(tier.displayName)?", accessibilityIdentifier: "aimodels.consent.sheet") {
-            if let copy = TierConsentCopy.forTier(tier) {
-                ThemedPanel {
-                    ThemedFactRow(label: "Destination", text: copy.destination)
-                    ThemedRowDivider()
-                    ThemedFactRow(label: "What leaves your device", text: copy.dataLeaves)
-                    ThemedRowDivider()
-                    ThemedFactRow(label: "Privacy", text: copy.privacy)
-                    ThemedRowDivider()
-                    ThemedFactRow(label: "If you change your mind", text: copy.forgetNote)
-                    ThemedRowDivider()
-                    // WP-92: the full policy, before anything is sent.
-                    ThemedLinkRow(
-                        title: AppLinks.privacyPolicyTitle,
-                        destination: AppLinks.privacyPolicy,
-                        accessibilityIdentifier: "aimodels.consent.privacyPolicy"
-                    )
-                }
-            }
-        } actions: {
-            ThemedPrimaryButton(title: "Accept and continue", accessibilityIdentifier: "aimodels.consent.accept") {
-                viewModel.acceptConsent()
-            }
-            ThemedSecondaryButton(title: "Not now", accessibilityIdentifier: "aimodels.consent.decline") {
-                viewModel.dismissSheet()
-            }
-        }
+        TierConsentSheet(
+            tier: tier,
+            onAccept: { viewModel.acceptConsent() },
+            onDecline: { viewModel.dismissSheet() }
+        )
     }
 
     // MARK: - Key sheet
@@ -315,6 +289,43 @@ struct AIModelsView: View {
             ThemedSecondaryButton(title: "Cancel", accessibilityIdentifier: "aimodels.key.cancel") {
                 viewModel.dismissSheet()
             }
+        }
+    }
+}
+
+/// An AI tier's consent (WP-143): each fact a labelled row on one panel,
+/// the privacy policy a link row, in a `ThemedSheet`, whose header wraps a
+/// long title ("Enable Apple cloud (PCC)?") instead of cutting it, as the
+/// large navigation title did (WP-138). Its own view so the snapshots can
+/// host it without a view model.
+struct TierConsentSheet: View {
+    let tier: ModelTier
+    let onAccept: () -> Void
+    let onDecline: () -> Void
+
+    var body: some View {
+        ThemedSheet(title: "Enable \(tier.displayName)?", accessibilityIdentifier: "aimodels.consent.sheet") {
+            if let copy = TierConsentCopy.forTier(tier) {
+                ThemedPanel {
+                    ThemedFactRow(label: "Destination", text: copy.destination)
+                    ThemedRowDivider()
+                    ThemedFactRow(label: "What leaves your device", text: copy.dataLeaves)
+                    ThemedRowDivider()
+                    ThemedFactRow(label: "Privacy", text: copy.privacy)
+                    ThemedRowDivider()
+                    ThemedFactRow(label: "If you change your mind", text: copy.forgetNote)
+                    ThemedRowDivider()
+                    // WP-92: the full policy, before anything is sent.
+                    ThemedLinkRow(
+                        title: AppLinks.privacyPolicyTitle,
+                        destination: AppLinks.privacyPolicy,
+                        accessibilityIdentifier: "aimodels.consent.privacyPolicy"
+                    )
+                }
+            }
+        } actions: {
+            ThemedPrimaryButton(title: "Accept and continue", accessibilityIdentifier: "aimodels.consent.accept", action: onAccept)
+            ThemedSecondaryButton(title: "Not now", accessibilityIdentifier: "aimodels.consent.decline", action: onDecline)
         }
     }
 }

@@ -589,20 +589,12 @@ struct SettingsView: View {
                 // covered every synced type (see `refreshGoogleAccess`).
                 ThemedSectionHeader(title: "Google Access")
                 ThemedPanel {
-                    Button {
-                        refreshGoogleAccess()
-                    } label: {
-                        HStack {
-                            Text("Update Google Access")
-                            Spacer()
-                            if isRefreshingGoogleAccess {
-                                ProgressView()
-                            }
-                        }
-                        .padding(.horizontal, 16).padding(.vertical, 11)
-                        .contentShape(Rectangle())
-                    }
-                    .accessibilityIdentifier("settings.googleAccess.refresh")
+                    ThemedActionRow(
+                        title: "Update Google Access",
+                        isBusy: isRefreshingGoogleAccess,
+                        accessibilityIdentifier: "settings.googleAccess.refresh",
+                        action: refreshGoogleAccess
+                    )
                     .disabled(isRefreshingGoogleAccess)
 
                     if let message = googleAccessMessage {
@@ -621,22 +613,14 @@ struct SettingsView: View {
             // only the still-undetermined HealthKit types.
             ThemedSectionHeader(title: "Apple Health Sharing")
             ThemedPanel {
-                Button {
-                    refreshHealthSharing()
-                } label: {
-                    HStack {
-                        Text(SyncStatus.healthSharingButtonTitle)
-                        Spacer()
-                        if isRefreshingHealthSharing {
-                            ProgressView()
-                        }
-                    }
-                    // WP-37: row geometry + 44pt target (the bare text
-                    // measured 358×20 — audit-small).
-                    .padding(.horizontal, 16).padding(.vertical, 11)
-                    .contentShape(Rectangle())
-                }
-                .accessibilityIdentifier("settings.healthSharing.refresh")
+                // WP-37: the row's 44 pt target (the bare text measured
+                // 358×20 — audit-small) is `ThemedActionRow`'s.
+                ThemedActionRow(
+                    title: SyncStatus.healthSharingButtonTitle,
+                    isBusy: isRefreshingHealthSharing,
+                    accessibilityIdentifier: "settings.healthSharing.refresh",
+                    action: refreshHealthSharing
+                )
                 .disabled(isRefreshingHealthSharing)
 
                 if let message = healthSharingMessage {

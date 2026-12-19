@@ -308,7 +308,13 @@ struct GoogleDisclosureSheet: View {
 
     var body: some View {
         let disclosure = GoogleDisclosure(scopes: request.scopes)
-        ThemedSheet(title: GoogleDataDisclosure.title, accessibilityIdentifier: "google.disclosure.sheet") {
+        // After the text, as on onboarding's step: Agree comes once the
+        // whole disclosure has been shown (Limited Use and both policies).
+        ThemedSheet(
+            title: GoogleDataDisclosure.title,
+            accessibilityIdentifier: "google.disclosure.sheet",
+            actionsPlacement: .afterContent
+        ) {
             disclosure.text
         } actions: {
             disclosure.agreeButton { agreement in

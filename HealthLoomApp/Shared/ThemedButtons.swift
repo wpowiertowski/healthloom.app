@@ -28,8 +28,9 @@
 // palette's lightened rust (Wipe's old label) was not one of the audited
 // pairs.
 //
-// Buttons are `.buttonStyle(.plain)` with their own label views, and each
-// pins its accessibility traits (see `ThemedPrimaryButton`). Identifiers
+// Buttons are `.buttonStyle(.plain)` with their own label views; the two
+// bars pin their accessibility traits (see `ThemedPrimaryButton`), and
+// `ThemedActionRow`'s plain label keeps the button's own. Identifiers
 // are passed in and applied to the button itself, never to a wrapper (the
 // override gotcha documented in WelcomeView.swift and SyncTypeRow.swift).
 
@@ -41,7 +42,16 @@ import SwiftUI
 /// stacked together are the same height.
 private let barVerticalPadding: CGFloat = 15
 
-/// Solid-rust primary action, full width.
+/// Stacked bars, wherever they stand together.
+enum ThemedButtonStack {
+    /// The gap between a primary and a secondary (WP-118: onboarding's
+    /// touched; WP-143: the sheets use the same gap).
+    static let spacing: CGFloat = 12
+}
+
+/// Solid-rust primary action, full width. While `isLoading` it shows a
+/// spinner and disables itself, so a caller can't leave a second request
+/// one tap away; VoiceOver hears "In progress".
 struct ThemedPrimaryButton: View {
     let title: String
     var isLoading = false
@@ -49,6 +59,9 @@ struct ThemedPrimaryButton: View {
     let action: () -> Void
 
     @Environment(\.isEnabled) private var isEnabled
+
+    /// Enabled by the caller and not mid-request.
+    private var isActive: Bool { isEnabled && !isLoading }
 
     var body: some View {
         Button(action: action) {
@@ -70,13 +83,14 @@ struct ThemedPrimaryButton: View {
                         .tint(Theme.ink)
                 }
             }
-            .foregroundStyle(isEnabled ? Theme.canvas : Theme.secondary)
+            .foregroundStyle(isActive ? Theme.canvas : Theme.secondary)
             .frame(maxWidth: .infinity)
             .padding(.vertical, barVerticalPadding)
-            .background(Rectangle().fill(isEnabled ? Theme.accent : Theme.gray))
+            .background(Rectangle().fill(isActive ? Theme.accent : Theme.gray))
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
+        .disabled(isLoading)
         // `.isButton` is explicit, not decorative. `OnboardingUITests` finds
         // this control with a *typed* `app.buttons[...]` query, and swapping
         // `.borderedProminent` for `.plain` with a custom `ZStack` label was
@@ -87,6 +101,7 @@ struct ThemedPrimaryButton: View {
         // from being surfaced separately.
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(title)
+        .accessibilityValue(isLoading ? Text("In progress") : Text(""))
         .accessibilityAddTraits(.isButton)
         .accessibilityIdentifier(accessibilityIdentifier)
     }
@@ -161,13 +176,32 @@ struct ThemedActionRow: View {
 /// A sheet in the app's chrome: the themed header (the title wraps rather
 /// than truncating, which an inline navigation title did), content that
 /// scrolls, and the actions -- a `ThemedPrimaryButton` over a
-/// `ThemedSecondaryButton` -- kept at the bottom on the canvas.
+/// `ThemedSecondaryButton`.
+///
+/// The actions are kept at the bottom on the canvas (`.pinned`) unless the
+/// text is an accessibility size: there pinned bars would take a large
+/// part of the screen from the content, so they follow it in the scroll,
+/// as onboarding's always do (third-party F1). A sheet whose action must
+/// come after the text it agrees to passes `.afterContent` (the Google
+/// disclosure, as on onboarding's Connect Google step).
 struct ThemedSheet<Content: View, Actions: View>: View {
+    enum ActionsPlacement {
+        case pinned
+        case afterContent
+    }
+
     let title: String
     /// The sheet's container identifier; its children keep their own.
     var accessibilityIdentifier: String
+    var actionsPlacement: ActionsPlacement = .pinned
     @ViewBuilder var content: Content
     @ViewBuilder var actions: Actions
+
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+
+    private var pinsActions: Bool {
+        actionsPlacement == .pinned && !dynamicTypeSize.isAccessibilitySize
+    }
 
     var body: some View {
         ScrollView {
@@ -175,6 +209,10 @@ struct ThemedSheet<Content: View, Actions: View>: View {
                 ThemedHeader(title: title, topPadding: 24) { EmptyView() }
                 content
                     .padding(.top, 20)
+                if !pinsActions {
+                    actionStack
+                        .padding(.top, 24)
+                }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(.horizontal, Theme.Inset.screenGutter)
@@ -182,16 +220,22 @@ struct ThemedSheet<Content: View, Actions: View>: View {
         }
         .scrollBounceBehavior(.basedOnSize)
         .safeAreaInset(edge: .bottom, spacing: 0) {
-            VStack(spacing: 10) { actions }
-                .padding(.horizontal, Theme.Inset.screenGutter)
-                .padding(.top, 12)
-                .padding(.bottom, 8)
-                .background(Theme.canvas)
+            if pinsActions {
+                actionStack
+                    .padding(.horizontal, Theme.Inset.screenGutter)
+                    .padding(.top, 12)
+                    .padding(.bottom, 8)
+                    .background(Theme.canvas)
+            }
         }
         .background(Theme.canvas.ignoresSafeArea())
         .presentationBackground(Theme.canvas)
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier(accessibilityIdentifier)
+    }
+
+    private var actionStack: some View {
+        VStack(spacing: ThemedButtonStack.spacing) { actions }
     }
 }
 

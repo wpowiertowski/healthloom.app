@@ -10299,8 +10299,9 @@ white, a small accent "Privacy Policy" link, and the buttons left-aligned under 
 - Wipe's Delete everything and the Data tab's Connect Google use the primary button
   (Connect Google shows the spinner while connecting). Wipe's white label on the dark
   palette's light rust was not an audited pair; the canvas colour is.
-- Panel actions use `ThemedActionRow`: the You tab's Reset and Erase, Settings' tip Retry and
-  Check Health access. Export keeps its inline button (its tap note) in the same colour.
+- Panel actions use `ThemedActionRow`: the You tab's Reset and Erase, Settings' tip Retry,
+  Update Google Access and Apple Health Sharing, and the Sync Log's Check Health access.
+  Export keeps its inline button (its tap note) in the same colour.
 - architecture.md D16: buttons belong to the content layer.
 
 - `themedField()` focuses its field from anywhere in the box: the text view is only the
@@ -10314,3 +10315,25 @@ Checked with simulator screenshots in light and dark mode (both onboarding scree
 Data tab, AI tiers' consent and key sheets, the Google sheet, the You tab, Settings,
 Wipe); the owner approved the look. The six snapshot suites and the AIModels, Insight,
 Onboarding, Settings, Wipe and You UI suites pass with zero warnings.
+
+**Review fixes (`reviews/wp-143-review.md`):**
+- F1: `ThemedPrimaryButton` disables itself while loading (every caller added `.disabled`
+  by hand; one that forgot had a second request one tap away behind an invisible spinner).
+- F2: Settings' Update Google Access and Apple Health Sharing rows are `ThemedActionRow`s.
+  D16 names the small trailing text controls (Edit, Sync Now, Withdraw, Delete key, Enter
+  key), which stay accent text buttons. Left as they are, on purpose: Backfill's Pause (an
+  icon and label row already in `accentDeep`), Share export (a `ShareLink`, same look),
+  the prompt editor's footer (a toolbar of text buttons) and Today's Edit chip.
+- F3: the loading primary tells VoiceOver "In progress" (Connect Google used to say
+  "Connecting…" in its label).
+- F4: one gap between stacked bars, `ThemedButtonStack.spacing` (12, WP-118's), in
+  onboarding and the sheets.
+- F5: at accessibility text sizes a sheet's buttons follow its content in the scroll, as
+  onboarding's do, rather than taking a large part of the screen. The Google disclosure
+  puts Agree after its text at every size, so the order matches onboarding's step and the
+  submitted review (text, Limited Use, both policies, then Agree).
+  `ConsentSheetSnapshotTests` pins both sheets in light and dark at XL and AXXXL (8
+  references); `TierConsentSheet` is its own view so the test can host it.
+- F6: the themed header's title is a VoiceOver heading.
+- F7: the header comment says only the bars pin traits; Check Health access is in the
+  Sync Log.
