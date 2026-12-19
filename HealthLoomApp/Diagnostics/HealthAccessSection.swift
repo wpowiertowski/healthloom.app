@@ -43,20 +43,13 @@ struct HealthAccessSection: View {
                 ThemedRowDivider()
             }
 
-            Button(action: check) {
-                HStack {
-                    Text(Self.checkTitle)
-                        .font(Theme.font(Theme.Step.body, .medium, relativeTo: .callout))
-                        .foregroundStyle(Theme.ink)
-                    Spacer()
-                    if isChecking { ProgressView() }
-                }
-                .padding(.horizontal, 16).padding(.vertical, 11)
-                .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
+            ThemedActionRow(
+                title: Self.checkTitle,
+                isBusy: isChecking,
+                accessibilityIdentifier: "synclog.healthAccess.check",
+                action: check
+            )
             .disabled(isChecking)
-            .accessibilityIdentifier("synclog.healthAccess.check")
 
             if let failure {
                 ThemedRowDivider()

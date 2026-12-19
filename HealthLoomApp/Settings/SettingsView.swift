@@ -364,19 +364,11 @@ struct SettingsView: View {
                                 .padding(.horizontal, 16).padding(.vertical, 13)
                                 .accessibilityIdentifier("settings.tips.loadError")
                             ThemedRowDivider()
-                            Button {
+                            ThemedActionRow(title: "Retry", accessibilityIdentifier: "settings.tips.retry") {
                                 Task {
                                     await appEnvironment.tipStore.loadProducts()
                                 }
-                            } label: {
-                                Text("Retry")
-                                    .font(Theme.font(Theme.Step.body, .medium, relativeTo: .subheadline))
-                                    .foregroundStyle(Theme.ink)
-                                    .frame(maxWidth: .infinity, alignment: .leading)
-                                    .padding(.horizontal, 16).padding(.vertical, 13)
                             }
-                            .buttonStyle(.plain)
-                            .accessibilityIdentifier("settings.tips.retry")
                         } else if slot == .spinner {
                             ProgressView()
                                 .frame(maxWidth: .infinity)
@@ -433,9 +425,11 @@ struct SettingsView: View {
                     prepareExport()
                 } label: {
                     HStack {
+                        // `ThemedActionRow`'s look (WP-143), kept inline for
+                        // the tap note below.
                         Text("Export my data")
                             .font(Theme.font(Theme.Step.body, .medium, relativeTo: .subheadline))
-                            .foregroundStyle(Theme.ink)
+                            .foregroundStyle(Theme.accentDeep)
                         Spacer()
                         if isExporting {
                             ProgressView().controlSize(.mini).tint(Theme.accent)
@@ -595,20 +589,12 @@ struct SettingsView: View {
                 // covered every synced type (see `refreshGoogleAccess`).
                 ThemedSectionHeader(title: "Google Access")
                 ThemedPanel {
-                    Button {
-                        refreshGoogleAccess()
-                    } label: {
-                        HStack {
-                            Text("Update Google Access")
-                            Spacer()
-                            if isRefreshingGoogleAccess {
-                                ProgressView()
-                            }
-                        }
-                        .padding(.horizontal, 16).padding(.vertical, 11)
-                        .contentShape(Rectangle())
-                    }
-                    .accessibilityIdentifier("settings.googleAccess.refresh")
+                    ThemedActionRow(
+                        title: "Update Google Access",
+                        isBusy: isRefreshingGoogleAccess,
+                        accessibilityIdentifier: "settings.googleAccess.refresh",
+                        action: refreshGoogleAccess
+                    )
                     .disabled(isRefreshingGoogleAccess)
 
                     if let message = googleAccessMessage {
@@ -627,22 +613,14 @@ struct SettingsView: View {
             // only the still-undetermined HealthKit types.
             ThemedSectionHeader(title: "Apple Health Sharing")
             ThemedPanel {
-                Button {
-                    refreshHealthSharing()
-                } label: {
-                    HStack {
-                        Text(SyncStatus.healthSharingButtonTitle)
-                        Spacer()
-                        if isRefreshingHealthSharing {
-                            ProgressView()
-                        }
-                    }
-                    // WP-37: row geometry + 44pt target (the bare text
-                    // measured 358×20 — audit-small).
-                    .padding(.horizontal, 16).padding(.vertical, 11)
-                    .contentShape(Rectangle())
-                }
-                .accessibilityIdentifier("settings.healthSharing.refresh")
+                // WP-37: the row's 44 pt target (the bare text measured
+                // 358×20 — audit-small) is `ThemedActionRow`'s.
+                ThemedActionRow(
+                    title: SyncStatus.healthSharingButtonTitle,
+                    isBusy: isRefreshingHealthSharing,
+                    accessibilityIdentifier: "settings.healthSharing.refresh",
+                    action: refreshHealthSharing
+                )
                 .disabled(isRefreshingHealthSharing)
 
                 if let message = healthSharingMessage {

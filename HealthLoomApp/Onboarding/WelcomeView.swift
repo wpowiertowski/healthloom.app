@@ -32,13 +32,13 @@ struct WelcomeView: View {
             message: "HealthLoom brings your Fitbit or Pixel Watch data — steps, heart rate, weight, and sleep — into Apple Health, so all your health data lives in one place.",
             footnote: OnboardingDisclaimer.welcomeFootnote,
             actions: {
-                OnboardingPrimaryButton(
+                ThemedPrimaryButton(
                     title: "Get Started",
                     accessibilityIdentifier: "onboarding.welcome.continue",
                     action: onContinue
                 )
                 // WP-92: the policy before anything is connected.
-                OnboardingSecondaryButton(
+                ThemedSecondaryButton(
                     title: AppLinks.privacyPolicyTitle,
                     accessibilityIdentifier: "onboarding.welcome.privacyPolicy",
                     action: { openURL(AppLinks.privacyPolicy) }
@@ -50,7 +50,7 @@ struct WelcomeView: View {
         // real `xcodebuild test` run) to override/replace the more specific
         // `onboarding.welcome.continue` identifier set on the button, rather
         // than coexisting with it -- see SyncTypeRow.swift's longer note on
-        // the same behavior, first found there. `OnboardingPrimaryButton`
+        // the same behavior, first found there. `ThemedPrimaryButton`
         // takes the identifier as a parameter and applies it directly to its
         // `Button` for the same reason.
     }

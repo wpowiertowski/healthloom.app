@@ -19,7 +19,7 @@ struct WorkspaceUnsupportedView: View {
             title: "Personal Accounts Only",
             message: "The account you signed in with is a Google Workspace (work or school) account. Google's Health API only supports personal Google accounts. Please sign in with a personal account instead.",
             actions: {
-                OnboardingSecondaryButton(
+                ThemedSecondaryButton(
                     title: "Try a Different Account",
                     accessibilityIdentifier: "onboarding.workspace.retry",
                     action: onTryDifferentAccount

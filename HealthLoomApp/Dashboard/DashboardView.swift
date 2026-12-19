@@ -268,19 +268,13 @@ struct DashboardView: View {
                             .foregroundStyle(Theme.accentDeep)
                             .fixedSize(horizontal: false, vertical: true)
                     }
-                    Button {
-                        connectGoogle()
-                    } label: {
-                        Text(isConnectingGoogle ? "Connecting…" : "Connect Google")
-                            .font(Theme.font(Theme.Step.body, .semibold, relativeTo: .callout))
-                            .foregroundStyle(.white)
-                            .frame(maxWidth: .infinity)
-                            .padding(.vertical, 12)
-                            .background(RoundedRectangle(cornerRadius: 4).fill(Theme.accent))
-                    }
-                    .buttonStyle(.plain)
+                    ThemedPrimaryButton(
+                        title: "Connect Google",
+                        isLoading: isConnectingGoogle,
+                        accessibilityIdentifier: "dashboard.connectGoogle",
+                        action: connectGoogle
+                    )
                     .disabled(isConnectingGoogle || isSyncing)
-                    .accessibilityIdentifier("dashboard.connectGoogle")
                 }
                 .padding(.horizontal, 16)
                 .padding(.vertical, 14)
