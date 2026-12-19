@@ -218,19 +218,53 @@ struct InsightNotificationContentTests {
 
 /// `CoachSession` returning one fixed insight (generation path without a
 /// model). File scope: local types cannot carry protocol conformances.
+///
+/// With a `Measure` it also counts like the on-device model (WP-140):
+/// `fixed` tokens for the instructions plus `ratio` model tokens per
+/// estimated (bytes / 4) prompt token, against `contextSize` -- what the
+/// real `contextFit` counts (the transcript and the prompt; the insight's
+/// schema is added when generating and comes out of the reply's reserve).
+/// Without one, `contextFit` is nil, as on every tier but on-device. Either
+/// way it records each prompt it measured and the one it generated from, so
+/// a test reads what would have been sent.
 private final class ScriptedInsightSession: CoachSession, Sendable {
-    let insight: DailyInsight
+    struct Measure {
+        let contextSize: Int
+        var fixed = 0
+        let ratio: Double
+    }
 
-    init(_ insight: DailyInsight) {
+    let insight: DailyInsight
+    let measure: Measure?
+    private let lock = NSLock()
+    private var measuredPrompts: [String] = []
+    private var generatedPrompts: [String] = []
+
+    init(_ insight: DailyInsight, measuring measure: Measure? = nil) {
         self.insight = insight
+        self.measure = measure
+    }
+
+    var measured: [String] { lock.withLock { measuredPrompts } }
+    var generated: [String] { lock.withLock { generatedPrompts } }
+
+    /// The model tokens `prompt` counts as; 0 without a `Measure`.
+    func tokens(for prompt: String) -> Int {
+        guard let measure else { return 0 }
+        return measure.fixed + Int((Double(prompt.utf8.count) / 4 * measure.ratio).rounded(.up))
     }
 
     var isResponding: Bool { false }
     func prewarm() {}
-    func contextFit(adding prompt: String) async -> ContextFit? { nil }
+    func contextFit(adding prompt: String) async -> ContextFit? {
+        guard let measure else { return nil }
+        lock.withLock { measuredPrompts.append(prompt) }
+        return ContextFit(tokens: tokens(for: prompt), contextSize: measure.contextSize)
+    }
     func servedModelID() async -> String? { nil }
     func respond(to prompt: String) async throws -> String { "ok" }
     func respond<Content: Generable>(to prompt: String, generating type: Content.Type) async throws -> Content {
+        lock.withLock { generatedPrompts.append(prompt) }
         guard let casted = insight as? Content else { throw StreamBoom() }
         return casted
     }
@@ -414,12 +448,7 @@ struct MorningInsightRunnerTests {
             let now = try #require(Self.at("2026-09-08 08:00"))
             try seedSync(container: container, at: try #require(Self.at("2026-09-08 06:00")))
             let context = ModelContext(container)
-            context.insert(KnowledgeProfile(sections: (0 ..< 100).map { i in
-                ProfileField(
-                    key: "test.bulky.\(i)", displayText: String(repeating: "datum \(i) ", count: 40),
-                    source: "HealthKit", asOf: now
-                )
-            }))
+            context.insert(KnowledgeProfile(sections: Self.bulkyProfile(asOf: now)))
             try context.save()
             let (runner, _) = makeRunner(
                 container: container, defaults: ephemeral.defaults, enabled: true,
@@ -438,6 +467,170 @@ struct MorningInsightRunnerTests {
         #expect(onDevice8K < onDeviceFallback)
         #expect(onDeviceFallback < 100)
         #expect(pcc == 100)
+    }
+
+    /// 100 fields of ~400 characters: more than any on-device window holds.
+    nonisolated private static func bulkyProfile(asOf now: Date) -> [ProfileField] {
+        (0 ..< 100).map { i in
+            ProfileField(
+                key: "test.bulky.\(i)", displayText: String(repeating: "datum \(i) ", count: 40),
+                source: "HealthKit", asOf: now
+            )
+        }
+    }
+
+    /// 20 short fields, then one far past any budget: field selection stops
+    /// there, so the context uses well under its budget.
+    nonisolated private static func profileStoppingShort(asOf now: Date) -> [ProfileField] {
+        (0 ..< 20).map { i in
+            ProfileField(
+                key: "test.short.\(i)", displayText: String(repeating: "datum \(i) ", count: 10),
+                source: "HealthKit", asOf: now
+            )
+        } + [ProfileField(
+            key: "test.huge", displayText: String(repeating: "datum huge ", count: 3_000),
+            source: "HealthKit", asOf: now
+        )]
+    }
+
+    /// A run on `tier` over `fields` whose session measures with `session`,
+    /// for the WP-140 tests: the outcome, and the fields the insight was
+    /// built from (none when it didn't run).
+    private func runMeasured(
+        on tier: ModelTier, window: Int, session: ScriptedInsightSession,
+        fields: (Date) -> [ProfileField] = MorningInsightRunnerTests.bulkyProfile(asOf:)
+    ) async throws -> (MorningInsightRunner.Outcome, fields: Int) {
+        let container = try CoreModel.makeContainer(inMemory: true)
+        let ephemeral = try Self.makeDefaults()
+        let now = try #require(Self.at("2026-09-08 08:00"))
+        try seedSync(container: container, at: try #require(Self.at("2026-09-08 06:00")))
+        let context = ModelContext(container)
+        context.insert(KnowledgeProfile(sections: fields(now)))
+        try context.save()
+        let (runner, _) = makeRunner(
+            container: container, defaults: ephemeral.defaults, enabled: true,
+            notifier: StubInsightNotifier(status: .authorized), tier: TierScript([tier, tier]),
+            inputs: Self.signalInputs(), factory: CoachSessionFactory(build: { _, _, _ in session }),
+            catalog: Self.testCatalog(onDeviceWindow: window), now: now
+        )
+        let outcome = await runner.runIfDue()
+        let insights = try ModelContext(container).fetch(FetchDescriptor<DerivedInsight>())
+        return (outcome, insights.first?.sourceFields.count ?? 0)
+    }
+
+    /// The model-tokens-per-estimated-token ratio that puts the prompt a
+    /// roomy run sent over `fields` at `factor` times what an 8K window
+    /// holds after the reply's reserve, and that run's field count.
+    private func ratio(
+        putting fields: @escaping (Date) -> [ProfileField], at factor: Double
+    ) async throws -> (ratio: Double, roomyFields: Int) {
+        let roomy = ScriptedInsightSession(Self.scriptedInsight(), measuring: .init(contextSize: 8_192, ratio: 1))
+        let (outcome, roomyFields) = try await runMeasured(on: .onDevice, window: 8_192, session: roomy, fields: fields)
+        #expect(outcome == .ran(tier: .onDevice))
+        #expect(roomy.measured.count == 1)
+        let roomyTokens = try #require(roomy.measured.first.map(roomy.tokens(for:)))
+        return (factor * Double(8_192 - ContextFit.responseReserve) / Double(roomyTokens), roomyFields)
+    }
+
+    /// Expects `session` measured twice and sent the second, fitting prompt.
+    private func expectSentTheRefit(_ session: ScriptedInsightSession) {
+        #expect(session.measured.count == 2)
+        #expect(session.generated == [session.measured.last])
+        if let sent = session.generated.last {
+            #expect(session.tokens(for: sent) + ContextFit.responseReserve <= 8_192)
+        } else {
+            Issue.record("nothing was generated")
+        }
+    }
+
+    // catches (WP-140): an on-device insight sent although the model's own
+    // count puts it past the window (bytes / 4 undercounts health JSON), so
+    // it fails mid-generation every morning; or a refit that doesn't cut the
+    // context (sent unchanged), or cuts all of it.
+    @Test("an on-device insight measured past the window is sent with less context")
+    func anOverfullInsightIsRefitted() async throws {
+        // 20% past the window by count, though inside half by estimate.
+        let (ratio, roomyFields) = try await ratio(putting: Self.bulkyProfile(asOf:), at: 1.2)
+        let dense = ScriptedInsightSession(Self.scriptedInsight(), measuring: .init(contextSize: 8_192, ratio: ratio))
+        let (outcome, fields) = try await runMeasured(on: .onDevice, window: 8_192, session: dense)
+        #expect(outcome == .ran(tier: .onDevice))
+        expectSentTheRefit(dense)
+        #expect(fields > 0)
+        #expect(fields < roomyFields)
+    }
+
+    // catches (review F1): a refit cut from the budget rather than from what
+    // the first assembly used. Selection stopped at a field far past the
+    // budget, so a small overshoot cut from the budget still leaves room
+    // for every field kept: the same prompt is assembled and measured
+    // again, and the run is skipped though dropping a field would fit.
+    @Test("a context that stopped short of its budget is still cut by the refit")
+    func aRefitCutsWhatWasUsed() async throws {
+        let (ratio, roomyFields) = try await ratio(putting: Self.profileStoppingShort(asOf:), at: 1.05)
+        #expect(roomyFields == 20)
+        let dense = ScriptedInsightSession(Self.scriptedInsight(), measuring: .init(contextSize: 8_192, ratio: ratio))
+        let (outcome, fields) = try await runMeasured(
+            on: .onDevice, window: 8_192, session: dense, fields: Self.profileStoppingShort(asOf:)
+        )
+        #expect(outcome == .ran(tier: .onDevice))
+        expectSentTheRefit(dense)
+        #expect(fields > 0)
+        #expect(fields < roomyFields)
+    }
+
+    // catches (review F3): an overshoot larger than the field budget skipped
+    // as "the coach prompt leaves no room" on the estimate, unmeasured,
+    // though the refit keeps one field and that request fits.
+    @Test("a refit below the prompt's own estimate is measured, not skipped")
+    func aDeepRefitIsMeasured() async throws {
+        // Three times what the window holds: the cut exceeds the whole
+        // field budget, and the assembler keeps its first field.
+        let (ratio, _) = try await ratio(putting: Self.bulkyProfile(asOf:), at: 3)
+        let dense = ScriptedInsightSession(Self.scriptedInsight(), measuring: .init(contextSize: 8_192, ratio: ratio))
+        let (outcome, fields) = try await runMeasured(on: .onDevice, window: 8_192, session: dense)
+        #expect(outcome == .ran(tier: .onDevice))
+        expectSentTheRefit(dense)
+        #expect(fields == 1)
+    }
+
+    // catches (WP-140): a request still past the window after the refit sent
+    // anyway (a failure every morning) instead of skipped by name.
+    @Test("an insight still past the window after the refit is skipped")
+    func anInsightThatStillDoesNotFitSkips() async throws {
+        // Most of the window taken by the instructions, and an estimate that
+        // overcounts: cutting the overshoot isn't enough.
+        let session = ScriptedInsightSession(
+            Self.scriptedInsight(), measuring: .init(contextSize: 8_192, fixed: 7_000, ratio: 0.5)
+        )
+        let (outcome, fields) = try await runMeasured(on: .onDevice, window: 8_192, session: session)
+        #expect(outcome == .skipped(.doesNotFit))
+        #expect(session.measured.count == 2)
+        #expect(session.generated.isEmpty)
+        #expect(fields == 0)
+    }
+
+    // catches (WP-140): the measurement asked of a cloud insight -- a wait
+    // after the consent re-check, before a request that leaves the phone.
+    @Test("a cloud insight isn't measured")
+    func aCloudInsightIsNotMeasured() async throws {
+        let session = ScriptedInsightSession(Self.scriptedInsight(), measuring: .init(contextSize: 8_192, ratio: 100))
+        let (outcome, _) = try await runMeasured(on: .privateCloudCompute, window: 8_192, session: session)
+        #expect(outcome == .ran(tier: .privateCloudCompute))
+        #expect(session.measured.isEmpty)
+        #expect(session.generated.count == 1)
+    }
+
+    // catches (WP-140, review F1): a refit budget that ignores the reply's
+    // reserve, starts from the budget rather than what was used, lets a
+    // keep-one context's use exceed the budget, or goes negative.
+    @Test("the refit budget drops the measured overshoot from what was used")
+    func refittedBudget() {
+        let over = ContextFit(tokens: 8_250, contextSize: 8_192)
+        let overshoot = 8_250 + ContextFit.responseReserve - 8_192
+        #expect(MorningInsightRunner.refittedBudget(used: 3_492, of: 3_596, after: over) == 3_492 - overshoot)
+        #expect(MorningInsightRunner.refittedBudget(used: 5_000, of: 3_596, after: over) == 3_596 - overshoot)
+        #expect(MorningInsightRunner.refittedBudget(used: 3_492, of: 3_596, after: ContextFit(tokens: 2_000, contextSize: 8_192)) == 3_492)
+        #expect(MorningInsightRunner.refittedBudget(used: 500, of: 3_596, after: ContextFit(tokens: 20_000, contextSize: 8_192)) == 0)
     }
 
     // catches (review F5): a custom prompt that leaves no room for health

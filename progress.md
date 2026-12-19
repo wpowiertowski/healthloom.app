@@ -10126,3 +10126,66 @@ F3 became F5, F4 left a stale line here (F8).
   above now covers it.
 - **F10 (nit, taken):** the Tests line above says a session ending exactly at the window's
   start is listed.
+
+## WP-140 — The morning insight is measured before it is sent; the assembler takes the tier's budget
+
+Follow-ups from WP-102's review (and F6 there).
+
+- **Measured before sending.** Chat measures the real transcript plus prompt against the
+  on-device window before sending (WP-86, `CoachSession.contextFit`); the insight didn't. Its
+  budget counts bytes / 4, which undercounts health JSON (~1.4-1.6x on-device), so the even
+  split is only a margin. `MorningInsightRunner` now measures the on-device prompt it is about
+  to send. Over the window, it assembles once more with the field budget cut by the measured
+  overshoot (`refittedBudget(_:after:)`: removing as many estimated tokens as the overshoot
+  in real tokens removes at least that many, since the estimate undercounts) and measures
+  again; still over skips the run as `.doesNotFit`, logged as an error like `.promptTooLong`,
+  instead of failing mid-generation every morning.
+- **Only on-device, after the re-check.** Only the system model can count tokens, and an
+  on-device insight never leaves the phone, so the wait after the consent re-check can't send
+  a withdrawn-consent insight anywhere (WP-138's rule: the re-check is the last wait before
+  anything goes to Apple). The `tier == .onDevice` check makes that hold whatever a cloud
+  session's `contextFit` returns.
+- **No default budget (WP-102 review F6).** `ContextAssembler.assemble` took
+  `tokenBudget: Int = onDeviceTokenBudget`; that default is what trimmed an Apple cloud
+  insight to the on-device figure before WP-102. It has no default now: both production
+  callers already pass `ModelCatalog.tokenBudget(for:)`, and 17 test calls state the
+  on-device figure they meant.
+
+**Tests** (MorningInsightTests; the session double measures like the model: fixed overhead
+plus model tokens per estimated token, against a window):
+- `anOverfullInsightIsRefitted`: a prompt 20% past the window by count (inside half of it by
+  estimate) is measured twice and sent with fewer fields than a roomy run, and what is sent
+  fits.
+- `anInsightThatStillDoesNotFitSkips`: still over after the refit skips as `.doesNotFit`;
+  nothing is generated or stored.
+- `aCloudInsightIsNotMeasured`: an Apple cloud insight is generated without a measurement.
+- `refittedBudget`: the overshoot includes the reply's reserve; a fit leaves the budget; it
+  never goes below 0.
+- Mutation-checked (each restored, cmp): no measurement, a refit at the same budget, measuring
+  a cloud insight, an overshoot without the reply's reserve, and sending a request still over
+  -- each fails a test. MorningInsightRunnerTests (19), YouViewModelTests and
+  CoachChatViewModelTests pass with zero warnings; CoachKit 239 + 29.
+
+**Review fixes (`reviews/wp-140-review.md`):**
+- F1: the refit cut the overshoot from the budget, but field selection stops at the first
+  field that doesn't fit, so the first assembly can use well under its budget; an overshoot
+  smaller than that gap assembled the same prompt again and skipped a run that dropping a
+  field would have saved. `refittedBudget(used:of:after:)` now cuts from what was used
+  (capped at the budget, which the keep-one fallback can exceed).
+  `aRefitCutsWhatWasUsed`: 20 short fields then one far past the budget, 5% over by count.
+- F3: the second assembly's `promptOverBudget` check skipped as `.promptTooLong` on the
+  estimate when the overshoot exceeded the field budget; the assembler still keeps one field
+  there, so the second measurement decides. Check removed; `aDeepRefitIsMeasured` (3x over,
+  sent with one field).
+- F2: the measurement counts the instructions and the prompt; the insight's schema is added
+  when generating and comes out of the reply's 1,000-token reserve. Comments say so.
+- F4: the measuring double is now `ScriptedInsightSession` with an optional `Measure`
+  (nil: `contextFit` is nil, as before); the bulky profile is one helper shared with
+  `insightUsesTheTiersBudget`.
+- F5 (decided): a refit writes a second `ContextSnapshot`; the first is unlinked and ages
+  out under the 200-row cap. Kept: it records what was measured, and a refit is rare.
+- F6: the re-check comment says "the last wait before anything goes to Apple".
+- Mutation-checked (each restored, cmp): the refit cut from the budget again fails
+  `aRefitCutsWhatWasUsed` and `refittedBudget`; the refit's `promptOverBudget` check put back
+  fails `aDeepRefitIsMeasured` only. MorningInsightRunnerTests and YouViewModelTests (30)
+  pass with zero warnings.

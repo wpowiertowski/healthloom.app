@@ -325,6 +325,11 @@ public final class ContextAssembler {
     /// the refresh lock here would couple turn latency to HealthKit latency;
     /// revisit if the trace UI (WP-30) needs a "refresh was running" signal.
     ///
+    /// - Parameter tokenBudget: the serving tier's budget,
+    ///   `ModelCatalog.tokenBudget(for:)`. **No default** (WP-140, WP-102
+    ///   review F6): the on-device figure as a default trimmed an Apple cloud
+    ///   insight's context to a fraction of its window, and a caller that
+    ///   forgets the tier would do so again without a compile error.
     /// - Parameter promptTokens: estimated tokens of the effective system
     ///   prompt (instructions) for this turn -- reserved out of `tokenBudget`
     ///   before the shell and fields. WP-21's prompt is unbounded user text
@@ -344,7 +349,7 @@ public final class ContextAssembler {
         now: Date = .now,
         locale: Locale = .current,
         unitSystem: UnitSystem? = nil,
-        tokenBudget: Int = ContextAssembler.onDeviceTokenBudget,
+        tokenBudget: Int,
         promptTokens: Int,
         maxStoredSnapshots: Int = ContextAssembler.maxStoredSnapshots
     ) throws -> AssembledContext {
