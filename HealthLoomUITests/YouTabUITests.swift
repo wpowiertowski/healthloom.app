@@ -15,13 +15,6 @@ final class YouTabUITests: XCTestCase {
         continueAfterFailure = false
     }
 
-    /// Taps a toggle at its trailing edge (whole-row accessibility frames
-    /// make center-taps land on labels — the `AIModelsUITests` precedent).
-    @MainActor
-    private func tapTrailing(_ element: XCUIElement) {
-        element.coordinate(withNormalizedOffset: CGVector(dx: 0.92, dy: 0.5)).tap()
-    }
-
     /// Replaces a text field's contents without a select-all gesture.
     ///
     /// A triple-tap select-all is the flaky step on loaded runners: when
@@ -97,7 +90,7 @@ final class YouTabUITests: XCTestCase {
 
         let toggle = anyElement["you.ai.steps.dailyAverage"]
         XCTAssertTrue(toggle.waitForExistence(timeout: 10))
-        tapTrailing(toggle)
+        pressSwitch(toggle)
         // The exclusion persists to the store (the toggle re-reads it).
         XCTAssertEqual((anyElement["you.ai.steps.dailyAverage"].value as? String), "0")
     }
