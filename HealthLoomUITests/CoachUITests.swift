@@ -207,23 +207,68 @@ final class CoachUITests: XCTestCase {
         assertLastRowClearsBars(app, when: "after dragging to the end")
     }
 
+    @MainActor
+    func testStartFreshClearsFloatingBars() throws {
+        // WP-144 review N2: the error and "Start fresh" arrive in the same
+        // update as the partial reply they follow, at the end of a
+        // transcript that outgrows the screen. They must come to rest above
+        // the floating bars -- and again when the tab reopens with them
+        // pending (the follower's `initial: true`).
+        let app = XCUIApplication()
+        app.launchArguments = ["-UITestScriptedCoach", "-UITestScrubChat", "-UITestScriptedCoachOverflow"]
+        app.launch()
+
+        let anyElement = app.descendants(matching: .any)
+        let input = anyElement["chat.input"]
+        XCTAssertTrue(input.waitForExistence(timeout: 10))
+        let startFresh = anyElement["chat.startFresh"]
+        for round in 1...4 {
+            input.tap()
+            input.typeText(
+                "UITest overflow \(round): how should I plan next week around my long run, "
+                    + "given my HRV trend and resting heart rate over the last month?"
+            )
+            anyElement["chat.send"].tap()
+            // Each reply ends in the overflow, which offers Start fresh;
+            // the next send clears it.
+            XCTAssertTrue(startFresh.waitForExistence(timeout: 30), "round \(round) offered no Start fresh")
+        }
+        XCTAssertTrue(anyElement["chat.error"].exists)
+
+        Thread.sleep(forTimeInterval: 0.5)
+        assertClearsBars(startFresh.frame.maxY, app, what: "Start fresh, after the reply")
+
+        anyElement["tabbar.today"].tap()
+        XCTAssertTrue(anyElement["tabbar.coach"].waitForExistence(timeout: 10))
+        anyElement["tabbar.coach"].tap()
+        XCTAssertTrue(startFresh.waitForExistence(timeout: 10))
+        Thread.sleep(forTimeInterval: 0.5)
+        assertClearsBars(startFresh.frame.maxY, app, what: "Start fresh, back on the tab")
+    }
+
     /// The lowest row of the transcript (the last reply's "What did the
-    /// coach see?" expander) ends at least 8 pt above the input bar's
-    /// glass, which is 1 pt outside the send button (WP-141).
+    /// coach see?" expander) clears the input bar (`assertClearsBars`).
     @MainActor
     private func assertLastRowClearsBars(_ app: XCUIApplication, when: String) {
         let expanders = app.staticTexts.matching(NSPredicate(format: "label == %@", "What did the coach see?"))
-        let lastRowBottom = expanders.allElementsBoundByIndex.map(\.frame.maxY).max()
-        guard let lastRowBottom else {
+        guard let lastRowBottom = expanders.allElementsBoundByIndex.map(\.frame.maxY).max() else {
             XCTFail("no transcript rows \(when)")
             return
         }
-        let send = app.descendants(matching: .any)["chat.send"]
-        let barTop = min(send.frame.minY, app.descendants(matching: .any)["chat.input"].frame.minY) - 1
+        assertClearsBars(lastRowBottom, app, what: "last row, \(when)")
+    }
+
+    /// A row's bottom ends at least `CoachChatView.transcriptClearance`
+    /// (16 pt, less 1 pt for rounding) above the input bar's glass, which
+    /// is 1 pt outside the send button (WP-141). The UI-test process can't
+    /// read the app's constant, so this names it.
+    @MainActor
+    private func assertClearsBars(_ rowBottom: CGFloat, _ app: XCUIApplication, what: String) {
+        let anyElement = app.descendants(matching: .any)
+        let barTop = min(anyElement["chat.send"].frame.minY, anyElement["chat.input"].frame.minY) - 1
         XCTAssertLessThanOrEqual(
-            lastRowBottom, barTop - 8,
-            "last row ends at \(lastRowBottom), the input bar's glass starts at \(barTop) (\(when))"
+            rowBottom, barTop - 15,
+            "\(what) ends at \(rowBottom), the input bar's glass starts at \(barTop)"
         )
     }
 }
-

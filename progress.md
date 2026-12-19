@@ -10387,3 +10387,19 @@ reply above the field) and scrolled up (messages passing under both bars).
   it), up from 8. `CoachUITests.testLastMessageClearsFloatingBars` sends four long
   messages and checks the last row ends at least 8 pt above the bar's glass where the
   reply leaves it and after dragging to the end by hand.
+
+**Re-review (`reviews/wp-144-review.md`):** F1–F4 verified fixed.
+- N1: the clearance tests assert the 16 pt (`transcriptClearance`, less 1 pt for
+  rounding), not 8: with the clearance back at 8 the last-row test fails ("ends at 712,
+  limit 705").
+- N2: `-UITestScriptedCoachOverflow` (with `-UITestScriptedCoach`) ends every scripted reply
+  in a context overflow after streaming — the partial-reply-plus-error path — carried as
+  `CoachSessionMode.scripted(ScriptedCoachEnding)`, so it can't reach a live session
+  (`CoachChatViewModelTests` pins both). `CoachUITests.testStartFreshClearsFloatingBars`
+  checks Start fresh rests above the bar after the reply and after Today → Coach.
+  Mutation-checked (restored, cmp): without the follower it fails after the reply (827 vs
+  705); without `initial: true` it fails back on the tab (1220 vs 705).
+- N3: the `transcriptClearance` doc says 16 pt is where a reply leaves the last row; by
+  hand there is more.
+- CoachUITests (6), CoachSnapshotTests and CoachChatViewModelTests (11) pass with zero
+  warnings.

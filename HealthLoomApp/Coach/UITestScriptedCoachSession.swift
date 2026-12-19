@@ -24,6 +24,7 @@ final class UITestScriptedCoachSession: CoachSession, @unchecked Sendable {
     static let reply = "Scripted coach reply: rest well and hydrate."
 
     private let chunks: [String]
+    private let ending: ScriptedCoachEnding
     private let lock = NSLock()
     private var _isResponding = false
     /// Scripted answer for structured calls; unset throws, mirroring the
@@ -42,8 +43,12 @@ final class UITestScriptedCoachSession: CoachSession, @unchecked Sendable {
         lock.withLock { _isResponding }
     }
 
-    init(chunks: [String] = ["Scripted ", "coach ", "reply: ", "rest ", "well and ", "hydrate."]) {
+    init(
+        chunks: [String] = ["Scripted ", "coach ", "reply: ", "rest ", "well and ", "hydrate."],
+        ending: ScriptedCoachEnding = .reply
+    ) {
         self.chunks = chunks
+        self.ending = ending
     }
 
     func prewarm() {}
@@ -87,6 +92,7 @@ final class UITestScriptedCoachSession: CoachSession, @unchecked Sendable {
             return AsyncThrowingStream { $0.finish(throwing: error) }
         }
         let chunks = chunks
+        let ending = ending
         return AsyncThrowingStream { [weak self] continuation in
             // A second per chunk (~6s total): keeps the in-flight state
             // (stop button, disabled input, streaming bubble) observable
@@ -109,7 +115,14 @@ final class UITestScriptedCoachSession: CoachSession, @unchecked Sendable {
                 // ordering primitive enforced this before -- the MainActor
                 // hop merely won the race in practice.
                 self?.endCall()
-                continuation.finish()
+                switch ending {
+                case .reply:
+                    continuation.finish()
+                case .overflow:
+                    // WP-144: the window ran out mid-reply -- what the
+                    // orchestrator passes through for a real overflow.
+                    continuation.finish(throwing: CoachError.contextOverflow(offerEscalation: false))
+                }
             }
             continuation.onTermination = { _ in task.cancel() }
         }

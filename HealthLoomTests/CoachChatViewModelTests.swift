@@ -402,7 +402,13 @@ struct CoachRoundTwoTests {
         config = LaunchConfiguration.resolve(arguments: ["-UITestScriptedCoach"])
         #expect(config.initialRoute == .coach)
         #expect(config.useInMemoryContainer == false)
-        #expect(config.coachSessionMode == .scripted)
+        #expect(config.coachSessionMode == .scripted(.reply))
+        // WP-144: the overflow ending rides on the scripted mode.
+        config = LaunchConfiguration.resolve(arguments: ["-UITestScriptedCoach", "-UITestScriptedCoachOverflow"])
+        #expect(config.coachSessionMode == .scripted(.overflow))
+        // Alone, it wires nothing: the live session never takes it.
+        config = LaunchConfiguration.resolve(arguments: ["-UITestScriptedCoachOverflow"])
+        #expect(config.coachSessionMode == .live)
 
         // Forced unavailable: Coach tab, in-memory, forced case.
         config = LaunchConfiguration.resolve(arguments: ["-UITestCoachUnavailable"])

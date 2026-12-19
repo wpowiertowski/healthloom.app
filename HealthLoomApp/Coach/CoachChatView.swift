@@ -123,11 +123,12 @@ struct CoachChatView: View {
 
     /// The space between the input bar and the tab bar below it.
     private static let inputBarGap: CGFloat = 8
-    /// The space above the input bar where the transcript's last row comes
-    /// to rest, whether scrolled there by a reply or by hand (WP-144): the
+    /// The space above the input bar where a reply's scroll leaves the
+    /// transcript's last row (WP-144); scrolled to the end by hand there is
+    /// more (the list's padding and the draft slot's spacing on top). The
     /// conversation always ends clear of the floating bars, never under
     /// their edge. Part of the inset, so the scroll view's content insets
-    /// include it.
+    /// include it. `CoachUITests.testLastMessageClearsFloatingBars` pins it.
     private static let transcriptClearance: CGFloat = 16
     /// Half the bar's 46 pt height at the default text size: a capsule
     /// there, a rounded rectangle at larger sizes.
