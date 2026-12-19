@@ -10226,6 +10226,8 @@ and CoachChatViewModelTests (21) pass with zero warnings.
   `testChatStreamsReplyAndPersistsAcrossRelaunch` taps the bar's leading inset, not the
   field, so the typing that follows only lands if that tap focused it.
 - F6: the same test checks send is disabled with an empty field and enabled with text.
+- Re-review R1: the tap layer focuses only when the field can take input (`canSend`); R2:
+  the corner comment says it is a capsule at the default text size.
 - Mutation-checked (restored, cmp): without the tap layer the test fails ("Neither element
   nor any descendant has keyboard focus"). CoachUITests (4) and the snapshot suites,
   CoachChatViewModelTests and ThemedHeaderLayoutTests (22) pass with zero warnings.

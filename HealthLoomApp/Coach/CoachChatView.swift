@@ -137,7 +137,8 @@ struct CoachChatView: View {
     /// The space between the input bar and the tab bar below it, and
     /// above the bar to the transcript.
     private static let inputBarGap: CGFloat = 8
-    /// Half the bar's 46 pt height: a capsule.
+    /// Half the bar's 46 pt height at the default text size: a capsule
+    /// there, a rounded rectangle at larger sizes.
     private static let inputBarCorner: CGFloat = 23
 
     /// WP-141: one glass field, the tab bar's width (its edges on the tab
@@ -190,7 +191,12 @@ struct CoachChatView: View {
         .background {
             Color.clear
                 .contentShape(.rect(cornerRadius: Self.inputBarCorner))
-                .onTapGesture { inputFocused = true }
+                .onTapGesture {
+                    // Not while the field is disabled (review R1): a
+                    // focus kept from then would raise the keyboard on its
+                    // own once the reply ends.
+                    if canSend { inputFocused = true }
+                }
         }
         // D16's control layer, as the tab bar: the real material, over the
         // transcript.
