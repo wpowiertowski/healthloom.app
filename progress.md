@@ -10207,8 +10207,29 @@ The owner's coach-panel fixes, from the top of the screen.
   30 pt circles (36 at first; the owner asked for smaller) in a 44 pt tap target, 8 pt in
   from the field's edge so they follow its 23 pt corner. The field stays one line: a
   multi-line (`axis: .vertical`) field's text view is one text line tall whatever its frame,
-  and fails the WP-37 hit-region audit in `testUnavailableStateRenders`. Send is gray while disabled (no text, or the coach unavailable).
-  The accessibility identifiers (`chat.input`, `chat.send`, `chat.stop`) are unchanged.
+  and fails the WP-37 hit-region audit in `testUnavailableStateRenders`. Send is gray while
+  disabled (no text, or the coach unavailable). The accessibility identifiers (`chat.input`,
+  `chat.send`, `chat.stop`) are unchanged.
 
 Checked with simulator screenshots in light and dark mode (empty, typing, answering with
-Stop, replied).
+Stop, replied). CoachUITests (4, including the hit-region audit), the six snapshot suites
+and CoachChatViewModelTests (21) pass with zero warnings.
+
+**Review fixes (`reviews/wp-141-review.md`):**
+- F1: the bar was 50 pt with a 23 pt corner (not a capsule) and the circle 10 pt from the
+  top but 8 pt from the end. The field's extra 2 pt padding is gone: a 46 pt capsule, the
+  circle 8 pt from every edge (`inputBarCorner`, one constant for the glass and the tap shape).
+- F2: comments say one line and 30 pt.
+- F3: `TodayView` and `OnboardingScaffold` use `Theme.Inset.screenGutter` too.
+- F4: architecture.md D16 lists the coach's input capsule in the glass control layer.
+- F5: the glass around the field focuses it (a tap layer behind the field and button).
+  `testChatStreamsReplyAndPersistsAcrossRelaunch` taps the bar's leading inset, not the
+  field, so the typing that follows only lands if that tap focused it.
+- F6: the same test checks send is disabled with an empty field and enabled with text.
+- Mutation-checked (restored, cmp): without the tap layer the test fails ("Neither element
+  nor any descendant has keyboard focus"). CoachUITests (4) and the snapshot suites,
+  CoachChatViewModelTests and ThemedHeaderLayoutTests (22) pass with zero warnings.
+- N1: the WP-54 comment says centered *by default*.
+- Decided: N2 (the 13 pt glyph and 30 pt circle don't scale with Dynamic Type, as the tab
+  bar's icons don't), N3 (system placeholder color, pre-existing) and N5 (the 24 pt bottom
+  default repeated) stay as they are.

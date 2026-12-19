@@ -341,9 +341,9 @@ assigned to **different layers**, which is also Apple's own content/control mode
 
 - **Content layer is Bill.** Everything holding a number stays opaque and matte: square
   corners, hairline rules, flat unmixed colour fields, no gradients, no translucency.
-- **Control layer is Glass.** Only the chrome — the detached tab-bar capsule and the
-  round header buttons — uses `.glassEffect`, lifting off the matte content rather than
-  sitting in it. Nothing that holds a number is ever translucent.
+- **Control layer is Glass.** Only the chrome — the detached tab-bar capsule, the
+  round header buttons and the coach's input capsule (WP-141) — uses `.glassEffect`,
+  lifting off the matte content rather than sitting in it. Nothing that holds a number is ever translucent.
 
 The split is load-bearing, not stylistic: refraction only reads as refraction when there
 is precise geometry behind it to bend, and a blurred soft surface shows nothing.

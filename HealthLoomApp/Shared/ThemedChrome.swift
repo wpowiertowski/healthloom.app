@@ -138,7 +138,7 @@ struct ThemedHeader<Actions: View>: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            // Centered, not `.firstTextBaseline` (WP-54): a symbol image
+            // Centered by default, not `.firstTextBaseline` (WP-54): a symbol image
             // has a text baseline but a busy `ProgressView` doesn't, so on
             // a baseline row the Sync spinner hung from the title's baseline
             // -- the buttons dropped and the row grew ~23 pt mid-sync.

@@ -20,6 +20,7 @@ import SwiftUI
 
 struct CoachChatView: View {
     @State private var viewModel: CoachChatViewModel
+    @FocusState private var inputFocused: Bool
 
     init(viewModel: CoachChatViewModel) {
         _viewModel = State(initialValue: viewModel)
@@ -136,10 +137,13 @@ struct CoachChatView: View {
     /// The space between the input bar and the tab bar below it, and
     /// above the bar to the transcript.
     private static let inputBarGap: CGFloat = 8
+    /// Half the bar's 46 pt height: a capsule.
+    private static let inputBarCorner: CGFloat = 23
 
     /// WP-141: one glass field, the tab bar's width (its edges on the tab
     /// bar's, past the screen gutter), with the send or stop control as a
-    /// round button inside it. The field grows to five lines.
+    /// round button inside it. One line: 44 pt plus 1 pt each side makes
+    /// it a 46 pt capsule (23 pt corner), the circle 8 pt from every edge.
     private var inputBar: some View {
         HStack(spacing: 4) {
             TextField(
@@ -156,7 +160,7 @@ struct CoachChatView: View {
             // audit (`testUnavailableStateRenders`); the single-line field
             // passes.
             .frame(minHeight: 44)
-            .padding(.vertical, 2)
+            .focused($inputFocused)
             .disabled(!canSend)
             .accessibilityIdentifier("chat.input")
             if viewModel.isResponding {
@@ -180,10 +184,17 @@ struct CoachChatView: View {
         .padding(.leading, 18)
         .padding(.trailing, 1)
         .padding(.vertical, 1)
+        // The glass around the field focuses it too (review F5): the 18 pt
+        // leading inset and the edges are bar, not dead space. Behind the
+        // field and the button, so their own taps come first.
+        .background {
+            Color.clear
+                .contentShape(.rect(cornerRadius: Self.inputBarCorner))
+                .onTapGesture { inputFocused = true }
+        }
         // D16's control layer, as the tab bar: the real material, over the
-        // transcript. A single line is a capsule; more lines keep the
-        // capsule's corner.
-        .glassEffect(.regular, in: .rect(cornerRadius: 23))
+        // transcript.
+        .glassEffect(.regular, in: .rect(cornerRadius: Self.inputBarCorner))
         .padding(.horizontal, Theme.Inset.floatingBar - Theme.Inset.screenGutter)
         .padding(.top, Self.inputBarGap)
     }
@@ -193,7 +204,7 @@ struct CoachChatView: View {
     }
 }
 
-/// The input bar's send or stop control (WP-141): a 36 pt circle inside
+/// The input bar's send or stop control (WP-141): a 30 pt circle inside
 /// the bar, in a 44 pt touch target (WP-37). Send is the accent circle,
 /// grayed while there's nothing to send; stop is quieter, in the ink color.
 private struct CoachInputButton: View {
