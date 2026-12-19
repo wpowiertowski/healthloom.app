@@ -10079,3 +10079,19 @@ boundary 30 days back, a session inside or across its start is listed, one that 
 or exactly at it is not. Mutation-checked (each restored, cmp): no window, a start-based
 window, no day boundary -- each fails it. ActivitySeriesTests, ActivitiesSnapshotTests,
 CoachWorkoutTextTests and ActivitiesUITests (51 + 1 UI) pass with zero warnings.
+
+**Review (independent `/code-review`, reviews/wp-139-review.md):** ships.
+- **F1 (low, taken):** the workouts' `.task` had no id, so a view value built after midnight
+  moved the sessions' window a day while the workouts stayed until a pull to refresh. It is
+  `.task(id: since)` now.
+- **F2 (low, decided):** the coach's `getWorkouts` tool lists what overlaps its window (the
+  HealthKit rule, now for sessions too); the profile's "N workouts in the last 30 days" counts
+  what started in it (`LocalKnowledgeReader`, `HealthReadStore`). They can differ by an
+  activity running across the window's start. > Decided: keep both -- a list should show an
+  activity it partly covers, a count shouldn't count it twice across windows; single-sourcing
+  the session descriptor below the app layer would reopen code review 2026-08-28 #7.
+- **F3 (nit, taken):** at the window's start an activity running across local midnight 30
+  days back can show its Fitbit session without the watch workout it links to (listed as a
+  standalone session) or the reverse, when only one of the two overlaps the window.
+- **F4 (nit, taken):** the day-boundary comment says what it keeps stable (the query's date
+  and the task id), not that it saves a descriptor.

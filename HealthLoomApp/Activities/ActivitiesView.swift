@@ -112,7 +112,10 @@ struct ActivitiesView: View {
                 }
             }
         }
-        .task {
+        // Keyed on `since` (WP-139 review F1): a view value built after
+        // midnight moves the sessions' window a day, and the workouts must
+        // move with it, not wait for a pull to refresh.
+        .task(id: since) {
             workouts = await provider.recentWorkouts(since: since)
             hasLoaded = true
         }

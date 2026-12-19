@@ -35,8 +35,10 @@ final class ActivitiesProvider {
     /// `ActivitiesView.exerciseSessions(since:)`): the sessions used to have
     /// no window, so past 30 days the list showed Fitbit sessions with no
     /// Apple workout to fold into, even where the watch had recorded the
-    /// same activity. A day boundary, not `now - 30 days`, so the view's
-    /// query keeps one descriptor all day instead of a new one per render.
+    /// same activity. A day boundary, not `now - 30 days`: the view builds
+    /// its query per view value, and this keeps that query's date (and the
+    /// workouts' `.task(id:)`) the same all day instead of moving it on
+    /// every render.
     static func windowStart(now: Date, calendar: Calendar = .current) -> Date {
         let back = calendar.date(byAdding: .day, value: -windowDays, to: now) ?? now
         return calendar.startOfDay(for: back)
