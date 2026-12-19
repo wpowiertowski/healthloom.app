@@ -102,6 +102,18 @@ enum Theme {
         private static let skyColor = Theme.dynamic(light: 0x56828F, dark: 0xC6D5DA)
     }
 
+    // MARK: - Insets
+
+    /// The horizontal insets the screens share (WP-141): content sits in
+    /// the screen gutter; the floating glass bars -- the tab bar, and the
+    /// coach's input bar above it -- sit closer to the edge, on one line.
+    enum Inset {
+        /// Every screen's content edge (`ThemedScreen`).
+        static let screenGutter: CGFloat = 22
+        /// A floating glass bar's edge (`HomeTabBar`, the coach's input).
+        static let floatingBar: CGFloat = 12
+    }
+
     // MARK: - D16: the type scale
     //
     // Bill sized by rule, not by eye: one geometric ladder, ratio 1.25,

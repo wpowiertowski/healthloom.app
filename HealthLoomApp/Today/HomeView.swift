@@ -184,7 +184,7 @@ struct HomeTabBar: View {
         // scrolling beneath it. The capsule is the concentric shape iOS 26
         // expects a bar to take.
         .glassEffect(.regular, in: .capsule)
-        .padding(.horizontal, 12)
+        .padding(.horizontal, Theme.Inset.floatingBar)
         .padding(.bottom, 4)
     }
 }

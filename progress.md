@@ -10189,3 +10189,26 @@ plus model tokens per estimated token, against a window):
   `aRefitCutsWhatWasUsed` and `refittedBudget`; the refit's `promptOverBudget` check put back
   fails `aDeepRefitIsMeasured` only. MorningInsightRunnerTests and YouViewModelTests (30)
   pass with zero warnings.
+
+## WP-141 — The coach's input is a glass bar with round send and stop buttons
+
+The owner's coach-panel fixes, from the top of the screen.
+
+- **Model label on the title's baseline.** The "On-device" / "Apple cloud" label was centered
+  on the large Coach title, so it floated above the title's text. `ThemedHeader` and
+  `ThemedScreen` take an `actionsAlignment` (default `.center`, which keeps the WP-54 rule for
+  icon buttons and the Sync spinner); the coach passes `.firstTextBaseline`.
+- **Glass input aligned with the tab bar.** The message field is one `.glassEffect` rounded
+  rectangle, inset like the tab bar (`Theme.Inset.floatingBar`, 12 pt, now named once and
+  used by `HomeTabBar` too) rather than the screen gutter (`Theme.Inset.screenGutter`, 22 pt,
+  used by `ThemedScreen` and `WipeFlowView`). `ThemedScreen` takes a `bottomPadding` (default
+  24), and the coach passes its 8 pt gap, so the bar sits 8 pt above the tab bar.
+- **Round buttons inside the field.** Send (accent, arrow up) and Stop (ink, stop.fill) are
+  30 pt circles (36 at first; the owner asked for smaller) in a 44 pt tap target, 8 pt in
+  from the field's edge so they follow its 23 pt corner. The field stays one line: a
+  multi-line (`axis: .vertical`) field's text view is one text line tall whatever its frame,
+  and fails the WP-37 hit-region audit in `testUnavailableStateRenders`. Send is gray while disabled (no text, or the coach unavailable).
+  The accessibility identifiers (`chat.input`, `chat.send`, `chat.stop`) are unchanged.
+
+Checked with simulator screenshots in light and dark mode (empty, typing, answering with
+Stop, replied).
