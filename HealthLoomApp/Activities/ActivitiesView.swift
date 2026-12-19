@@ -22,19 +22,34 @@ struct ActivitiesView: View {
     /// This screen is reachable both as a tab root (`HomeView`) and pushed
     /// from the Data dashboard's "Activities" row, which need different
     /// navigation chrome -- see ThemedChrome.swift's "Navigation chrome".
-    var chrome: ScreenChrome = .tabRoot
+    let chrome: ScreenChrome
 
     /// Fitbit exercise sessions only (WP-67: this fetched every
     /// `LocalSample`, per-minute Active Minutes included, on the main thread
-    /// and filtered them here).
-    @Query(ActivitiesView.exerciseSessions) private var localSamples: [LocalSample]
-    /// The filter reads `GoogleDataType.exercise`'s raw value, not a typed
-    /// copy of it (WP-74). Captured into a local first: `#Predicate` takes
-    /// values, not member lookups.
-    static var exerciseSessions: FetchDescriptor<LocalSample> {
+    /// and filtered them here), over the same window as the workouts
+    /// (WP-139).
+    @Query private var localSamples: [LocalSample]
+    /// Where the list starts (`ActivitiesProvider.windowStart`), read once
+    /// per view value: the sessions' query and the workouts' read share it.
+    private let since: Date
+
+    init(chrome: ScreenChrome = .tabRoot) {
+        self.chrome = chrome
+        let since = ActivitiesProvider.windowStart(now: .now)
+        self.since = since
+        _localSamples = Query(Self.exerciseSessions(since: since))
+    }
+
+    /// Exercise sessions overlapping `since` onward, newest first -- the
+    /// overlap rule HealthKit applies to the workouts
+    /// (`ActivitiesProvider.recentWorkouts(since:)`). The filter reads
+    /// `GoogleDataType.exercise`'s raw value, not a typed copy of it
+    /// (WP-74). Captured into a local first: `#Predicate` takes values,
+    /// not member lookups.
+    static func exerciseSessions(since: Date) -> FetchDescriptor<LocalSample> {
         let exercise = GoogleDataType.exercise.rawValue
         return FetchDescriptor<LocalSample>(
-            predicate: #Predicate { $0.dataType == exercise },
+            predicate: #Predicate { $0.dataType == exercise && $0.end > since },
             sortBy: [SortDescriptor(\.start, order: .reverse)]
         )
     }
@@ -98,11 +113,11 @@ struct ActivitiesView: View {
             }
         }
         .task {
-            workouts = await provider.recentWorkouts()
+            workouts = await provider.recentWorkouts(since: since)
             hasLoaded = true
         }
         .refreshable {
-            workouts = await provider.recentWorkouts()
+            workouts = await provider.recentWorkouts(since: since)
         }
     }
 }

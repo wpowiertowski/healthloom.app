@@ -26,9 +26,26 @@ final class ActivitiesProvider {
         self.healthStore = healthStore
     }
 
-    func recentWorkouts(daysBack: Int = 30, now: Date = Date()) async -> [WorkoutSummary] {
+    /// How far back the Activities list reaches, in days.
+    static let windowDays = 30
+
+    /// WP-139: where the Activities list starts -- the start of the day
+    /// `windowDays` back. The HealthKit workouts and the Fitbit sessions
+    /// both read from it (`recentWorkouts(since:)`,
+    /// `ActivitiesView.exerciseSessions(since:)`): the sessions used to have
+    /// no window, so past 30 days the list showed Fitbit sessions with no
+    /// Apple workout to fold into, even where the watch had recorded the
+    /// same activity. A day boundary, not `now - 30 days`, so the view's
+    /// query keeps one descriptor all day instead of a new one per render.
+    static func windowStart(now: Date, calendar: Calendar = .current) -> Date {
+        let back = calendar.date(byAdding: .day, value: -windowDays, to: now) ?? now
+        return calendar.startOfDay(for: back)
+    }
+
+    /// Workouts overlapping `since` to `now`, newest first -- the same
+    /// overlap rule as `ActivitiesView.exerciseSessions(since:)`.
+    func recentWorkouts(since start: Date, now: Date = Date()) async -> [WorkoutSummary] {
         guard HKHealthStore.isHealthDataAvailable() else { return [] }
-        let start = now.addingTimeInterval(-Double(daysBack) * 24 * 3600)
         let predicate = HKQuery.predicateForSamples(withStart: start, end: now, options: [])
 
         let samples: [HKSample]

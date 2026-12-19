@@ -101,9 +101,9 @@ final class CoachWorkoutReader {
     /// with their Google sessions folded in, newest first.
     private func entries(now: Date) async -> [ActivityEntry] {
         let since = now.addingTimeInterval(-Double(GetWorkoutsTool.windowDays) * 86_400)
-        let workouts = await workouts.recentWorkouts(daysBack: GetWorkoutsTool.windowDays, now: now)
-        let sessions = (try? ModelContext(modelContainer).fetch(ActivitiesView.exerciseSessions)) ?? []
-        let supplements = sessions.filter { $0.start >= since }.map(FitbitActivitySupplement.init(sample:))
+        let workouts = await workouts.recentWorkouts(since: since, now: now)
+        let sessions = (try? ModelContext(modelContainer).fetch(ActivitiesView.exerciseSessions(since: since))) ?? []
+        let supplements = sessions.map(FitbitActivitySupplement.init(sample:))
         return ActivityConsolidator.consolidate(
             workouts: workouts,
             supplements: supplements,

@@ -10055,3 +10055,27 @@ daily quota).
 tier shows. `AIModelsView.consentSheet` uses an inline title, as the Google disclosure sheet
 does; the screenshot shows it whole. No test: it is layout, checked by screenshot.
 AIModelsUITests (5) pass.
+
+## WP-139 — Activities reads Fitbit sessions and Apple workouts over one window
+
+Follow-up from WP-88: the Activities list read 30 days of HealthKit workouts but every stored
+Fitbit exercise session. Past 30 days it listed Fitbit sessions with no Apple workout to fold
+into, even where the watch recorded the same activity (deferred sessions shown as if
+Fitbit-only).
+
+- `ActivitiesProvider.windowStart(now:calendar:)` is the one window: the start of the day
+  `windowDays` (30) back. A day boundary, so `ActivitiesView`'s `@Query`, built in `init`,
+  keeps one descriptor all day instead of a new one per render.
+- `ActivitiesView.exerciseSessions(since:)` filters sessions to the window with HealthKit's
+  overlap rule (`end > since`), and `recentWorkouts(since:now:)` reads workouts from the
+  same date. The view reads `since` once per value and passes it to both.
+- The coach's workout lookup (`CoachWorkoutReader`) fetches through the same descriptor over
+  its own window (`GetWorkoutsTool.windowDays`) instead of fetching every session and
+  filtering by start in memory. A session running across the window's start now counts, as
+  its workout does.
+
+**Tests:** `theActivitiesSessionsShareTheWorkoutsWindow` -- the window starts at the day
+boundary 30 days back, a session inside or across its start is listed, one that ended before
+or exactly at it is not. Mutation-checked (each restored, cmp): no window, a start-based
+window, no day boundary -- each fails it. ActivitySeriesTests, ActivitiesSnapshotTests,
+CoachWorkoutTextTests and ActivitiesUITests (51 + 1 UI) pass with zero warnings.
