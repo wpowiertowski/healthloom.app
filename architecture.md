@@ -461,8 +461,10 @@ silently disappears for the user whose permissions are merely unsettled.
 capsule floats above every screen — tab roots and pushed screens alike — so scrolling
 content passes beneath it and the glass has geometry to bend. Floating must never trap
 content: every screen reserves the bar's height as bottom safe area, so a scroll view can
-always bring its last row above the bar, and a fixed layout (Coach's input) ends above
-it. With the keyboard up the bar rides on the keyboard and the focused field stays above
+always bring its last row above the bar. Coach's input is a second floating bar
+(WP-144): the transcript scrolls beneath both, and the input sits above the tab bar as a
+bottom safe-area inset on the transcript, so the last message still clears it. With the
+keyboard up the bar rides on the keyboard and the focused field stays above
 the bar.
 
 Mechanism (`HomeView`): the shell owns the one `NavigationStack` (keyed on the selected

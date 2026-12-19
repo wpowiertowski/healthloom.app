@@ -10344,3 +10344,26 @@ Onboarding, Settings, Wipe and You UI suites pass with zero warnings.
   read SwiftUI's disabled state; every caller also disables from outside today. N3 (the
   Google snapshot's viewport ends before the policies) needs nothing: the order is the
   code's.
+
+## WP-144 — The coach's input floats over the transcript
+
+The owner's report: on every tab content scrolls beneath the floating tab bar, but the
+Coach transcript stopped at a hard edge above the input field, so the input and the tab
+bar sat on a blank band instead of floating over the conversation.
+
+- **The transcript reaches the bottom.** `ThemedScreen` takes `bottomPadding: 0` from the
+  coach, so the transcript's scroll view meets the tab bar's safe-area edge
+  (`clearsTabBar`) and scrolls on beneath the bar, as every other tab's content does.
+- **The input is a bottom safe-area inset on the transcript** (`.safeAreaInset(edge:
+  .bottom)`), not a row under it: the transcript scrolls beneath the glass, and its last
+  message still comes to rest above the field. The 8 pt gap now sits on both sides of the
+  bar (`inputBarGap`), below it to the tab bar and above it to the resting last message.
+- **Error and "Start fresh" at the end of the transcript** (`CoachTranscriptFooter`), not
+  stacked over the floating bar where they would sit on bare transcript. Its own view, so
+  the turn list still never observes them (review #11), and it scrolls to itself when
+  either appears, as the bar was always in view. Identifiers unchanged (`chat.error`,
+  `chat.startFresh`).
+- architecture.md D16.7 says Coach's input is a second floating bar.
+
+Checked with simulator screenshots in light and dark mode: four turns at rest (the last
+reply above the field) and scrolled up (messages passing under both bars).
