@@ -100,10 +100,12 @@ final class CoachWorkoutReader {
     /// The Activities tab's list for the coach's window: HealthKit workouts
     /// with their Google sessions folded in, newest first.
     private func entries(now: Date) async -> [ActivityEntry] {
-        let since = now.addingTimeInterval(-Double(GetWorkoutsTool.windowDays) * 86_400)
-        let workouts = await workouts.recentWorkouts(daysBack: GetWorkoutsTool.windowDays, now: now)
-        let sessions = (try? ModelContext(modelContainer).fetch(ActivitiesView.exerciseSessions)) ?? []
-        let supplements = sessions.filter { $0.start >= since }.map(FitbitActivitySupplement.init(sample:))
+        // The list's own window (WP-139 review F6), so the coach sees the
+        // oldest row the tab shows.
+        let since = ActivitiesProvider.windowStart(now: now)
+        let workouts = await workouts.recentWorkouts(since: since, now: now)
+        let sessions = (try? ModelContext(modelContainer).fetch(ActivitiesView.exerciseSessions(since: since))) ?? []
+        let supplements = sessions.map(FitbitActivitySupplement.init(sample:))
         return ActivityConsolidator.consolidate(
             workouts: workouts,
             supplements: supplements,

@@ -431,8 +431,47 @@ import Testing
             ))
         }
         try context.save()
-        let rows = try ModelContext(container).fetch(ActivitiesView.exerciseSessions)
+        let rows = try ModelContext(container).fetch(ActivitiesView.exerciseSessions(since: .distantPast))
         #expect(rows.map(\.externalID) == ["run"])
+    }
+
+    // catches (WP-139): Fitbit sessions read with no window while the
+    // workouts stop at 30 days -- older sessions listed with no Apple workout
+    // to fold into -- or a session running across, or ending exactly at,
+    // the window's start left out while HealthKit (`endDate >= start`)
+    // returns the workout it overlaps; or a window counted in seconds,
+    // which starts a day early across a daylight-saving change.
+    @Test func theActivitiesSessionsShareTheWorkoutsWindow() throws {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = try #require(TimeZone(identifier: "America/Los_Angeles"))
+        let now = try #require(calendar.date(from: DateComponents(year: 2026, month: 12, day: 18, hour: 15)))
+        let since = ActivitiesProvider.windowStart(now: now, calendar: calendar)
+        #expect(since == calendar.date(from: DateComponents(year: 2026, month: 11, day: 18)))
+
+        let container = try CoreModel.makeContainer(inMemory: true)
+        let context = ModelContext(container)
+        let sessions: [(String, TimeInterval, TimeInterval)] = [
+            ("inside", 3_600, 7_200), // starts after the window's start
+            ("across", -1_800, 1_800), // runs across it
+            ("before", -7_200, -3_600), // ended before it
+            ("atStart", -3_600, 0), // ends exactly at it: HealthKit keeps it
+        ]
+        for (id, startOffset, endOffset) in sessions {
+            context.insert(LocalSample(
+                externalID: id, dataType: GoogleDataType.exercise.rawValue, payloadJSON: Data("{}".utf8),
+                start: since.addingTimeInterval(startOffset), end: since.addingTimeInterval(endOffset),
+                source: "Fitbit Air", linkedWatchWorkoutUUID: nil
+            ))
+        }
+        try context.save()
+        let rows = try ModelContext(container).fetch(ActivitiesView.exerciseSessions(since: since))
+        #expect(rows.map(\.externalID) == ["inside", "across", "atStart"])
+
+        // Clocks went forward on 14 March 2027: 30 calendar days back from
+        // 1 April 00:30 is 2 March; 30 x 86,400 seconds back is 1 March.
+        let afterDST = try #require(calendar.date(from: DateComponents(year: 2027, month: 4, day: 1, hour: 0, minute: 30)))
+        #expect(ActivitiesProvider.windowStart(now: afterDST, calendar: calendar)
+            == calendar.date(from: DateComponents(year: 2027, month: 3, day: 2)))
     }
 }
 

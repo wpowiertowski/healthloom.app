@@ -10055,3 +10055,74 @@ daily quota).
 tier shows. `AIModelsView.consentSheet` uses an inline title, as the Google disclosure sheet
 does; the screenshot shows it whole. No test: it is layout, checked by screenshot.
 AIModelsUITests (5) pass.
+
+## WP-139 — Activities reads Fitbit sessions and Apple workouts over one window
+
+Follow-up from WP-88: the Activities list read 30 days of HealthKit workouts but every stored
+Fitbit exercise session. Past 30 days it listed Fitbit sessions with no Apple workout to fold
+into, even where the watch recorded the same activity (deferred sessions shown as if
+Fitbit-only).
+
+- `ActivitiesProvider.windowStart(now:calendar:)` is the one window: the start of the day
+  `windowDays` (30) back. A day boundary, so the date `ActivitiesView`'s `@Query` (built in
+  `init`) and the workouts' `.task(id:)` read stays the same all day.
+- `ActivitiesView.exerciseSessions(since:)` filters sessions to the window with HealthKit's
+  overlap rule (`end >= since`, review F5), and `recentWorkouts(since:now:)` reads workouts from the
+  same date. The view reads `since` once per value and passes it to both.
+- The coach's workout lookup (`CoachWorkoutReader`) fetches through the same descriptor over
+  the same window (review F6) instead of fetching every session and
+  filtering by start in memory. A session running across the window's start now counts, as
+  its workout does.
+
+**Tests:** `theActivitiesSessionsShareTheWorkoutsWindow` -- the window starts at the day
+boundary 30 days back, a session inside or across its start is listed, one that ended before
+it is not (one ending exactly at it is listed since review round 2, F5). Mutation-checked (each restored, cmp): no window, a start-based
+window, no day boundary -- each fails it. ActivitySeriesTests, ActivitiesSnapshotTests,
+CoachWorkoutTextTests and ActivitiesUITests (51 + 1 UI) pass with zero warnings.
+
+**Review (independent `/code-review`, reviews/wp-139-review.md):** ships.
+- **F1 (low, taken):** the workouts' `.task` had no id, so a view value built after midnight
+  moved the sessions' window a day while the workouts stayed until a pull to refresh. It is
+  `.task(id: since)` now.
+- **F2 (low, decided):** the coach's `getWorkouts` tool lists what overlaps its window (the
+  HealthKit rule, now for sessions too); the profile's "N workouts in the last 30 days" counts
+  what started in it (`LocalKnowledgeReader`, `HealthReadStore`). They can differ by an
+  activity running across the window's start -- and, since round 2's F6 moved the list to the
+  day boundary, by what started earlier on the window's first day (the count starts at the
+  clock time 30 days back). > Decided: keep both -- a list should show an activity it partly
+  covers, a count shouldn't count it twice across windows; single-sourcing the session
+  descriptor below the app layer would reopen code review 2026-08-28 #7. The first-day gap
+  is up to a day wide (round 3, F9): the list matches the tab the user sees, and the count's
+  "last 30 days" is a rolling figure.
+- **F3 (nit, taken):** at the window's start an activity running across local midnight 30
+  days back can show its Fitbit session without the watch workout it links to (listed as a
+  standalone session) or the reverse, when only one of the two overlaps the window.
+- **F4 (nit, taken):** the day-boundary comment says what it keeps stable (the query's date
+  and the task id), not that it saves a descriptor.
+
+**Review round 2 (reviews/wp-139-review.md, round 2):** ships after F5. F1 ✅, F2 ✅ decided,
+F3 became F5, F4 left a stale line here (F8).
+- **F5 (low, taken):** sessions were filtered `end > since`, but HealthKit's overlap predicate
+  is `endDate >= start` (the reviewer printed it). A workout and its Fitbit session both ending
+  exactly at the window's start listed the workout without its Fitbit line. The filter is
+  `end >= since`; the test's "ends exactly at it" row is now listed.
+- **F6 (low, taken):** the coach's `getWorkouts` read a rolling `now - 30 x 86,400 s` while the
+  tab starts at the day boundary, so the tab's oldest row could be missing from the coach's
+  "in the last 30 days". `CoachWorkoutReader` reads from `ActivitiesProvider.windowStart`, and
+  `ActivitiesProvider.windowDays` is `GetWorkoutsTool.windowDays` -- one number, one start.
+  The profile's workout count keeps its own window (F2 decision).
+- **F7 (nit, taken):** the window test adds 1 April 2027 00:30 in Los Angeles, after the
+  clocks went forward: 2 March, where a seconds-based window gives 1 March.
+- **F8 (nit, taken):** the day-boundary line above says what stays the same.
+- Mutation-checked (each restored, cmp): `end > since` fails the "exactly at" row, a
+  seconds-based window fails the daylight-saving case. `CoachWorkoutReader` reading from
+  `windowStart` has no test of its own (a HealthKit adapter); the shared constant and the
+  shared function are the guard. ActivitySeriesTests, ActivitiesSnapshotTests,
+  CoachWorkoutTextTests (51) and ActivitiesUITests pass with zero warnings.
+
+**Review round 3 (reviews/wp-139-review.md, round 3):** ships. F5-F8 ✅.
+- **F9 (low, decided):** the coach's workout list (day boundary) and the profile's workout
+  count (clock time) start at different times of the window's first day; the F2 decision
+  above now covers it.
+- **F10 (nit, taken):** the Tests line above says a session ending exactly at the window's
+  start is listed.
