@@ -10235,3 +10235,32 @@ and CoachChatViewModelTests (21) pass with zero warnings.
 - Decided: N2 (the 13 pt glyph and 30 pt circle don't scale with Dynamic Type, as the tab
   bar's icons don't), N3 (system placeholder color, pre-existing) and N5 (the 24 pt bottom
   default repeated) stay as they are.
+
+## WP-142 — Row switches are pressed, not tapped, in the UI tests
+
+`AIModelsUITests.testClaudeEnableBlockedWithoutKeyThenSaved` failed on CI three times
+(runs 49432600765, 49975867887, 50503007599) with a lost toggle tap: no sheet, the toggle
+still off, and a second tap brought the sheet. The simulator logs in the three result
+bundles show the same thing each time. The app's main thread took the touch-down, then
+stalled 110-200 ms before its gesture actions ran. XCTest's tap lifts after 50 ms, so the
+touch-up had already arrived, the two were handled back to back, and the switch never sent
+its value change. On a good tap the gesture actions run about 10 ms after the touch-down.
+The stall came on the first touch after a push or a sheet; what stalls is not known (it has
+not shown up locally).
+
+Reproduced locally by stalling the main thread 200 ms on the first touch-down after AI
+Models appears (a temporary window gesture recognizer, not committed): the 50 ms tap failed
+5 runs out of 5 with CI's exact message; a 0.5 s press passed 5 out of 5. A 700 ms stall
+beats the 0.5 s press too, so the hold is a margin (2.5x the worst stall seen), not a cure.
+
+- `HealthLoomUITests/RowControlTaps.swift`: one `tapTrailing` (was two private copies, in
+  AIModels and You) and `pressSwitch`, which presses a row's switch at its trailing edge for
+  `switchHold` (0.5 s). Its doc comment carries the evidence.
+- `AIModelsUITests.pressToggle` (was `tapToggle`) presses, the first time and in its
+  diagnostic second try; the diagnosis order and "never passes on a second press" are
+  unchanged. `YouTabUITests.testToggleOffSticks` presses its switch too (the same first
+  touch after a screen opens).
+- `InsightUITests.setToggle` keeps its own taps: it already re-taps until the switch reads
+  the state it wants, which is idempotent.
+
+AIModelsUITests (6) and YouTabUITests (4) pass with zero warnings.
