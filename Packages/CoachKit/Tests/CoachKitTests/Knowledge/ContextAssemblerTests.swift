@@ -51,7 +51,7 @@ struct ContextAssemblerFilteringTests {
             field("user.goal", sentinel, excluded: true),
         ])
 
-        let assembled = try assembler.assemble(for: .chat, promptTokens: 0)
+        let assembled = try assembler.assemble(for: .chat, tokenBudget: ContextAssembler.onDeviceTokenBudget, promptTokens: 0)
         #expect(assembled.context.fields.allSatisfy { !$0.excludedFromAI })
         #expect(!assembled.context.fields.contains { $0.key == "user.goal" })
 
@@ -71,7 +71,7 @@ struct ContextAssemblerFilteringTests {
             field("steps.dailyAverage", "~8,200 steps/day (30-day avg)"),
         ])
 
-        let assembled = try assembler.assemble(for: .chat, promptTokens: 0)
+        let assembled = try assembler.assemble(for: .chat, tokenBudget: ContextAssembler.onDeviceTokenBudget, promptTokens: 0)
         #expect(!assembled.context.fields.contains { $0.isClinical })
         #expect(assembled.context.fields.contains { $0.key == "steps.dailyAverage" })
     }
@@ -87,7 +87,7 @@ struct ContextAssemblerFilteringTests {
             ),
         ])
 
-        let assembled = try assembler.assemble(for: .dailyInsight, promptTokens: 0)
+        let assembled = try assembler.assemble(for: .dailyInsight, tokenBudget: ContextAssembler.onDeviceTokenBudget, promptTokens: 0)
         #expect(assembled.context.fields.count == 1)
         #expect(assembled.context.fields[0].isClinical)
     }
@@ -218,7 +218,7 @@ struct ContextAssemblerSnapshotTests {
         ])
 
         let now = Date(timeIntervalSince1970: 1_700_000_100)
-        let assembled = try assembler.assemble(for: .chat, now: now, promptTokens: 0)
+        let assembled = try assembler.assemble(for: .chat, now: now, tokenBudget: ContextAssembler.onDeviceTokenBudget, promptTokens: 0)
 
         // The exact bytes handed out decode back to the exact struct: the
         // trace UI renders what was sent, never a reconstruction.
@@ -246,7 +246,7 @@ struct ContextAssemblerSnapshotTests {
         let now = Date(timeIntervalSince1970: 1_700_000_100)
         let locale = Locale(identifier: "en_US")
 
-        let assembled = try assembler.assemble(for: .dailyInsight, now: now, locale: locale, promptTokens: 0)
+        let assembled = try assembler.assemble(for: .dailyInsight, now: now, locale: locale, tokenBudget: ContextAssembler.onDeviceTokenBudget, promptTokens: 0)
         #expect(assembled.context.fields.isEmpty)
         #expect(!assembled.didTrim)
         #expect(assembled.estimatedTokens == ContextAssembler.estimatedShellTokens(
@@ -289,13 +289,13 @@ struct ContextAssemblerSnapshotTests {
         ])
 
         let usAssembled = try assembler.assemble(
-            for: .chat, locale: Locale(identifier: "en_US"), unitSystem: nil, promptTokens: 0
+            for: .chat, locale: Locale(identifier: "en_US"), unitSystem: nil, tokenBudget: ContextAssembler.onDeviceTokenBudget, promptTokens: 0
         )
         #expect(usAssembled.context.localeIdentifier == "en_US")
         #expect(usAssembled.context.unitSystem == .imperial)
 
         let explicit = try assembler.assemble(
-            for: .chat, locale: Locale(identifier: "en_US"), unitSystem: .metric, promptTokens: 0
+            for: .chat, locale: Locale(identifier: "en_US"), unitSystem: .metric, tokenBudget: ContextAssembler.onDeviceTokenBudget, promptTokens: 0
         )
         #expect(explicit.context.unitSystem == .metric)
     }
@@ -422,7 +422,7 @@ struct ContextAssemblerReviewTests {
         }
         try seedContext.save()
 
-        let assembled = try assembler.assemble(for: .chat, promptTokens: 0, maxStoredSnapshots: 3)
+        let assembled = try assembler.assemble(for: .chat, tokenBudget: ContextAssembler.onDeviceTokenBudget, promptTokens: 0, maxStoredSnapshots: 3)
         let remaining = try ModelContext(container).fetch(FetchDescriptor<ContextSnapshot>())
         #expect(remaining.count == 3)
         #expect(remaining.map(\.id).contains(assembled.snapshotID))
@@ -452,6 +452,7 @@ struct ContextAssemblerPruneTests {
         let assembled = try assembler.assemble(
             for: .chat,
             now: Date(timeIntervalSince1970: 1_700_000_100),
+            tokenBudget: ContextAssembler.onDeviceTokenBudget,
             promptTokens: 0,
             maxStoredSnapshots: 1
         )
@@ -486,7 +487,7 @@ struct ContextAssemblerPruneTests {
         // Six rows in, cap three: d3, d2, d1 evicted. The bound holds for
         // linked rows too -- d1's turn is nulled (renders "context expired",
         // never a dangling ID) instead of pinning its snapshot forever.
-        let assembled = try assembler.assemble(for: .chat, promptTokens: 0, maxStoredSnapshots: 3)
+        let assembled = try assembler.assemble(for: .chat, tokenBudget: ContextAssembler.onDeviceTokenBudget, promptTokens: 0, maxStoredSnapshots: 3)
         let remaining = try ModelContext(container).fetch(FetchDescriptor<ContextSnapshot>())
         #expect(remaining.count == 3)
         #expect(remaining.map(\.id).contains(assembled.snapshotID))
@@ -501,8 +502,8 @@ struct ContextAssemblerPruneTests {
         let (assembler, container) = try makeAssembler(sections: [
             field("steps.dailyAverage", "~8,200 steps/day (30-day avg)"),
         ])
-        let chat = try assembler.assemble(for: .chat, promptTokens: 0)
-        let insight = try assembler.assemble(for: .dailyInsight, promptTokens: 0)
+        let chat = try assembler.assemble(for: .chat, tokenBudget: ContextAssembler.onDeviceTokenBudget, promptTokens: 0)
+        let insight = try assembler.assemble(for: .dailyInsight, tokenBudget: ContextAssembler.onDeviceTokenBudget, promptTokens: 0)
         let byID = try ModelContext(container)
             .fetch(FetchDescriptor<ContextSnapshot>())
             .reduce(into: [UUID: String]()) { $0[$1.id] = $1.purpose }
@@ -575,6 +576,7 @@ struct ContextAssemblerPruneTests {
         let assembled = try assembler.assemble(
             for: .chat,
             now: Date(timeIntervalSince1970: 1_700_000_000),
+            tokenBudget: ContextAssembler.onDeviceTokenBudget,
             promptTokens: 0,
             maxStoredSnapshots: 0
         )
@@ -594,6 +596,7 @@ struct SnapshotDecodeTests {
         ])
         let assembled = try assembler.assemble(
             for: .chat,
+            tokenBudget: ContextAssembler.onDeviceTokenBudget,
             promptTokens: 10
         )
         let snapshotID = assembled.snapshotID

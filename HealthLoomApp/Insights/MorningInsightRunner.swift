@@ -6,7 +6,8 @@
 //   enabled? → due today (5am+)? → sync fresh since 5am? → tier routed?
 //   → notification authorized? → readiness signals? → tier re-checked at
 //   dispatch (TOCTOU: gates can flip between scheduling and serving —
-//   consent withdrawn mid-flight must not serve PCC) → generate → persist
+//   consent withdrawn mid-flight must not serve PCC) → measured fit
+//   (on-device; WP-140) → generate → persist
 //   → notify → record.
 //
 // The runner never requests notification permission itself: the only
@@ -56,6 +57,10 @@ struct MorningInsightRunner {
         /// health context in the tier's window. An insight without the
         /// data would read as one about it, so the run is skipped.
         case promptTooLong
+        /// WP-140: measured on-device, the request runs past the model's
+        /// window even after the context was cut by the measured overshoot.
+        /// Sending it would fail as `contextSizeExceeded` mid-generation.
+        case doesNotFit
     }
 
     // `failed` carries the message as a String (not Error) so the outcome
@@ -108,6 +113,9 @@ struct MorningInsightRunner {
         if case .skipped(.promptTooLong) = outcome {
             Self.logger.error("morning insight skipped: the coach prompt leaves no room for health context")
         }
+        if case .skipped(.doesNotFit) = outcome {
+            Self.logger.error("morning insight skipped: the request runs past the on-device window after trimming")
+        }
         return outcome
     }
 
@@ -136,7 +144,7 @@ struct MorningInsightRunner {
             )
             guard readiness.signalsUsed > 0 else { return .skipped(.noSignals) }
             // The serving tier's own window, for a one-shot request (WP-102):
-            // the assembler's default is the on-device figure, which trimmed
+            // the assembler's old default was the on-device figure, which trimmed
             // an Apple cloud insight's context to a fraction of what that
             // tier can take. Half the window on either tier: the margin the
             // bytes/4 estimate needs (`ModelCatalog.onDeviceBudget`,
@@ -150,11 +158,12 @@ struct MorningInsightRunner {
             guard await deps.routeTier() == tier else { return .skipped(.tierChangedMidFlight) }
 
             let instructions = try deps.promptManager.effectivePrompt()
-            let context = try deps.assembler.assemble(
+            let promptTokens = PromptManager.estimatedTokens(for: instructions)
+            var context = try deps.assembler.assemble(
                 for: .dailyInsight,
                 now: now,
                 tokenBudget: deps.catalog.tokenBudget(for: tier),
-                promptTokens: PromptManager.estimatedTokens(for: instructions)
+                promptTokens: promptTokens
             )
             guard !context.promptOverBudget else { return .skipped(.promptTooLong) }
             let session = deps.factory.makeSession(
@@ -162,12 +171,33 @@ struct MorningInsightRunner {
                 instructions: instructions,
                 tier: tier
             )
+            var prompt = DailyInsight.prompt(readiness: readiness, context: context.context)
+            // WP-140: measured before sending, as chat does (WP-86). The
+            // budget counts bytes / 4, which undercounts health JSON; the
+            // even split is the margin, and this measures what the model
+            // will actually read. Only the on-device model can count
+            // (`contextFit` is nil elsewhere), and an on-device insight
+            // never leaves the phone, so this wait after the re-check above
+            // can't carry a withdrawn consent anywhere. Over the window:
+            // assemble once more with the field budget cut by the measured
+            // overshoot, then measure again; still over skips the run.
+            if tier == .onDevice, let fit = await session.contextFit(adding: prompt), !fit.fits {
+                context = try deps.assembler.assemble(
+                    for: .dailyInsight,
+                    now: now,
+                    tokenBudget: Self.refittedBudget(deps.catalog.tokenBudget(for: tier), after: fit),
+                    promptTokens: promptTokens
+                )
+                guard !context.promptOverBudget else { return .skipped(.promptTooLong) }
+                prompt = DailyInsight.prompt(readiness: readiness, context: context.context)
+                if let refit = await session.contextFit(adding: prompt), !refit.fits {
+                    return .skipped(.doesNotFit)
+                }
+            }
             let generator = DailyInsightGenerator {
                 session
             }
-            let insight = try await generator.insight(
-                forPrompt: DailyInsight.prompt(readiness: readiness, context: context.context)
-            )
+            let insight = try await generator.insight(forPrompt: prompt)
             // Dispatch re-check (round-7 item 1, true-once): another
             // run may have completed between this run's gate and now —
             // the gate read a stale `lastRun`, but inference takes long
@@ -196,6 +226,16 @@ struct MorningInsightRunner {
             // SyncEngine redacts.
             return .failed(SyncLogRedactor.redact(String(describing: error)))
         }
+    }
+
+    /// WP-140: the estimated budget for a second assembly after a measured
+    /// overflow -- the first budget less the overshoot in real tokens. The
+    /// estimate undercounts real tokens (bytes / 4 against a tokenizer
+    /// that reads health JSON at ~1.5x), so removing as many estimated
+    /// tokens as the overshoot removes at least that many real ones.
+    static func refittedBudget(_ budget: Int, after fit: ContextFit) -> Int {
+        let overshoot = fit.tokens + ContextFit.responseReserve - fit.contextSize
+        return max(budget - max(overshoot, 0), 0)
     }
 
     /// Fresh-sync gate over existing `SyncState` rows: some sync completed

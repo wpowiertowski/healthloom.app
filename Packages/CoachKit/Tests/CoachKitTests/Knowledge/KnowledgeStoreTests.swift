@@ -409,7 +409,7 @@ struct KnowledgeStoreAboutYouTests {
         let field = try #require(profile.sections.first { $0.key == AboutYouField.injuries.key })
         #expect(field.displayText == "Left knee: no long downhills")
         #expect(field.excludedFromAI == false)
-        let assembled = try ContextAssembler(modelContainer: container).assemble(for: .chat, promptTokens: 10)
+        let assembled = try ContextAssembler(modelContainer: container).assemble(for: .chat, tokenBudget: ContextAssembler.onDeviceTokenBudget, promptTokens: 10)
         #expect(assembled.context.fields.contains { $0.key == AboutYouField.injuries.key })
     }
 
