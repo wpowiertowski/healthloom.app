@@ -10264,7 +10264,8 @@ beats the 0.5 s press too, so the hold is a margin (2.5x the worst stall seen), 
 - `InsightUITests.setToggle` keeps its own taps: it already re-taps until the switch reads
   the state it wants, which is idempotent. `testDeniedStatusShowsGuidance`'s single tap on
   the insights switch is a press now: a lost tap there left the end state it asserts ("0",
-  the hint up) and passed without exercising the revert.
+  the hint up) and passed without exercising the revert. The press makes that less likely,
+  not impossible (re-review R1): the end state can't show whether the switch turned.
 
 **Review fixes (`reviews/wp-142-review.md`):** F1 `pressSwitch`'s doc names
 `pressToggle`; F2 only run 50503007599 could show the second tap working; F3 the Insight

@@ -135,8 +135,10 @@ final class InsightUITests: XCTestCase {
         // Enabling while denied answers immediately with denial, so the
         // optimistic ON reverts OFF — end state OFF + guidance visible.
         // (The grant test proves the ON path sticks when allowed.)
-        // Pressed, not tapped (WP-142): a lost tap leaves "0" and the hint
-        // up, which would pass without exercising the revert.
+        // Pressed, not tapped (WP-142), so the touch-down stall that loses
+        // taps doesn't lose this one. It narrows a false pass, not closes
+        // it: a switch that never turned ends at the same "0" and hint as
+        // one that turned and reverted.
         let enable = anyElement["settings.insights.toggle"]
         pressSwitch(enable)
         Thread.sleep(forTimeInterval: 2)
