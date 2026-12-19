@@ -98,7 +98,6 @@ public final class KnowledgeStore {
 
     private let modelContainer: ModelContainer
     private let healthReadStore: HealthReadStore
-    private let healthKitAuth: HealthKitAuth
     private let calendar: Calendar
     /// The watch-priority setting (I/O seam: UserDefaults in production),
     /// read per refresh so the workout count folds sessions exactly as the
@@ -153,13 +152,11 @@ public final class KnowledgeStore {
     public init(
         modelContainer: ModelContainer,
         healthReadStore: HealthReadStore,
-        healthKitAuth: HealthKitAuth,
         calendar: Calendar = .current,
         watchPriority: any WatchPriorityPreferenceReading = UserDefaultsWatchPriorityPreference()
     ) {
         self.modelContainer = modelContainer
         self.healthReadStore = healthReadStore
-        self.healthKitAuth = healthKitAuth
         self.calendar = calendar
         self.watchPriority = watchPriority
     }

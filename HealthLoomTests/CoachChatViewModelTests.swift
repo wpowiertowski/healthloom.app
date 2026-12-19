@@ -68,8 +68,7 @@ private func makeCoachViewModel(
     }
     let store = KnowledgeStore(
         modelContainer: container,
-        healthReadStore: EmptyReadStore(),
-        healthKitAuth: HealthKitAuth()
+        healthReadStore: EmptyReadStore()
     )
     let viewModel = CoachChatViewModel(deps: CoachChatViewModel.Dependencies(
         container: container,

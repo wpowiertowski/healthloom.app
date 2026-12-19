@@ -9,7 +9,6 @@ import CoachKit
 import CoreModel
 import Foundation
 import SwiftData
-import SyncKit
 import Testing
 
 @testable import HealthLoom
@@ -20,8 +19,7 @@ struct YouViewModelTests {
         let container = try CoreModel.makeContainer(inMemory: true)
         let store = KnowledgeStore(
             modelContainer: container,
-            healthReadStore: EmptyReadStore(),
-            healthKitAuth: HealthKitAuth()
+            healthReadStore: EmptyReadStore()
         )
         // Fresh session per build so cache hits are observable by identity.
         let factory = CoachSessionFactory(build: { _, _, _ in TestCoachSession() })
