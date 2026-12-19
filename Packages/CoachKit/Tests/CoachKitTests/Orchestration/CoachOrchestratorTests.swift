@@ -98,6 +98,21 @@ final class FlakyKey: @unchecked Sendable {
 }
 
 
+/// A consent the test withdraws mid-turn (WP-138 review round 2, F10).
+/// Nonisolated like `FlakyKey`: the catalog's `hasConsent` seam is.
+final class ConsentSwitch: @unchecked Sendable {
+    private let lock = NSLock()
+    nonisolated(unsafe) private var granted = true
+
+    nonisolated func withdraw() {
+        lock.withLock { granted = false }
+    }
+
+    nonisolated func check() -> @Sendable (ModelTier) -> Bool {
+        { [self] _ in lock.withLock { granted } }
+    }
+}
+
 @Suite("CoachOrchestrator")
 @MainActor
 struct CoachOrchestratorTests {
@@ -569,14 +584,14 @@ struct CoachOrchestratorTests {
     // (review F1) the first turn taking the whole window so later turns run
     // out of room, or a nonsense report starving the turn.
     @Test("the on-device budget comes from the model's window")
-    func onDeviceBudgetFromContextSize() async {
+    func onDeviceBudgetFromContextSize() {
         #expect(ModelCatalog.onDeviceBudget(contextSize: nil) == ContextAssembler.onDeviceTokenBudget)
         let half = (8_192 - ContextFit.responseReserve) / 2
         #expect(ModelCatalog.onDeviceBudget(contextSize: 8_192) == half)
         #expect(ModelCatalog.onDeviceBudget(contextSize: 10) == ContextAssembler.onDeviceTokenBudget / 4)
         let catalog = ModelCatalog(onDeviceAvailable: { true }, onDeviceContextSize: { 8_192 })
-        #expect(await catalog.tokenBudget(for: .onDevice) == half)
-        #expect(await catalog.tokenBudget(for: .claude) == ContextAssembler.largeCloudTokenBudget)
+        #expect(catalog.tokenBudget(for: .onDevice) == half)
+        #expect(catalog.tokenBudget(for: .claude) == ContextAssembler.largeCloudTokenBudget)
     }
 
     @Test("reply surfaces fields-dropped signal")
@@ -849,6 +864,37 @@ struct CoachOrchestratorTests {
             return tier == .onDevice
         }
         #expect(recording.builds == 0)
+    }
+
+    // catches (WP-138 review round 2, F10): consent withdrawn while the
+    // Apple cloud window is read -- the turn still sent to Apple because
+    // the consent check ran before the wait and nothing ran it again.
+    @Test("consent withdrawn while the Apple cloud window is read stops the turn")
+    func consentWithdrawnDuringTheWindowReadStopsTheTurn() async throws {
+        for streaming in [false, true] {
+            let consent = ConsentSwitch()
+            let recording = RecordingBuild()
+            let catalog = ModelCatalog(
+                onDeviceAvailable: { true },
+                hasConsent: consent.check(),
+                pccAvailable: { true },
+                pccQuota: { .ok },
+                liveTiers: [.onDevice, .privateCloudCompute],
+                preparePCCContextSize: { consent.withdraw() }
+            )
+            let (orchestrator, _, _) = try makeOrchestrator(recording: recording, catalog: catalog)
+            await #expect {
+                if streaming {
+                    _ = try await orchestrator.stream(to: "Hi", tier: .privateCloudCompute)
+                } else {
+                    _ = try await orchestrator.respond(to: "Hi", tier: .privateCloudCompute)
+                }
+            } throws: { error in
+                guard case .tierUnavailable(let tier, _) = error as? CoachError else { return false }
+                return tier == .privateCloudCompute
+            }
+            #expect(recording.builds == 0)
+        }
     }
 
     @Test("unavailable PCC stays off despite consent")

@@ -138,6 +138,9 @@ public final class CoachOrchestrator: Sendable {
         // fallback flag so the UI says so (D14.3). Offers are suppressed
         // on fallback turns (round-2 F3): the offered rung would be the
         // exhausted PCC tier itself — accept loops forever.
+        // WP-138: the budget's inputs are read first, so no wait falls
+        // between the route's consent/quota checks and the request.
+        await catalog.prepareBudget(for: tier)
         let route = try quotaRoute(for: tier)
         let turn = try await runTurn(
             to: message,
@@ -189,6 +192,8 @@ public final class CoachOrchestrator: Sendable {
         toolSetID: String? = nil,
         tokenBudget: Int? = nil
     ) async throws(CoachError) -> StreamTurn {
+        // WP-138: as `respond` -- read the budget's inputs before the route.
+        await catalog.prepareBudget(for: tier)
         let route = try quotaRoute(for: tier)
         let planned = try await prepareTurn(
             to: message,
@@ -338,17 +343,11 @@ public final class CoachOrchestrator: Sendable {
         // Snapshot persists inside `assemble` (WP-20); the ID rides the
         // result so chat turns link to it (WP-32 trace UI). Offer turns
         // persist too, deliberately (WP-27 review §8).
-        let budget: Int
-        if let tokenBudget {
-            budget = tokenBudget
-        } else {
-            budget = await catalog.tokenBudget(for: tier)
-        }
         let assembled: ContextAssembler.AssembledContext
         do {
             assembled = try assembler.assemble(
                 for: purpose,
-                tokenBudget: budget,
+                tokenBudget: tokenBudget ?? catalog.tokenBudget(for: tier),
                 promptTokens: PromptManager.estimatedTokens(for: instructions)
             )
         } catch {

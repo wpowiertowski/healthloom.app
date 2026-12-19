@@ -17,7 +17,8 @@
     it processes a request only to answer it and keeps nothing, and neither
     HealthLoom nor Apple can read it afterwards -- Apple's definition of
     collection is data kept longer than servicing the request needs. The
-    privacy policy still names it. Keep this list and App Store Connect's
+    privacy policy must still name it, and does (WP-138 step 3:
+    healthloom.app/privacy/, effective 2026-12-18). Keep this list and App Store Connect's
     privacy labels identical.
 -->
 <plist version="1.0">

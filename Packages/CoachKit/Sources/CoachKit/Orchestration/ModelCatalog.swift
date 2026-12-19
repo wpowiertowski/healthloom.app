@@ -77,13 +77,17 @@ public struct ModelCatalog: Sendable {
     /// the design-time working figure, stands in. `live()` reads
     /// `SystemLanguageModel.contextSize`; tests inject a size.
     public var onDeviceContextSize: @MainActor @Sendable () -> Int?
-    /// The Apple cloud model's real context window (WP-138), nil when it
-    /// can't be read -- then `ContextAssembler.privateCloudComputeContextSize`,
-    /// Apple's quoted figure, stands in. Async: `live()` asks
-    /// `PrivateCloudComputeLanguageModel.contextSize` once, through
-    /// `PCCContextSizeCache`, and only while the tier is live, and every
-    /// Apple cloud turn awaits it (review F3); tests inject a size.
-    public var pccContextSize: @MainActor @Sendable () async -> Int?
+    /// The Apple cloud model's real context window (WP-138), nil until it
+    /// has been read -- then `ContextAssembler.privateCloudComputeContextSize`,
+    /// Apple's quoted figure, stands in. Synchronous: it answers what
+    /// `preparePCCContextSize` has read. `live()` reads
+    /// `PrivateCloudComputeLanguageModel.contextSize` through
+    /// `PCCContextSizeCache`, only while the tier is live; tests inject a
+    /// size.
+    public var pccContextSize: @MainActor @Sendable () -> Int?
+    /// Reads the Apple cloud window ahead of a turn, waiting a bounded time
+    /// (`prepareBudget(for:)`). A no-op by default.
+    public var preparePCCContextSize: @MainActor @Sendable () async -> Void
 
     public init(
         onDeviceAvailable: @MainActor @Sendable @escaping () -> Bool,
@@ -93,7 +97,8 @@ public struct ModelCatalog: Sendable {
         pccQuota: @MainActor @Sendable @escaping () -> PCCQuota = { .exhausted(resetDate: nil) },
         liveTiers: Set<ModelTier> = [.onDevice],
         onDeviceContextSize: @MainActor @Sendable @escaping () -> Int? = { nil },
-        pccContextSize: @MainActor @Sendable @escaping () async -> Int? = { nil }
+        pccContextSize: @MainActor @Sendable @escaping () -> Int? = { nil },
+        preparePCCContextSize: @MainActor @Sendable @escaping () async -> Void = {}
     ) {
         self.onDeviceAvailable = onDeviceAvailable
         self.hasConsent = hasConsent
@@ -103,6 +108,7 @@ public struct ModelCatalog: Sendable {
         self.liveTiers = liveTiers
         self.onDeviceContextSize = onDeviceContextSize
         self.pccContextSize = pccContextSize
+        self.preparePCCContextSize = preparePCCContextSize
     }
 
     /// Catalog with the live on-device gate wired (`AvailabilityGate`,
@@ -124,7 +130,8 @@ public struct ModelCatalog: Sendable {
             pccQuota: { Self.pccQuota(liveTiers: liveTiers, read: Self.livePCCQuota) },
             liveTiers: liveTiers,
             onDeviceContextSize: { Self.liveOnDeviceContextSize() },
-            pccContextSize: { await Self.pccContextSize(liveTiers: liveTiers, cache: pccWindow) }
+            pccContextSize: { Self.pccContextSize(liveTiers: liveTiers, cache: pccWindow) },
+            preparePCCContextSize: { await Self.preparePCCContextSize(liveTiers: liveTiers, cache: pccWindow) }
         )
     }
 
@@ -166,9 +173,26 @@ public struct ModelCatalog: Sendable {
 
     /// WP-138: like the quota (N1 above), a PCC tier that isn't live never
     /// asks Apple for its window.
-    static func pccContextSize(liveTiers: Set<ModelTier>, cache: PCCContextSizeCache) async -> Int? {
-        guard liveTiers.contains(.privateCloudCompute) else { return nil }
-        return await cache.contextSize()
+    static func pccContextSize(liveTiers: Set<ModelTier>, cache: PCCContextSizeCache) -> Int? {
+        liveTiers.contains(.privateCloudCompute) ? cache.contextSize : nil
+    }
+
+    static func preparePCCContextSize(liveTiers: Set<ModelTier>, cache: PCCContextSizeCache) async {
+        guard liveTiers.contains(.privateCloudCompute) else { return }
+        await cache.prepare()
+    }
+
+    /// Reads what `tier`'s budget needs before a turn: the Apple cloud
+    /// window, for an Apple cloud turn the user has enabled (never asks
+    /// Apple for anyone else). Callers await this BEFORE their consent and
+    /// quota checks, so nothing waits between those checks and the request
+    /// (WP-138 review round 2, F10); `tokenBudget(for:)` then reads the
+    /// result synchronously. The wait is bounded (`PCCContextSizeCache
+    /// .readTimeLimit`, F11).
+    @MainActor
+    public func prepareBudget(for tier: ModelTier) async {
+        guard tier == .privateCloudCompute, isEnabled(tier) else { return }
+        await preparePCCContextSize()
     }
 
     private static let logger = Logger(subsystem: "app.healthloom", category: "ModelCatalog")
@@ -181,12 +205,14 @@ public struct ModelCatalog: Sendable {
     private static func livePCCContextSize() async -> Int? {
 #if swift(>=6.4)
         if #available(iOS 27.0, macOS 27.0, visionOS 27.0, watchOS 27.0, *) {
+            let clock = ContinuousClock()
+            let start = clock.now
             do {
                 let size = try await PrivateCloudComputeLanguageModel().contextSize
-                logger.notice("Apple cloud context window: \(size, privacy: .public) tokens")
+                logger.notice("Apple cloud context window: \(size, privacy: .public) tokens, read in \(String(describing: clock.now - start), privacy: .public)")
                 return size
             } catch {
-                logger.error("Apple cloud context window unread: \(String(describing: error), privacy: .public)")
+                logger.error("Apple cloud context window unread after \(String(describing: clock.now - start), privacy: .public): \(String(describing: error), privacy: .public)")
                 return nil
             }
         }
@@ -280,12 +306,12 @@ public struct ModelCatalog: Sendable {
     /// Apple cloud the same, over its real window (`pccBudget`). Claude and
     /// Gemini keep their working figure: their providers report no window.
     @MainActor
-    public func tokenBudget(for tier: ModelTier) async -> Int {
+    public func tokenBudget(for tier: ModelTier) -> Int {
         switch tier {
         case .onDevice:
             Self.onDeviceBudget(contextSize: onDeviceContextSize())
         case .privateCloudCompute:
-            Self.pccBudget(contextSize: await pccContextSize())
+            Self.pccBudget(contextSize: pccContextSize())
         case .claude, .gemini:
             ContextAssembler.largeCloudTokenBudget
         }
@@ -312,8 +338,8 @@ public struct ModelCatalog: Sendable {
     }
 
     /// The Apple cloud turn budget (WP-138, WP-102 review F4): the same even
-    /// split, over the model's real window, or Apple's quoted 32K when it
-    /// can't be read. The split is the estimator's margin here too: the
+    /// split, over the model's real window, or Apple's quoted 32K until it
+    /// has been read (`prepareBudget(for:)`). The split is the estimator's margin here too: the
     /// 1.4-1.6x undercount was measured on the on-device tokenizer, and at
     /// that ratio the whole 32K would overflow from ~20K estimated tokens
     /// (projected, not observed on PCC). PCC has no tokenizer (`tokenCount` is

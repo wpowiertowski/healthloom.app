@@ -140,10 +140,10 @@ struct MorningInsightRunner {
             // an Apple cloud insight's context to a fraction of what that
             // tier can take. Half the window on either tier: the margin the
             // bytes/4 estimate needs (`ModelCatalog.onDeviceBudget`,
-            // `pccBudget`). Awaited before the re-check below: on Apple's
-            // cloud the first read of the window asks Apple (WP-138), and
-            // the re-check stays the last step before dispatch.
-            let budget = await deps.catalog.tokenBudget(for: tier)
+            // `pccBudget`). On Apple's cloud the window is read from Apple
+            // (WP-138, a bounded wait): prepared before the re-check below,
+            // so the re-check stays the last wait before generating.
+            await deps.catalog.prepareBudget(for: tier)
             // Dispatch re-check (TOCTOU): consent/toggles may have flipped
             // since scheduling. A changed or vanished tier aborts — a
             // withdrawn PCC consent must never serve PCC unattended.
@@ -153,7 +153,7 @@ struct MorningInsightRunner {
             let context = try deps.assembler.assemble(
                 for: .dailyInsight,
                 now: now,
-                tokenBudget: budget,
+                tokenBudget: deps.catalog.tokenBudget(for: tier),
                 promptTokens: PromptManager.estimatedTokens(for: instructions)
             )
             guard !context.promptOverBudget else { return .skipped(.promptTooLong) }

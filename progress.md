@@ -9922,10 +9922,11 @@ Capabilities). WP-125's going-live steps:
 2. Done: the key is under `entitlements.properties` in `project.yml` (regenerated), and
    `PCCEntitlement.isGranted` is true. `theSwitchFollowsTheEntitlementsFile` holds them
    together. PCC is now a production live tier and its session is wired.
-3. **Open, before App Store release:** the privacy policy must name Apple Private Cloud
-   Compute (chat, and opted-in insights). It waits for Google's OAuth review to end; TestFlight
-   builds can use the tier meanwhile.
-4. Done (WP-102 review F4): `ModelCatalog.pccBudget` gives PCC the on-device even split --
+3. The privacy policy names Apple Private Cloud Compute (chat, and opted-in insights): the
+   owner had it written on 2026-12-18 (site repo PR #60); live at healthloom.app/privacy/ the
+   same day (checked: effective December 18, 2026, names Private Cloud Compute). Review F1 met.
+4. Done (WP-102 review F4; reworked in the review rounds below): `ModelCatalog.pccBudget`
+   gives PCC the on-device even split --
    half the window after the reply's reserve -- over the model's real `contextSize` once read,
    else Apple's quoted 32K (`ContextAssembler.privateCloudComputeContextSize`, renamed from
    `...TokenBudget`: it is a window, not a budget). So a turn's context is 15.5K estimated
@@ -9985,3 +9986,27 @@ AI Models suites (72) pass with zero warnings.
 - Mutation-checked after the rework (each restored, cmp): no sharing of the read in flight, no
   retry, the value never stored, a read while not live, the window ignored -- each fails a
   test. The concurrency test passed 5 of 5 repeats.
+
+**Review round 2 (reviews/wp-138-review.md, round 2):** F2-F7 ✅, F8 not taken, F9 partly; F1
+now has the policy PR. New:
+- **F10 (medium, taken):** round 1's F3 made the budget await the window, which put a wait
+  between the chat path's consent/quota checks (`quotaRoute`) and the request: consent
+  withdrawn during the read still sent the turn to Apple (the reviewer's probe confirmed it).
+  The read now happens first -- `ModelCatalog.prepareBudget(for:)`, awaited by `respond`,
+  `stream` and the insight runner BEFORE their checks, and only for an enabled Apple cloud
+  turn -- and `tokenBudget(for:)` is synchronous again, so nothing waits between the checks
+  and the request. `consentWithdrawnDuringTheWindowReadStopsTheTurn` (both paths) pins it.
+- **F11 (medium, taken):** the read had no time limit; a stalled `contextSize` would hang the
+  turn and every later one. `PCCContextSizeCache.prepare()` races the read against
+  `readTimeLimit` (3 s, injected `wait` seam) with a once-guarded continuation; on timeout the
+  turn uses the quoted 32K and the read keeps going, storing its own answer for a later turn.
+  The log line carries how long the read took.
+- **F12 (taken):** the shared read is scripted to succeed, and the test checks neither turn
+  goes ahead while it is out (a joiner that skips the wait now fails).
+- **F13 (taken):** every wait in the window tests is time-bounded and each test has a
+  one-minute `.timeLimit`; no spin can hang the suite.
+- **F14, F15 (taken):** the privacy manifest comment and steps 3-4 above match the review.
+- Mutation-checked (each restored, cmp): `respond` or `stream` preparing after the route, no
+  shared read, a joiner skipping the wait, the read never stored, a failure remembered, a read
+  while not live, a read without consent -- each fails a test. The new tests passed 20 of 20
+  repeats. CoachKit 237 + 29 pass with zero warnings.
