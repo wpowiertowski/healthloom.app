@@ -10076,7 +10076,7 @@ Fitbit-only).
 
 **Tests:** `theActivitiesSessionsShareTheWorkoutsWindow` -- the window starts at the day
 boundary 30 days back, a session inside or across its start is listed, one that ended before
-or exactly at it is not. Mutation-checked (each restored, cmp): no window, a start-based
+it is not (one ending exactly at it is listed since review round 2, F5). Mutation-checked (each restored, cmp): no window, a start-based
 window, no day boundary -- each fails it. ActivitySeriesTests, ActivitiesSnapshotTests,
 CoachWorkoutTextTests and ActivitiesUITests (51 + 1 UI) pass with zero warnings.
 
@@ -10087,9 +10087,13 @@ CoachWorkoutTextTests and ActivitiesUITests (51 + 1 UI) pass with zero warnings.
 - **F2 (low, decided):** the coach's `getWorkouts` tool lists what overlaps its window (the
   HealthKit rule, now for sessions too); the profile's "N workouts in the last 30 days" counts
   what started in it (`LocalKnowledgeReader`, `HealthReadStore`). They can differ by an
-  activity running across the window's start. > Decided: keep both -- a list should show an
-  activity it partly covers, a count shouldn't count it twice across windows; single-sourcing
-  the session descriptor below the app layer would reopen code review 2026-08-28 #7.
+  activity running across the window's start -- and, since round 2's F6 moved the list to the
+  day boundary, by what started earlier on the window's first day (the count starts at the
+  clock time 30 days back). > Decided: keep both -- a list should show an activity it partly
+  covers, a count shouldn't count it twice across windows; single-sourcing the session
+  descriptor below the app layer would reopen code review 2026-08-28 #7. The first-day gap
+  is up to a day wide (round 3, F9): the list matches the tab the user sees, and the count's
+  "last 30 days" is a rolling figure.
 - **F3 (nit, taken):** at the window's start an activity running across local midnight 30
   days back can show its Fitbit session without the watch workout it links to (listed as a
   standalone session) or the reverse, when only one of the two overlaps the window.
@@ -10115,3 +10119,10 @@ F3 became F5, F4 left a stale line here (F8).
   `windowStart` has no test of its own (a HealthKit adapter); the shared constant and the
   shared function are the guard. ActivitySeriesTests, ActivitiesSnapshotTests,
   CoachWorkoutTextTests (51) and ActivitiesUITests pass with zero warnings.
+
+**Review round 3 (reviews/wp-139-review.md, round 3):** ships. F5-F8 ✅.
+- **F9 (low, decided):** the coach's workout list (day boundary) and the profile's workout
+  count (clock time) start at different times of the window's first day; the F2 decision
+  above now covers it.
+- **F10 (nit, taken):** the Tests line above says a session ending exactly at the window's
+  start is listed.
