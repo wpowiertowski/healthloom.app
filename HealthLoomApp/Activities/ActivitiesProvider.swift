@@ -14,6 +14,7 @@
 // standalone, so the screen degrades to "Fitbit activities only" rather
 // than erroring.
 
+import CoachKit
 import Foundation
 import HealthKit
 import SyncKit
@@ -26,8 +27,11 @@ final class ActivitiesProvider {
         self.healthStore = healthStore
     }
 
-    /// How far back the Activities list reaches, in days.
-    static let windowDays = 30
+    /// How far back the Activities list reaches, in days: the coach's
+    /// workout window, since the coach reads this list
+    /// (`CoachWorkoutReader`) and says "in the last N days" (WP-139 review
+    /// F6).
+    static let windowDays = GetWorkoutsTool.windowDays
 
     /// WP-139: where the Activities list starts -- the start of the day
     /// `windowDays` back. The HealthKit workouts and the Fitbit sessions

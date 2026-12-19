@@ -42,14 +42,16 @@ struct ActivitiesView: View {
 
     /// Exercise sessions overlapping `since` onward, newest first -- the
     /// overlap rule HealthKit applies to the workouts
-    /// (`ActivitiesProvider.recentWorkouts(since:)`). The filter reads
+    /// (`ActivitiesProvider.recentWorkouts(since:)`): ending at or after
+    /// `since`, as `HKQuery.predicateForSamples` reads `endDate >= start`
+    /// (WP-139 review F5). The filter reads
     /// `GoogleDataType.exercise`'s raw value, not a typed copy of it
     /// (WP-74). Captured into a local first: `#Predicate` takes values,
     /// not member lookups.
     static func exerciseSessions(since: Date) -> FetchDescriptor<LocalSample> {
         let exercise = GoogleDataType.exercise.rawValue
         return FetchDescriptor<LocalSample>(
-            predicate: #Predicate { $0.dataType == exercise && $0.end > since },
+            predicate: #Predicate { $0.dataType == exercise && $0.end >= since },
             sortBy: [SortDescriptor(\.start, order: .reverse)]
         )
     }
