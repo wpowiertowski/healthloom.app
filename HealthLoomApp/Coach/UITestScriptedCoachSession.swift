@@ -119,9 +119,11 @@ final class UITestScriptedCoachSession: CoachSession, @unchecked Sendable {
                 case .reply:
                     continuation.finish()
                 case .overflow:
-                    // WP-144: the window ran out mid-reply -- what the
-                    // orchestrator passes through for a real overflow.
-                    continuation.finish(throwing: CoachError.contextOverflow(offerEscalation: false))
+                    // WP-144: the window ran out mid-reply. This session
+                    // serves on-device, where a real overflow offers a
+                    // larger tier too (`CoachError` maps the framework's
+                    // `contextSizeExceeded` that way), so the longer copy.
+                    continuation.finish(throwing: CoachError.contextOverflow(offerEscalation: true))
                 }
             }
             continuation.onTermination = { _ in task.cancel() }

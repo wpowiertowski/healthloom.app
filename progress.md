@@ -10403,3 +10403,11 @@ reply above the field) and scrolled up (messages passing under both bars).
   hand there is more.
 - CoachUITests (6), CoachSnapshotTests and CoachChatViewModelTests (11) pass with zero
   warnings.
+
+**Third pass:** signed off. Nits taken:
+- N4: the scripted overflow carries `offerEscalation: true`, as a real on-device overflow
+  does (the longer copy, offering a larger tier).
+- N5: each round of `testStartFreshClearsFloatingBars` waits for its own stream to end
+  before looking for Start fresh, so the previous round's can't satisfy the wait.
+- The F1 hop is load-bearing, not defensive: with `follow()` scrolling synchronously the
+  test fails 3 of 3 (827 vs 705) — the list's scroll to the turn wins.

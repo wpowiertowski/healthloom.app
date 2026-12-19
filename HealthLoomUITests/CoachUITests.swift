@@ -230,8 +230,16 @@ final class CoachUITests: XCTestCase {
             )
             anyElement["chat.send"].tap()
             // Each reply ends in the overflow, which offers Start fresh;
-            // the next send clears it.
-            XCTAssertTrue(startFresh.waitForExistence(timeout: 30), "round \(round) offered no Start fresh")
+            // the next send clears it. Wait for this round's stream to
+            // end first (review N5): the previous round's Start fresh
+            // could otherwise satisfy the wait.
+            let streamEnd = XCTNSPredicateExpectation(
+                predicate: NSPredicate(format: "exists == false"),
+                object: anyElement["chat.stop"]
+            )
+            XCTAssertTrue(anyElement["chat.stop"].waitForExistence(timeout: 10), "round \(round) never streamed")
+            XCTAssertEqual(XCTWaiter.wait(for: [streamEnd], timeout: 30), .completed, "stream \(round) did not finish")
+            XCTAssertTrue(startFresh.waitForExistence(timeout: 10), "round \(round) offered no Start fresh")
         }
         XCTAssertTrue(anyElement["chat.error"].exists)
 
