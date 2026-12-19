@@ -40,8 +40,9 @@ extension XCTestCase {
     /// injected on touch-down reproduced it locally 5 times out of 5. Held
     /// for `switchHold`, the switch handles the touch-down before the
     /// touch-up arrives, and the same injected stall lost 0 presses out of
-    /// 5. One gesture, never retried: a press that still doesn't turn the
-    /// switch is a failure (`AIModelsUITests.tapToggle` says which kind).
+    /// 5. One gesture, never retried to pass: a press that still doesn't
+    /// turn the switch is a failure (`AIModelsUITests.pressToggle` presses
+    /// again only to say which kind).
     @MainActor
     func pressSwitch(_ toggle: XCUIElement) {
         trailingEdge(of: toggle).press(forDuration: Self.switchHold)

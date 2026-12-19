@@ -10239,12 +10239,13 @@ and CoachChatViewModelTests (21) pass with zero warnings.
 ## WP-142 — Row switches are pressed, not tapped, in the UI tests
 
 `AIModelsUITests.testClaudeEnableBlockedWithoutKeyThenSaved` failed on CI three times
-(runs 49432600765, 49975867887, 50503007599) with a lost toggle tap: no sheet, the toggle
-still off, and a second tap brought the sheet. The simulator logs in the three result
+(runs 49432600765, 49975867887, 50503007599) with a lost toggle tap: no sheet and the toggle
+still off. In the last run (the only one whose test already had the second-tap diagnosis) a
+second tap brought the sheet. The simulator logs in the three result
 bundles show the same thing each time. The app's main thread took the touch-down, then
 stalled 110-200 ms before its gesture actions ran. XCTest's tap lifts after 50 ms, so the
 touch-up had already arrived, the two were handled back to back, and the switch never sent
-its value change. On a good tap the gesture actions run about 10 ms after the touch-down.
+its value change. On a good tap the gesture actions run 10-40 ms after the touch-down.
 The stall came on the first touch after a push or a sheet; what stalls is not known (it has
 not shown up locally).
 
@@ -10261,6 +10262,15 @@ beats the 0.5 s press too, so the hold is a margin (2.5x the worst stall seen), 
   unchanged. `YouTabUITests.testToggleOffSticks` presses its switch too (the same first
   touch after a screen opens).
 - `InsightUITests.setToggle` keeps its own taps: it already re-taps until the switch reads
-  the state it wants, which is idempotent.
+  the state it wants, which is idempotent. `testDeniedStatusShowsGuidance`'s single tap on
+  the insights switch is a press now: a lost tap there left the end state it asserts ("0",
+  the hint up) and passed without exercising the revert.
+
+**Review fixes (`reviews/wp-142-review.md`):** F1 `pressSwitch`'s doc names
+`pressToggle`; F2 only run 50503007599 could show the second tap working; F3 the Insight
+denied test presses its switch; F4 good taps run 10-40 ms; F5 "never retried to pass".
+Decided: F6 (no committed test fails if `pressSwitch` went back to `tap()`, since the stall
+injector is experiment code) stays as is -- a test-only stall hook in the app is not worth
+its surface.
 
 AIModelsUITests (6) and YouTabUITests (4) pass with zero warnings.

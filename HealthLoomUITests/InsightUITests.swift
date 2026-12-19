@@ -135,8 +135,10 @@ final class InsightUITests: XCTestCase {
         // Enabling while denied answers immediately with denial, so the
         // optimistic ON reverts OFF — end state OFF + guidance visible.
         // (The grant test proves the ON path sticks when allowed.)
+        // Pressed, not tapped (WP-142): a lost tap leaves "0" and the hint
+        // up, which would pass without exercising the revert.
         let enable = anyElement["settings.insights.toggle"]
-        enable.tap()
+        pressSwitch(enable)
         Thread.sleep(forTimeInterval: 2)
         XCTAssertEqual(enable.value as? String, "0")
         XCTAssertTrue(anyElement["settings.insights.deniedHint"].exists)
