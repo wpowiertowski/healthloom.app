@@ -10411,3 +10411,24 @@ reply above the field) and scrolled up (messages passing under both bars).
   before looking for Start fresh, so the previous round's can't satisfy the wait.
 - The F1 hop is load-bearing, not defensive: with `follow()` scrolling synchronously the
   test fails 3 of 3 (827 vs 705) — the list's scroll to the turn wins.
+
+## Today coach panel — placeholder says whether an insight is coming
+
+The owner's report: with Morning insights on, the panel's empty state ("Your daily insight
+will appear here once the on-device coach arrives") read as a feature not yet shipped.
+
+- **Three states, one enum** (`CoachPanel.Content`: `.insight(text)`, `.pending`, `.off`),
+  replacing optional text, so a placeholder can't carry the chevron or tap-to-Coach.
+  `resolve(insightText:insightsEnabled:)` picks the state; today's insight wins whatever
+  the toggle says.
+- **Copy** lives in `Content.pendingText` ("Today's insight is on its way. It appears here
+  after your morning sync.") and `Content.offText` ("Morning insights are off. Turn them on
+  in Settings to get a daily insight here.").
+- **TodayView reads the toggle** through its own `InsightPreferences` over the same defaults,
+  as Settings and the runner do. The shell rebuilds Today on every tab switch, so a toggle
+  flipped in Settings shows on return; `.cloudSyncDidApply` reloads it after an iCloud pull.
+- **Tests:** `CoachPanelContentTests` (4) pin the state mapping and its copy. The
+  `coachPlaceholder` snapshots now render `.pending`; their six references must be
+  re-recorded on the pinned simulator (`TEST_RUNNER_SNAPSHOT_RECORD=1`), as the copy changed.
+- **Known gap:** with the toggle on but no route to a model, or notifications revoked in iOS
+  Settings, the runner skips every morning and the panel keeps saying "on its way".

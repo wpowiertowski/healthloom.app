@@ -499,18 +499,46 @@ struct InstrumentPanel: View {
 // MARK: - Coach panel
 
 /// The rust-tint coach panel. Shows today's morning insight (WP-34's
-/// `MorningInsightRunner` persists it); until one exists it renders the
-/// placeholder state -- same panel, quieter copy, no action chevron.
+/// `MorningInsightRunner` persists it); until one exists it renders a
+/// placeholder -- same panel, quieter copy, no action chevron -- that says
+/// whether one is coming or Morning insights is off.
 struct CoachPanel: View {
-    /// Shown while there is no insight for today. The panel can't tell
-    /// "Morning insights off" from "not generated yet" (the runner waits
-    /// for 5am and a fresh sync), so the copy covers both and names the
-    /// Settings toggle by its title.
-    static let placeholderText =
-        "No insight yet today. With Morning insights on in Settings, one appears here after your data syncs each morning."
+    /// What the panel shows. One enum rather than optional text plus a
+    /// flag, so an insight can't also be "off" or "pending".
+    enum Content: Equatable {
+        /// Today's insight text.
+        case insight(String)
+        /// Morning insights is on and none exists for today yet: the runner
+        /// waits for 5am and a sync since then, then generates.
+        case pending
+        /// Morning insights is off in Settings, so none will come.
+        case off
 
-    /// `nil` = no insight yet (placeholder state).
-    let insightText: String?
+        static let pendingText = "Today's insight is on its way. It appears here after your morning sync."
+        /// Names the Settings toggle by its title ("Morning insights").
+        static let offText = "Morning insights are off. Turn them on in Settings to get a daily insight here."
+
+        /// Today's insight wins whatever the toggle says: one generated
+        /// before the user switched insights off is still today's.
+        static func resolve(insightText: String?, insightsEnabled: Bool) -> Content {
+            if let insightText { return .insight(insightText) }
+            return insightsEnabled ? .pending : .off
+        }
+
+        var text: String {
+            switch self {
+            case .insight(let text): text
+            case .pending: Self.pendingText
+            case .off: Self.offText
+            }
+        }
+
+        var isInsight: Bool {
+            if case .insight = self { true } else { false }
+        }
+    }
+
+    let content: Content
     /// Opens the Coach tab (plan WP-33 step 1: tap → Coach). Nil while
     /// there is nothing to discuss — a dead chevron navigates nowhere
     /// (round-1 F2), so actionability rides with content, not layout.
@@ -518,7 +546,7 @@ struct CoachPanel: View {
 
     var body: some View {
         Group {
-            if let onOpenCoach, insightText != nil {
+            if let onOpenCoach, content.isInsight {
                 panelContent
                     .onTapGesture(perform: onOpenCoach)
                     .accessibilityAddTraits(.isButton)
@@ -540,7 +568,7 @@ struct CoachPanel: View {
                 SilkscreenText("Coach")
                     .font(Theme.mono(Theme.Step.micro, .semibold, relativeTo: .caption2)).tracking(0.6)
                     .foregroundStyle(Theme.accentDeep)
-                Text(insightText ?? Self.placeholderText)
+                Text(content.text)
                     .font(Theme.font(Theme.Step.caption, .regular, relativeTo: .footnote))
                     // Always ink: the placeholder sits on the rust tint,
                     // where secondary fails contrast (WP-37 audit) — the
@@ -551,7 +579,7 @@ struct CoachPanel: View {
                     .fixedSize(horizontal: false, vertical: true)
             }
             Spacer(minLength: 0)
-            if insightText != nil {
+            if content.isInsight {
                 Image(systemName: "arrow.right")
                     .font(.system(size: 14, weight: .medium))
                     .foregroundStyle(Theme.accentDeep)

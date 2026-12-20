@@ -68,6 +68,14 @@ struct TodayView: View {
         insight.sourceProvider.hasPrefix(MorningInsightRunner.insightSourceProvider)
             && calendar.isDate(insight.createdAt, inSameDayAs: now)
     }
+
+    /// The coach panel's placeholder says whether Morning insights is on.
+    /// Its own instance over the same defaults, as Settings and the runner
+    /// keep theirs (`InsightPreferences.reload()`): the shell rebuilds
+    /// Today on every tab switch (`HomeView`'s `.id(selection)`), so a
+    /// toggle flipped in Settings is read fresh on return, and the
+    /// `.cloudSyncDidApply` reload below picks up another device's change.
+    @State private var insightPrefs = InsightPreferences()
     @State private var preferences = TodayMetricPreferences()
     @State private var readings: [TodayMetricKind: TodayMetricReading] = [:]
     /// Kinds established to have no data at all in the availability window,
@@ -183,8 +191,14 @@ struct TodayView: View {
                         .accessibilityIdentifier("today.emptyHint")
                 }
 
-                CoachPanel(insightText: latestMorningInsight?.text, onOpenCoach: onOpenCoach)
-                    .padding(.top, 14)
+                CoachPanel(
+                    content: .resolve(
+                        insightText: latestMorningInsight?.text,
+                        insightsEnabled: insightPrefs.morningInsightsEnabled
+                    ),
+                    onOpenCoach: onOpenCoach
+                )
+                .padding(.top, 14)
             }
             .padding(.horizontal, Theme.Inset.screenGutter).padding(.bottom, 24)
         }
@@ -202,6 +216,11 @@ struct TodayView: View {
         }
         .refreshable {
             await refresh()
+        }
+        // An iCloud pull wrote the toggle through the engine's own
+        // instance; re-read it (Settings does the same).
+        .onReceive(NotificationCenter.default.publisher(for: .cloudSyncDidApply)) { _ in
+            insightPrefs.reload()
         }
     }
 

@@ -65,11 +65,14 @@ private enum TodaySnapshotSubject {
     }
 
     static var coachInsight: some View {
-        CoachPanel(insightText: "Resting heart rate is down 4 bpm this week.")
+        CoachPanel(content: .insight("Resting heart rate is down 4 bpm this week."))
     }
 
+    /// Morning insights on, none yet today. The off state shares this
+    /// layout with different copy; `CoachPanelContentTests` pins which
+    /// copy each state gets.
     static var coachPlaceholder: some View {
-        CoachPanel(insightText: nil)
+        CoachPanel(content: .pending)
     }
 }
 

@@ -278,6 +278,41 @@ struct CurrentMorningInsightTests {
     }
 }
 
+@Suite("CoachPanel.Content.resolve")
+struct CoachPanelContentTests {
+    // catches: a user with Morning insights off told an insight is on its
+    // way, one that will never come.
+    @Test func noInsightWithTheToggleOffIsOff() {
+        let content = CoachPanel.Content.resolve(insightText: nil, insightsEnabled: false)
+        #expect(content == .off)
+        #expect(content.text == CoachPanel.Content.offText)
+    }
+
+    // catches: a user with Morning insights on told to turn them on.
+    @Test func noInsightWithTheToggleOnIsPending() {
+        let content = CoachPanel.Content.resolve(insightText: nil, insightsEnabled: true)
+        #expect(content == .pending)
+        #expect(content.text == CoachPanel.Content.pendingText)
+    }
+
+    // catches: today's insight hidden behind the off copy because the user
+    // switched insights off after it was generated.
+    @Test func todaysInsightShowsWhateverTheToggleSays() {
+        for enabled in [true, false] {
+            let content = CoachPanel.Content.resolve(insightText: "Rest today.", insightsEnabled: enabled)
+            #expect(content == .insight("Rest today."))
+            #expect(content.text == "Rest today.")
+            #expect(content.isInsight)
+        }
+    }
+
+    // catches: the chevron and tap-to-Coach on a placeholder (round-1 F2).
+    @Test func placeholdersAreNotInsights() {
+        #expect(!CoachPanel.Content.pending.isInsight)
+        #expect(!CoachPanel.Content.off.isInsight)
+    }
+}
+
 // MARK: - WP-46 / D16.8: signal fields
 
 @Suite("SignalIndex fields")
