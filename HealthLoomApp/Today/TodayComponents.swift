@@ -498,14 +498,102 @@ struct InstrumentPanel: View {
 
 // MARK: - Coach panel
 
-/// The rust-tint coach panel. Until WP-25/34 surface a real `DailyInsight`
-/// (WP-23's struct + generator exist in CoachKit) this renders the
-/// placeholder state -- same panel, quieter copy, no
-/// action chevron -- so the layout is final and P2 only swaps the text
-/// binding in.
+/// The rust-tint coach panel. Shows today's morning insight (WP-34's
+/// `MorningInsightRunner` persists it); until one exists it renders a
+/// placeholder -- same panel, quieter copy, no action chevron -- that says
+/// whether one is coming or Morning insights is off.
 struct CoachPanel: View {
-    /// `nil` = no insight yet (placeholder state).
-    let insightText: String?
+    /// What the panel shows. One enum rather than optional text plus
+    /// flags, so an insight can't also be "off" or "blocked".
+    enum Content: Equatable {
+        /// Today's insight text.
+        case insight(String)
+        /// Morning insights is on, nothing blocks it, and none exists for
+        /// today yet: the runner waits for 5am and a sync since then.
+        case pending
+        /// Morning insights is off in Settings, so none will come.
+        case off
+        /// On, but HealthLoom may not post notifications, and the runner
+        /// skips until it may (`.unauthorized`). Denied: only the system
+        /// Settings app can allow it again.
+        case notificationsDenied
+        /// On, but notification permission was never granted here (the
+        /// toggle came from another device over iCloud) or is provisional.
+        /// Turning the toggle on in this app's Settings asks for it.
+        case notificationsNotAllowed
+        /// On, but no model may serve it (`.noTier`): the on-device model
+        /// isn't available and Apple cloud isn't routed. Carries the
+        /// on-device state, which names the cause.
+        case noModel(CoachAvailability)
+
+        /// The runner's standing gates, read live on Today. Nil until read:
+        /// the panel says `.pending` meanwhile rather than flash a blocker.
+        struct Gates: Equatable {
+            let notifications: InsightAuthStatus
+            /// `AppEnvironment.morningInsightTier()` returned a tier.
+            let tierRouted: Bool
+            let onDevice: CoachAvailability
+        }
+
+        static let pendingText = "Today's insight is on its way. It appears here after your morning sync."
+        /// Names the Settings toggle by its title ("Morning insights").
+        static let offText = "Morning insights are off. Turn them on in Settings to get a daily insight here."
+        static let notificationsDeniedText =
+            "Notifications are off for HealthLoom, so no morning insight can arrive. Turn them on for HealthLoom in the Settings app."
+        static let notificationsNotAllowedText =
+            "Morning insights need permission to notify you. Turn Morning insights off and on again in Settings to allow it."
+        static let appleIntelligenceOffText =
+            "Apple Intelligence is turned off, so today's insight can't be generated. Turn it on in the Settings app."
+        static let modelDownloadingText =
+            "The on-device model is still downloading. Today's insight follows once it's ready."
+        static let deviceNotEligibleText =
+            "This iPhone can't run the on-device model, so today's insight can't be generated here."
+        static let modelUnavailableText =
+            "The on-device model isn't available right now, so today's insight can't be generated yet."
+
+        /// Today's insight wins whatever the toggle says: one generated
+        /// before the user switched insights off is still today's. Then the
+        /// toggle, then the gates: notifications before the model, as the
+        /// permission is the cause the user can always act on.
+        static func resolve(insightText: String?, insightsEnabled: Bool, gates: Gates?) -> Content {
+            if let insightText { return .insight(insightText) }
+            guard insightsEnabled else { return .off }
+            guard let gates else { return .pending }
+            switch gates.notifications {
+            case .authorized: break
+            case .denied: return .notificationsDenied
+            case .notDetermined, .provisional: return .notificationsNotAllowed
+            }
+            guard gates.tierRouted else { return .noModel(gates.onDevice) }
+            return .pending
+        }
+
+        var text: String {
+            switch self {
+            case .insight(let text): text
+            case .pending: Self.pendingText
+            case .off: Self.offText
+            case .notificationsDenied: Self.notificationsDeniedText
+            case .notificationsNotAllowed: Self.notificationsNotAllowedText
+            case .noModel(let onDevice):
+                switch onDevice {
+                case .appleIntelligenceNotEnabled: Self.appleIntelligenceOffText
+                case .modelNotReady: Self.modelDownloadingText
+                case .deviceNotEligible: Self.deviceNotEligibleText
+                // `.available` with no route can't happen (the router
+                // serves on-device when it's available); it reads as the
+                // generic cause rather than a crash or a wrong one.
+                case .unavailable, .available: Self.modelUnavailableText
+                }
+            }
+        }
+
+        var isInsight: Bool {
+            if case .insight = self { true } else { false }
+        }
+    }
+
+    let content: Content
     /// Opens the Coach tab (plan WP-33 step 1: tap → Coach). Nil while
     /// there is nothing to discuss — a dead chevron navigates nowhere
     /// (round-1 F2), so actionability rides with content, not layout.
@@ -513,7 +601,7 @@ struct CoachPanel: View {
 
     var body: some View {
         Group {
-            if let onOpenCoach, insightText != nil {
+            if let onOpenCoach, content.isInsight {
                 panelContent
                     .onTapGesture(perform: onOpenCoach)
                     .accessibilityAddTraits(.isButton)
@@ -535,7 +623,7 @@ struct CoachPanel: View {
                 SilkscreenText("Coach")
                     .font(Theme.mono(Theme.Step.micro, .semibold, relativeTo: .caption2)).tracking(0.6)
                     .foregroundStyle(Theme.accentDeep)
-                Text(insightText ?? "Your daily insight will appear here once the on-device coach arrives.")
+                Text(content.text)
                     .font(Theme.font(Theme.Step.caption, .regular, relativeTo: .footnote))
                     // Always ink: the placeholder sits on the rust tint,
                     // where secondary fails contrast (WP-37 audit) — the
@@ -546,7 +634,7 @@ struct CoachPanel: View {
                     .fixedSize(horizontal: false, vertical: true)
             }
             Spacer(minLength: 0)
-            if insightText != nil {
+            if content.isInsight {
                 Image(systemName: "arrow.right")
                     .font(.system(size: 14, weight: .medium))
                     .foregroundStyle(Theme.accentDeep)

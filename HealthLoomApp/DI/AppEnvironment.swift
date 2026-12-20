@@ -312,6 +312,15 @@ final class AppEnvironment {
     /// deterministic in UI tests.
     let insightPreferences = InsightPreferences()
     let insightNotifier: any InsightNotifying
+    /// WP-34: the tier a morning insight would be served on now, or nil when
+    /// none may serve. Read live on each call. The runner routes with this
+    /// closure, and Today calls it to say why no insight is coming, so the
+    /// two can't disagree. It reads `insightsViaCloud` through
+    /// `insightPreferences`, which callers reload first.
+    let morningInsightTier: () async -> ModelTier?
+    /// The on-device model's live availability: the checker chat and the
+    /// insight route read. Today names the cause when nothing routes.
+    let coachAvailability: any CoachAvailabilityChecking
     init(launchConfiguration: LaunchConfiguration = .current) {
         self.launchConfiguration = launchConfiguration
         // Round-2 item 7: the catalogue stub sequence (if any) rides in
@@ -621,6 +630,7 @@ final class AppEnvironment {
             availabilityChecker = FixedCoachAvailabilityChecker(availability: availability)
         }
         self.coachSessionFactory = coachSessionFactory
+        self.coachAvailability = availabilityChecker
         self.coachChatViewModel = CoachChatViewModel(deps: CoachChatViewModel.Dependencies(
             container: container,
             store: knowledgeStore,
@@ -658,6 +668,18 @@ final class AppEnvironment {
         // `DerivedInsight` rows instead of running generation.
         let insightPrefs = self.insightPreferences
         let insightNotify = self.insightNotifier
+        let routeInsightTier: () async -> ModelTier? = {
+            InsightTierRouter.route(
+                // Round-7 item 2: AND the AI-Models row toggle —
+                // catalog-only input served PCC after switch-off.
+                pccRowOn: tierSettings.isTurnedOn(.privateCloudCompute),
+                pccTierEnabled: modelCatalog.isEnabled(.privateCloudCompute),
+                viaCloudOptIn: insightPrefs.insightsViaCloud,
+                pccQuotaExhausted: { if case .exhausted = modelCatalog.pccQuota() { true } else { false } }(),
+                onDeviceAvailable: await availabilityChecker.current() == .available
+            )
+        }
+        self.morningInsightTier = routeInsightTier
         if launchConfiguration.isUITest {
             return
         }
@@ -671,17 +693,7 @@ final class AppEnvironment {
             history: ReadinessScoreHistory(),
             availability: availabilityChecker,
             catalog: modelCatalog,
-            routeTier: {
-                InsightTierRouter.route(
-                    // Round-7 item 2: AND the AI-Models row toggle —
-                    // catalog-only input served PCC after switch-off.
-                    pccRowOn: tierSettings.isTurnedOn(.privateCloudCompute),
-                    pccTierEnabled: modelCatalog.isEnabled(.privateCloudCompute),
-                    viaCloudOptIn: insightPrefs.insightsViaCloud,
-                    pccQuotaExhausted: { if case .exhausted = modelCatalog.pccQuota() { true } else { false } }(),
-                    onDeviceAvailable: await availabilityChecker.current() == .available
-                )
-            },
+            routeTier: routeInsightTier,
             readInputs: {
                 let provider = ReadinessInputsProvider()
                 return ReadinessInputsProvider.assemble(await provider.aggregates())

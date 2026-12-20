@@ -68,6 +68,20 @@ struct TodayView: View {
         insight.sourceProvider.hasPrefix(MorningInsightRunner.insightSourceProvider)
             && calendar.isDate(insight.createdAt, inSameDayAs: now)
     }
+
+    /// The coach panel's placeholder says whether Morning insights is on.
+    /// Its own instance over the same defaults, as Settings and the runner
+    /// keep theirs (`InsightPreferences.reload()`): the shell rebuilds
+    /// Today on every tab switch (`HomeView`'s `.id(selection)`), so a
+    /// toggle flipped in Settings is read fresh on return, and the
+    /// `.cloudSyncDidApply` reload below picks up another device's change.
+    @State private var insightPrefs = InsightPreferences()
+    /// The runner's standing gates (notification permission, a model to
+    /// serve), so the placeholder says when an insight can't come. Nil while
+    /// insights are off or until first read.
+    @State private var insightGates: CoachPanel.Content.Gates?
+    @Environment(AppEnvironment.self) private var appEnvironment
+    @Environment(\.scenePhase) private var scenePhase
     @State private var preferences = TodayMetricPreferences()
     @State private var readings: [TodayMetricKind: TodayMetricReading] = [:]
     /// Kinds established to have no data at all in the availability window,
@@ -183,8 +197,15 @@ struct TodayView: View {
                         .accessibilityIdentifier("today.emptyHint")
                 }
 
-                CoachPanel(insightText: latestMorningInsight?.text, onOpenCoach: onOpenCoach)
-                    .padding(.top, 14)
+                CoachPanel(
+                    content: .resolve(
+                        insightText: latestMorningInsight?.text,
+                        insightsEnabled: insightPrefs.morningInsightsEnabled,
+                        gates: insightGates
+                    ),
+                    onOpenCoach: onOpenCoach
+                )
+                .padding(.top, 14)
             }
             .padding(.horizontal, Theme.Inset.screenGutter).padding(.bottom, 24)
         }
@@ -203,6 +224,42 @@ struct TodayView: View {
         .refreshable {
             await refresh()
         }
+        // An iCloud pull wrote the toggle through the engine's own
+        // instance; re-read it (Settings does the same).
+        .onReceive(NotificationCenter.default.publisher(for: .cloudSyncDidApply)) { _ in
+            insightPrefs.reload()
+        }
+        .task(id: insightPrefs.morningInsightsEnabled) {
+            await refreshInsightGates()
+        }
+        // Back from the Settings app, where notifications or Apple
+        // Intelligence may just have been turned on.
+        .onChange(of: scenePhase) { _, phase in
+            guard phase == .active else { return }
+            Task { await refreshInsightGates() }
+        }
+    }
+
+    /// Reads the gates the runner checks every morning, through the same
+    /// seams it uses (`insightNotifier`, `morningInsightTier`), so the panel
+    /// can't promise an insight the runner will skip. Only while insights
+    /// are on: off says so without reading anything.
+    private func refreshInsightGates() async {
+        guard insightPrefs.morningInsightsEnabled else {
+            insightGates = nil
+            return
+        }
+        // The route reads the Apple cloud opt-in through the environment's
+        // instance; re-read it from defaults as the runner does.
+        appEnvironment.insightPreferences.reload()
+        let notifications = await appEnvironment.insightNotifier.authorizationStatus()
+        let tierRouted = await appEnvironment.morningInsightTier() != nil
+        let onDevice = await appEnvironment.coachAvailability.current()
+        insightGates = CoachPanel.Content.Gates(
+            notifications: notifications,
+            tierRouted: tierRouted,
+            onDevice: onDevice
+        )
     }
 
     private var syncStatus: TodaySyncStatus {

@@ -10411,3 +10411,35 @@ reply above the field) and scrolled up (messages passing under both bars).
   before looking for Start fresh, so the previous round's can't satisfy the wait.
 - The F1 hop is load-bearing, not defensive: with `follow()` scrolling synchronously the
   test fails 3 of 3 (827 vs 705) — the list's scroll to the turn wins.
+
+## Today coach panel — placeholder says whether an insight is coming
+
+The owner's report: with Morning insights on, the panel's empty state ("Your daily insight
+will appear here once the on-device coach arrives") read as a feature not yet shipped.
+
+- **Three states, one enum** (`CoachPanel.Content`: `.insight(text)`, `.pending`, `.off`),
+  replacing optional text, so a placeholder can't carry the chevron or tap-to-Coach.
+  `resolve(insightText:insightsEnabled:)` picks the state; today's insight wins whatever
+  the toggle says.
+- **Copy** lives in `Content.pendingText` ("Today's insight is on its way. It appears here
+  after your morning sync.") and `Content.offText` ("Morning insights are off. Turn them on
+  in Settings to get a daily insight here.").
+- **TodayView reads the toggle** through its own `InsightPreferences` over the same defaults,
+  as Settings and the runner do. The shell rebuilds Today on every tab switch, so a toggle
+  flipped in Settings shows on return; `.cloudSyncDidApply` reloads it after an iCloud pull.
+- **Blocked states.** With the toggle on, the runner also skips every morning when
+  HealthLoom may not notify (`.unauthorized`) or no model may serve (`.noTier`), so
+  "on its way" would never come true. The panel now says so:
+  `.notificationsDenied` (turn them on in the Settings app), `.notificationsNotAllowed`
+  (never granted on this device, e.g. the toggle arrived over iCloud, or provisional: turn
+  Morning insights off and on to be asked), and `.noModel(CoachAvailability)` (Apple
+  Intelligence off, model downloading, device not eligible, or unavailable). Notifications
+  come first, as the cause the user can always act on.
+- **Same seams as the runner.** The tier route is now one closure,
+  `AppEnvironment.morningInsightTier`, which the runner routes with and Today calls;
+  `AppEnvironment.coachAvailability` exposes the checker both read. Today reads the gates
+  (`Content.Gates`) only while insights are on, when the toggle changes, and on each return
+  to the foreground. Until read, the panel says `.pending` rather than flash a blocker.
+- **Tests:** `CoachPanelContentTests` (7) pin the mapping, its order and each state's copy.
+  The `coachPlaceholder` snapshots render `.pending`; their six references must be
+  re-recorded on the pinned simulator (`TEST_RUNNER_SNAPSHOT_RECORD=1`), as the copy changed.
