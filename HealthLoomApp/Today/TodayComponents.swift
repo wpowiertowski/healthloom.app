@@ -498,12 +498,17 @@ struct InstrumentPanel: View {
 
 // MARK: - Coach panel
 
-/// The rust-tint coach panel. Until WP-25/34 surface a real `DailyInsight`
-/// (WP-23's struct + generator exist in CoachKit) this renders the
-/// placeholder state -- same panel, quieter copy, no
-/// action chevron -- so the layout is final and P2 only swaps the text
-/// binding in.
+/// The rust-tint coach panel. Shows today's morning insight (WP-34's
+/// `MorningInsightRunner` persists it); until one exists it renders the
+/// placeholder state -- same panel, quieter copy, no action chevron.
 struct CoachPanel: View {
+    /// Shown while there is no insight for today. The panel can't tell
+    /// "Morning insights off" from "not generated yet" (the runner waits
+    /// for 5am and a fresh sync), so the copy covers both and names the
+    /// Settings toggle by its title.
+    static let placeholderText =
+        "No insight yet today. With Morning insights on in Settings, one appears here after your data syncs each morning."
+
     /// `nil` = no insight yet (placeholder state).
     let insightText: String?
     /// Opens the Coach tab (plan WP-33 step 1: tap → Coach). Nil while
@@ -535,7 +540,7 @@ struct CoachPanel: View {
                 SilkscreenText("Coach")
                     .font(Theme.mono(Theme.Step.micro, .semibold, relativeTo: .caption2)).tracking(0.6)
                     .foregroundStyle(Theme.accentDeep)
-                Text(insightText ?? "Your daily insight will appear here once the on-device coach arrives.")
+                Text(insightText ?? Self.placeholderText)
                     .font(Theme.font(Theme.Step.caption, .regular, relativeTo: .footnote))
                     // Always ink: the placeholder sits on the rust tint,
                     // where secondary fails contrast (WP-37 audit) — the
