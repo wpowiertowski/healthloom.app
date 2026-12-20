@@ -1,0 +1,74 @@
+# TEMPORARY (PR #173): records the Today coach-placeholder snapshot
+# references on the CI Mac and commits them to this PR's branch, because the
+# copy changed and no local Mac was available. Delete this file in the next
+# commit; normal CI then compares against the recorded references.
+name: Record Today snapshots (temporary)
+
+on:
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  route:
+    uses: ./.github/workflows/route-macos.yml
+
+  record:
+    name: record TodaySnapshotTests references
+    needs: route
+    # Only a branch of this repository: the job pushes to it.
+    if: github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ${{ fromJSON(needs.route.outputs.mac) }}
+    timeout-minutes: 60
+    permissions:
+      contents: write
+    env:
+      XCODE_VERSION: "27.2"
+    steps:
+      - name: Checkout the PR branch (not the merge commit)
+        uses: actions/checkout@v5
+        with:
+          ref: ${{ github.head_ref }}
+
+      - name: Select Xcode ${{ env.XCODE_VERSION }}
+        run: sudo xcode-select -s "/Applications/Xcode_${XCODE_VERSION}.app"
+
+      - name: Select and boot the pinned simulator
+        id: sim
+        run: |
+          set -euo pipefail
+          udid=$(scripts/pinned-simulator-udid.sh)
+          xcrun simctl boot "$udid" 2>/dev/null || true
+          xcrun simctl bootstatus "$udid" -b
+          echo "udid=$udid" >> "$GITHUB_OUTPUT"
+
+      - name: Record (the suite fails by design when it records)
+        run: |
+          set -uo pipefail
+          TEST_RUNNER_SNAPSHOT_RECORD=1 xcodebuild build test \
+            -project HealthLoom.xcodeproj \
+            -scheme HealthLoom \
+            -destination "platform=iOS Simulator,id=${{ steps.sim.outputs.udid }}" \
+            -only-testing:HealthLoomTests/TodaySnapshotTests \
+            SWIFT_TREAT_WARNINGS_AS_ERRORS=YES \
+            GCC_TREAT_WARNINGS_AS_ERRORS=YES \
+            SWIFT_SUPPRESS_WARNINGS=NO \
+            2>&1 | tee "$RUNNER_TEMP/record.log" || true
+          grep -E "recorded — re-run|error:" "$RUNNER_TEMP/record.log" | head -100 || true
+
+      - name: Commit the coach-placeholder references
+        run: |
+          set -euo pipefail
+          dir=HealthLoomTests/__Snapshots__/TodaySnapshotTests
+          git status --short "$dir"
+          git add "$dir"/coachPlaceholder-*.png
+          if git diff --cached --quiet; then
+            echo "::error::No coachPlaceholder reference changed -- recording did not run; see the Record step."
+            exit 1
+          fi
+          git -c user.name="github-actions[bot]" \
+              -c user.email="41898282+github-actions[bot]@users.noreply.github.com" \
+              commit -m "Re-record the Today coach-placeholder snapshots (CI)"
+          git push origin "HEAD:${{ github.head_ref }}"
