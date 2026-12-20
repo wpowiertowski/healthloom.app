@@ -10451,3 +10451,31 @@ on its way. It appears here once it's ready." The earlier "after your morning sy
 insight to a sync the user doesn't see; generation can take a while after it. One constant
 (`CoachPanel.Content.pendingText`); `CoachPanelContentTests` already asserts the constant,
 not the string. The six `coachPlaceholder` snapshot references are re-recorded.
+
+## WP-146 — Plan: iPhone Duo and an Apple Watch companion
+
+A draft plan in `implementation-plan.md` (WP-147 – WP-160), the Duo first. Track A is
+grounded in Apple's Duo guidance (developer doc, HIG, Tech Talk 111461) and the toolchain
+as found: Xcode 27.2 lists the Duo, but neither installed iOS runtime runs it, and no
+watchOS runtime is installed. Track B carries the owner's spec for running, strength
+training and indoor swimming. Plan only: no runtimes installed yet (owner).
+
+**Review fixes (`reviews/wp-146-review.md`):**
+- F1: the inner display's orientation behaviour is *to confirm* in the pose audit (the
+  Tech Talk says both that it ignores and that it respects supported orientations).
+- F2: split views need each tab to own its navigation container; that's part of the
+  shell decision (WP-148), and WP-151 depends on it.
+- F3: a CoachKit work package (WP-156) owns the coach's run goals, one cadence definition,
+  and reading back what the watch saves; running and strength depend on it.
+- F4: the watch target carries the full build policy, `.watchOS` on each shared package,
+  and the runner's watchOS runtime.
+- F5: what the owner didn't ask for is marked *(proposal)* and listed as a question.
+- F6: HealthKit has a cycling cadence type but no running one (to confirm).
+- F7: the system `TabView` option names its costs: part of D16, and the `tabbar.*` UI
+  test identifiers.
+- F8: platform claims not in Apple's pages are marked *to confirm*; poses switch in
+  Device Hub.
+- F9: the plan is WP-146, and the work packages start at WP-147.
+- Re-review: F1–F9 verified. N1: the split-view-in-a-stack limit is *to confirm*; N2:
+  WatchConnectivity also carries today's readiness if WP-160 is kept; N3: the PR title
+  carries the new range; N4: WP-156 is a work package on CoachKit, not a new package.

@@ -1249,6 +1249,186 @@ working notes). Landed as one native GitHub stack, bottom first:
 - **WP-96 — Lows and nits (F9, F11, N1–N4).** Background modes match use; portrait only;
   icon-picker stale-name fix; version 1.0.0.
 
+## iPhone Duo and Apple Watch (WP-147 – WP-160) — draft plan
+
+WP-146 is this plan. Two additions, the Duo first (owner, 2026-12-20). The owner has no
+Duo, so every Duo check runs in Simulator, driven by the agent. Watch work is checked in
+Simulator first, then on the owner's watch. **Plan only for now:** no runtimes are
+installed until implementation starts (owner, 2026-12-20). Items marked *(proposal)* go
+beyond what the owner asked for and wait on the owner.
+
+### Ground truth (checked 2026-12-20)
+
+- **Toolchain.** Xcode 27.2 lists an `iPhone Duo` device type (`iPhone19,4`, minimum
+  runtime iOS 27.1), but neither installed runtime supports it: iOS 27.0 (24A434, CI's
+  pinned simulator) and iOS 27.2 (24B8117) both reject it ("Incompatible device"). No
+  watchOS runtime is installed. Both need downloads here, and on the shared Mac mini
+  runner later (coordinated with the mac-runner session: one VM image for every repo).
+- **Apple's Duo guidance** ([Preparing your app for iPhone Duo][duo-doc], [HIG: Designing
+  for iPhone Duo][duo-hig], [Tech Talk 111461][duo-tt]):
+  - Outer display: compact width (portrait regular height, landscape compact height).
+    Inner display: regular width and height. Lay out by size class and available space —
+    never by idiom, orientation or screen size.
+  - Orientation on the inner display — *to confirm in WP-147*: the Tech Talk says both
+    that the inner display "doesn't honor your supported interface orientations" and
+    that the Duo "respects your supported interface orientations, but your app will scale
+    on the inner display". HealthLoom is portrait-only (WP-96), so which one happens
+    decides whether it gets new shapes or a scaled phone layout — and so how much
+    WP-150 – WP-153 must do.
+  - Standard containers adapt by themselves: `NavigationSplitView` tiles on the inner
+    display and collapses to a stack when closed; `TabView` adapts to every pose and can
+    become a sidebar (`.defaultTabBarPlacement(.sidebar)`); sheets centre on the inner
+    display; bars can go vertical. **Custom bars don't adapt**: they need
+    `toolbarVerticalEdge` and the reserved-region API (`GeometryProxy.reservedRegions`;
+    its minimum iOS version is *to confirm*) to keep clear of the cameras and, when
+    partially folded, the folding region.
+  - Avoid big rearrangements as people fold; keep state and control positions the same
+    across poses; use an even number of grid columns so the fold falls between items.
+  - Full edge-to-edge on the Duo needs the iOS 27.1 SDK (Xcode 27.1+; we're on 27.2).
+    Poses are switched with the controls in Xcode's Device Hub (open, close, fold,
+    rotate).
+- **HealthLoom today** works against all of that: the tab bar (`HomeTabBar`, D16.7), the
+  screen headers (`ThemedHeader`) and the coach's input (WP-141/144) are custom; the
+  shell owns the only `NavigationStack`, keyed on the tab, and every tab root sits inside
+  it; no size-class reads anywhere; no split views; snapshots only at iPhone widths.
+  Deployment target iOS 27.0, so any newer API sits behind availability checks.
+
+### Track A — iPhone Duo
+
+#### WP-147 · Duo toolchain and pose audit
+1. Install an iOS runtime that supports the Duo (owner's go-ahead), locally first; the
+   runner image bump goes through the mac-runner session.
+2. Run the app unchanged in every pose — closed, open, partially folded (book, tent,
+   laptop), rotated — and screenshot every tab, pushed screen and sheet.
+3. Record which orientation behaviour the inner display shows a portrait-only app (new
+   shapes or scaled), since the rest of Track A depends on it.
+4. Deliverable: an audit page of the screenshots with what breaks, ranked. No code.
+
+#### WP-148 · Decide the shell (architecture D18)
+The one real fork, covering the tab bar *and* the navigation container — a
+`NavigationSplitView` can't sit inside the shell's single `NavigationStack` (*to
+confirm*), so split
+views (WP-151) need each tab to own its container, and `tabBarClearance` a new way down.
+Prototype both and decide from screenshots in every pose:
+- **(a) Keep the glass capsule**, made pose-aware: bottom on the outer display, a side
+  rail or sidebar on the inner display, clear of reserved regions; `tabBarClearance`
+  becomes an edge plus a length.
+- **(b) System `TabView`**, restyled to the palette: sidebar on the inner display and
+  every pose handled by the system. Costs: part of D16's design-locked capsule, and the
+  `tabbar.*` accessibility identifiers the UI tests rely on (the reason the bar is custom,
+  `HomeView`) re-plumbed.
+
+#### WP-149 · Layout foundation
+A width tier from `horizontalSizeClass` in the environment; `ThemedScreen` gains a
+readable maximum width and a two-column helper; an even-column grid; one reserved-region
+helper for the custom bars that remain. Snapshot suites add an inner-display config
+(regular × regular) — rendered at a frame, so it runs on the pinned iOS 27.0 too.
+
+#### WP-150 · Today on the inner display
+Readiness dial and its bars beside the metric list; metrics in an even-column grid; the
+coach panel alongside rather than below. The closed layout stays as it is.
+
+#### WP-151 · Data and Activities as split views
+**Depends on:** WP-148's navigation container. `NavigationSplitView`: the list and the
+selected detail side by side when open, collapsing to today's push navigation when closed.
+
+#### WP-152 · Coach on the inner display
+The transcript with "What did the coach see?" as a second column instead of an expander;
+the floating input (WP-144) sized to the transcript column, clear of the fold.
+
+#### WP-153 · You and Settings
+Two-column forms where the rows allow it; the consent and key sheets (WP-143) centred.
+
+#### WP-154 · Fold continuity and Duo tests
+State kept across fold and unfold (selected tab, scroll positions, the coach draft, open
+sheets); nothing in the folding region when partially open; UI tests on the Duo simulator
+per pose, and a Duo destination in CI once the runner has the runtime.
+
+### Track B — Apple Watch companion
+
+**Sports (owner):** running, strength training, swimming.
+
+**What each workout screen shows (owner, 2026-12-20):**
+- *Running:* time, distance, pace and cadence, with pace and cadence shown against goals
+  the coach set.
+- *Strength training:* time and heart rate, and reps and sets counted up with one tap
+  each.
+- *Swimming (indoor pool):* time, laps, average pace per 100 m, and the predicted time
+  to a set distance at the current average.
+
+#### WP-155 · Watch target, build policy and data path (architecture D19)
+- Toolchain: the watchOS runtime (owner's go-ahead), here and on the runner via the
+  mac-runner session.
+- A watchOS target in `project.yml` under the full build policy (AGENTS.md §1):
+  warnings-as-errors flags on the target, a CI lane through `no-compiler-warnings.sh`,
+  `Makefile`, `project.yml` and `ci.yml` kept in step, and the regenerated
+  `HealthLoom.xcodeproj` committed (§4.5).
+- Shared code: every package declares only iOS and macOS today, so each one the watch
+  uses gains a `.watchOS` platform, and its tests run for it.
+- Source of truth is HealthKit: a workout recorded with `HKLiveWorkoutBuilder` lands in
+  Apple Health, where HealthLoom already counts Apple Watch workouts as winning the
+  session (D13, WP-55; the watch app's workouts carry no import ID, so they classify as
+  Apple Watch) — no second store. WatchConnectivity carries what HealthKit can't: the
+  coach's goals for a run (WP-156), and today's readiness if WP-160 is kept.
+- Privacy manifest and Health usage strings for the watch.
+
+#### WP-156 · The coach sets goals and reads them back (CoachKit)
+What WP-157 and WP-158 need from the coach, which it can't do today — WP-77 reads a
+workout's figures and series, never its metadata or events:
+- A structured goal for a run (pace and cadence) generated on iPhone, carried by the
+  serving tier like every other call, with the prompt framing single-sourced (AGENTS.md
+  §2: tier forwarding, prompt-injection framing). The goal's shape — a range, a target,
+  what it's built from — is *(proposal)* until the owner settles open question 4.
+- One cadence definition and unit for the goal, the live reading and the coach's own
+  figure: the coach reports running cadence as the run's average steps per minute
+  (`CoachWorkoutText`), so the live reading converts to that.
+- Readers for what the watch saves with a workout — the run's goals, and strength sets
+  and reps — in `CoachWorkoutText`, with the tool-set ID bumped.
+
+#### WP-157 · Running against the coach's goals
+**Depends on:** WP-155, WP-156.
+- Live time, distance and pace from the workout builder; cadence from Core Motion on the
+  watch (`CMPedometer` reports a current cadence; HealthKit has a cycling cadence type
+  but no running one — both *to confirm* against the watchOS 27 SDK).
+- Pace and cadence each show where they sit against the coach's goal; the goals are kept
+  with the finished workout for the coach to read back (WP-156).
+- Without goals (none set, or the phone unreachable) the screen still shows all four.
+
+#### WP-158 · Strength with one-tap reps and sets
+**Depends on:** WP-155, WP-156.
+- Time and live heart rate; a reps counter and a sets counter, each one large tap to add
+  one. An undo for a mis-tap (Digital Crown or a long press) *(proposal)*.
+- The counts are saved with the workout (as metadata or events — *to confirm* what
+  HealthKit carries for strength in watchOS 27), for the coach to read (WP-156).
+
+#### WP-159 · Indoor swimming with a predicted finish
+**Depends on:** WP-155.
+- Before the start: pool length and the target distance (a pool-swimming
+  `HKWorkoutConfiguration` with its lap length — *to confirm*).
+- Live: time, laps (from the workout's lap events — *to confirm*), average pace per
+  100 m, and the predicted time to the target distance: elapsed time plus the remaining
+  distance at the current average pace — a pure function, tested on its own.
+- Water Lock during the swim *(proposal; API to confirm)*.
+
+#### WP-160 · Readiness on the wrist *(proposal)*
+Today's readiness as a complication or Smart Stack widget, and a short coach note after a
+workout. Not asked for; listed so the owner can keep or cut it.
+
+### Open questions (decide before the affected WP)
+1. D18: glass capsule kept and made pose-aware, or system `TabView`? (WP-148)
+2. Runtimes: when to install, and when to bump the runner image. (WP-147, WP-155)
+3. Watch minimum: which watchOS and which watch models (Ultra, Series)? (WP-155)
+4. Running goals: the shape (a pace range? a cadence target?), whether the coach sets
+   them for each run when asked or in the morning insight, and what happens off target —
+   only the display, or a haptic too. (WP-156, WP-157)
+5. Swimming: is the target distance typed in before each swim, or set by the coach like
+   the running goals? (WP-159)
+6. The *(proposal)* items: undo on the strength counters, Water Lock, WP-160.
+
+[duo-doc]: https://developer.apple.com/documentation/technologyoverviews/preparing-your-app-for-iphone-duo
+[duo-hig]: https://developer.apple.com/design/human-interface-guidelines/designing-for-iphone-duo
+[duo-tt]: https://developer.apple.com/videos/play/tech-talks/111461/
+
 ## Sequencing summary
 
 ```
@@ -1310,6 +1490,9 @@ P5  WP-52..   Real-device fixes and polish (progress.md):
       WP-94   Nothing unshipped on screen
       WP-95   HRV as RMSSD
       WP-96   App Store lows and nits
+P6  WP-146       Plan: iPhone Duo + Apple Watch ...... draft, open questions
+P6  WP-147..154  iPhone Duo ......................... size classes, poses, fold
+P7  WP-155..160  Apple Watch companion .............. running, strength, swimming
 ```
 
 Day-one priorities: **Google OAuth verification** (P-1.4), the **PCC entitlement
