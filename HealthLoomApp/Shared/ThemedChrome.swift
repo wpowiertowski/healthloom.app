@@ -68,8 +68,9 @@ struct ThemedScreen<Actions: View, Content: View>: View {
     var isScrollable = true
     /// How the header's actions line up with the title (`ThemedHeader`).
     var actionsAlignment: VerticalAlignment = .center
-    /// Space below the content. A screen whose last row is its own bar
-    /// (the coach's input) passes a smaller gap to sit near the tab bar.
+    /// Space below the content. A screen that floats its own bar over
+    /// its content (the coach's input, WP-144) passes 0, so its scroll
+    /// view reaches the tab bar's safe-area edge and scrolls beneath it.
     var bottomPadding: CGFloat = 24
     let actions: Actions
     let content: Content

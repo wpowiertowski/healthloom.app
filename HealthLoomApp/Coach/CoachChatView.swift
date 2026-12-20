@@ -32,13 +32,15 @@ struct CoachChatView: View {
         // `isScrollable: false` leaves scrolling to the transcript's
         // own ScrollView (a chat column must not double-scroll).
         // WP-141: the model label sits on the title's baseline (centered,
-        // the caption floated above it), and the input bar ends just above
-        // the tab bar.
+        // the caption floated above it). WP-144: no bottom padding -- the
+        // transcript runs to the tab bar's safe-area edge and scrolls on
+        // beneath it, as every other tab's content does; the input bar
+        // floats over it (the `.safeAreaInset` on `CoachTurnList`).
         ThemedScreen(
             title: "Coach",
             isScrollable: false,
             actionsAlignment: .firstTextBaseline,
-            bottomPadding: Self.inputBarGap
+            bottomPadding: 0
         ) {
             // WP-32 tier switcher, WP-109 label: the slot names the
             // selected tier (the one a send goes to) and opens the menu;
@@ -99,28 +101,13 @@ struct CoachChatView: View {
                     .padding(.vertical)
                 }
                 CoachTurnList(viewModel: viewModel)
-                if let errorMessage = viewModel.errorMessage {
-                    ThemedErrorText(message: errorMessage, accessibilityIdentifier: "chat.error")
-                }
-                // WP-86: offered when the conversation outgrew the serving
-                // tier's window; the copy above (or the offer row) says
-                // what it does.
-                if let tier = viewModel.startFreshTier {
-                    Button {
-                        viewModel.startFresh()
-                    } label: {
-                        // Frame and shape inside the label: outside it, only
-                        // the text is hit-testable, not the full-width row.
-                        Text("Start fresh")
-                            .font(Theme.font(Theme.Step.body, .medium, relativeTo: .body))
-                            .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
-                            .contentShape(Rectangle())
+                    // WP-144: the input bar floats over the transcript, as
+                    // the tab bar does: a safe-area inset, so the
+                    // transcript scrolls on beneath the glass and its last
+                    // message still scrolls clear of it.
+                    .safeAreaInset(edge: .bottom, spacing: 0) {
+                        inputBar
                     }
-                    .foregroundStyle(Theme.accent)
-                    .accessibilityHint("\(tier.displayName) forgets the earlier messages in this conversation.")
-                    .accessibilityIdentifier("chat.startFresh")
-                }
-                inputBar
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             // `.contain` (not the default): the screen identifier must
@@ -134,9 +121,15 @@ struct CoachChatView: View {
         }
     }
 
-    /// The space between the input bar and the tab bar below it, and
-    /// above the bar to the transcript.
+    /// The space between the input bar and the tab bar below it.
     private static let inputBarGap: CGFloat = 8
+    /// The space above the input bar where a reply's scroll leaves the
+    /// transcript's last row (WP-144); scrolled to the end by hand there is
+    /// more (the list's padding and the draft slot's spacing on top). The
+    /// conversation always ends clear of the floating bars, never under
+    /// their edge. Part of the inset, so the scroll view's content insets
+    /// include it. `CoachUITests.testLastMessageClearsFloatingBars` pins it.
+    private static let transcriptClearance: CGFloat = 16
     /// Half the bar's 46 pt height at the default text size: a capsule
     /// there, a rounded rectangle at larger sizes.
     private static let inputBarCorner: CGFloat = 23
@@ -202,7 +195,8 @@ struct CoachChatView: View {
         // transcript.
         .glassEffect(.regular, in: .rect(cornerRadius: Self.inputBarCorner))
         .padding(.horizontal, Theme.Inset.floatingBar - Theme.Inset.screenGutter)
-        .padding(.top, Self.inputBarGap)
+        .padding(.top, Self.transcriptClearance)
+        .padding(.bottom, Self.inputBarGap)
     }
 
     private var canSend: Bool {
@@ -246,8 +240,8 @@ private struct CoachInputButton: View {
 }
 
 /// The scrollable transcript. Reads only `turns`, so streamed tokens never
-/// re-evaluate it (review #11); the draft bubble is a sibling that reads
-/// only `draft`.
+/// re-evaluate it (review #11); the draft bubble, the footer and its
+/// follower are siblings that read only what they show.
 private struct CoachTurnList: View {
     let viewModel: CoachChatViewModel
 
@@ -260,14 +254,92 @@ private struct CoachTurnList: View {
                             .id(turn.id)
                     }
                     CoachDraftSection(viewModel: viewModel, proxy: proxy)
+                    CoachTranscriptFooter(viewModel: viewModel)
                 }
                 .padding()
             }
+            // Outside the lazy stack, so it is built whether or not the
+            // footer is (WP-144 review F2).
+            .background { CoachFooterFollower(viewModel: viewModel, proxy: proxy) }
             .onChange(of: viewModel.turns.count) {
                 if let last = viewModel.turns.last {
                     proxy.scrollTo(last.id, anchor: .bottom)
                 }
             }
+        }
+    }
+}
+
+/// The error and the "Start fresh" offer, at the end of the transcript
+/// (WP-144: no longer stacked over the floating input bar, where they'd sit
+/// on bare transcript). Its own view, so the list above never observes
+/// either (review #11). Nothing at all while both are absent: an empty
+/// stack would still take the list's 12 pt spacing (review F4).
+private struct CoachTranscriptFooter: View {
+    let viewModel: CoachChatViewModel
+
+    /// What `CoachFooterFollower` scrolls to.
+    static let scrollID = "footer"
+
+    var body: some View {
+        if viewModel.errorMessage != nil || viewModel.startFreshTier != nil {
+            VStack(alignment: .leading, spacing: 12) {
+                rows
+            }
+            .id(Self.scrollID)
+        }
+    }
+
+    @ViewBuilder
+    private var rows: some View {
+        if let errorMessage = viewModel.errorMessage {
+            ThemedErrorText(message: errorMessage, accessibilityIdentifier: "chat.error")
+        }
+        // WP-86: offered when the conversation outgrew the serving
+        // tier's window; the copy above (or the offer row) says
+        // what it does.
+        if let tier = viewModel.startFreshTier {
+            Button {
+                viewModel.startFresh()
+            } label: {
+                // Frame and shape inside the label: outside it, only
+                // the text is hit-testable, not the full-width row.
+                Text("Start fresh")
+                    .font(Theme.font(Theme.Step.body, .medium, relativeTo: .body))
+                    .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                    .contentShape(Rectangle())
+            }
+            .foregroundStyle(Theme.accent)
+            .accessibilityHint("\(tier.displayName) forgets the earlier messages in this conversation.")
+            .accessibilityIdentifier("chat.startFresh")
+        }
+    }
+}
+
+/// Brings the footer into view when an error or the "Start fresh" offer
+/// appears, and when the tab reopens with one pending: before WP-144 both
+/// sat above the input bar, always in view. Built outside the lazy stack
+/// (an unbuilt footer would never see the change, review F2). The scroll
+/// waits a main-actor turn: the turn they arrive with is appended in the
+/// same update, and the list's own scroll to that turn would otherwise
+/// leave them under the bar (review F1).
+private struct CoachFooterFollower: View {
+    let viewModel: CoachChatViewModel
+    let proxy: ScrollViewProxy
+
+    var body: some View {
+        Color.clear
+            .onChange(of: viewModel.errorMessage, initial: true) {
+                if viewModel.errorMessage != nil { follow() }
+            }
+            .onChange(of: viewModel.startFreshTier, initial: true) {
+                if viewModel.startFreshTier != nil { follow() }
+            }
+    }
+
+    private func follow() {
+        Task { @MainActor in
+            proxy.scrollTo(CoachTranscriptFooter.scrollID, anchor: .bottom)
         }
     }
 }

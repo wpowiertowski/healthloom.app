@@ -10344,3 +10344,70 @@ Onboarding, Settings, Wipe and You UI suites pass with zero warnings.
   read SwiftUI's disabled state; every caller also disables from outside today. N3 (the
   Google snapshot's viewport ends before the policies) needs nothing: the order is the
   code's.
+
+## WP-144 — The coach's input floats over the transcript
+
+The owner's report: on every tab content scrolls beneath the floating tab bar, but the
+Coach transcript stopped at a hard edge above the input field, so the input and the tab
+bar sat on a blank band instead of floating over the conversation.
+
+- **The transcript reaches the bottom.** `ThemedScreen` takes `bottomPadding: 0` from the
+  coach, so the transcript's scroll view meets the tab bar's safe-area edge
+  (`clearsTabBar`) and scrolls on beneath the bar, as every other tab's content does.
+- **The input is a bottom safe-area inset on the transcript** (`.safeAreaInset(edge:
+  .bottom)`), not a row under it: the transcript scrolls beneath the glass, and its last
+  message still comes to rest above the field. The 8 pt gap now sits on both sides of the
+  bar (`inputBarGap`), below it to the tab bar and above it to the resting last message.
+- **Error and "Start fresh" at the end of the transcript** (`CoachTranscriptFooter`), not
+  stacked over the floating bar where they would sit on bare transcript. Its own view, so
+  the turn list still never observes them (review #11), and it scrolls to itself when
+  either appears, as the bar was always in view. Identifiers unchanged (`chat.error`,
+  `chat.startFresh`).
+- architecture.md D16.7 says Coach's input is a second floating bar.
+
+Checked with simulator screenshots in light and dark mode: four turns at rest (the last
+reply above the field) and scrolled up (messages passing under both bars).
+
+**Review fixes (`reviews/wp-144-review.md`), and the owner's margin ask:**
+- F1: an error or "Start fresh" that arrives with a turn (a `conversationFull` offer, an
+  overflow after a partial reply) could be left under the bars when the list's scroll to
+  that turn ran last. `CoachFooterFollower` scrolls to the footer a main-actor turn later.
+  Checked with a temporary overflow in the scripted coach (reverted, cmp): the offer copy
+  and Start fresh rest above the input bar.
+- F2: the follower is built outside the lazy stack (`.background` on the scroll view), so
+  an unbuilt footer can't miss the change, and `initial: true` brings a pending error
+  into view when the tab reopens (checked in the same run: Today, back to Coach).
+- F3: the `HomeView` header says Coach's input is a second floating bar; the stray
+  `floatingControls` reference names the inset.
+- F4: the footer is nothing at all while it has nothing to show, so it adds no 12 pt
+  spacing at the end of the transcript.
+- Owner: "make sure there's enough margin at the bottom so that user can always get the
+  last message on top of the floating panels". The last row rests 16 pt above the input
+  bar (`transcriptClearance`, part of the inset, so the scroll view's content insets carry
+  it), up from 8. `CoachUITests.testLastMessageClearsFloatingBars` sends four long
+  messages and checks the last row ends at least 8 pt above the bar's glass where the
+  reply leaves it and after dragging to the end by hand.
+
+**Re-review (`reviews/wp-144-review.md`):** F1–F4 verified fixed.
+- N1: the clearance tests assert the 16 pt (`transcriptClearance`, less 1 pt for
+  rounding), not 8: with the clearance back at 8 the last-row test fails ("ends at 712,
+  limit 705").
+- N2: `-UITestScriptedCoachOverflow` (with `-UITestScriptedCoach`) ends every scripted reply
+  in a context overflow after streaming — the partial-reply-plus-error path — carried as
+  `CoachSessionMode.scripted(ScriptedCoachEnding)`, so it can't reach a live session
+  (`CoachChatViewModelTests` pins both). `CoachUITests.testStartFreshClearsFloatingBars`
+  checks Start fresh rests above the bar after the reply and after Today → Coach.
+  Mutation-checked (restored, cmp): without the follower it fails after the reply (827 vs
+  705); without `initial: true` it fails back on the tab (1220 vs 705).
+- N3: the `transcriptClearance` doc says 16 pt is where a reply leaves the last row; by
+  hand there is more.
+- CoachUITests (6), CoachSnapshotTests and CoachChatViewModelTests (11) pass with zero
+  warnings.
+
+**Third pass:** signed off. Nits taken:
+- N4: the scripted overflow carries `offerEscalation: true`, as a real on-device overflow
+  does (the longer copy, offering a larger tier).
+- N5: each round of `testStartFreshClearsFloatingBars` waits for its own stream to end
+  before looking for Start fresh, so the previous round's can't satisfy the wait.
+- The F1 hop is load-bearing, not defensive: with `follow()` scrolling synchronously the
+  test fails 3 of 3 (827 vs 705) — the list's scroll to the turn wins.

@@ -29,6 +29,10 @@
 //                       persisted across launches shows history, which needs
 //                       the on-disk store.
 //
+//   -UITestScriptedCoachOverflow (with -UITestScriptedCoach) Every scripted
+//                       reply ends in a context overflow after streaming,
+//                       so the error and "Start fresh" show (WP-144).
+//
 //   -UITestAIModels[=<scenario>]
 //                       WP-29 AI Models test. Skips onboarding, lands on the
 //                       Settings tab, scripts the catalog (PCC + Claude rows
@@ -60,11 +64,22 @@ import Foundation
 enum CoachSessionMode: Sendable, Equatable {
     /// Production on-device session + live availability.
     case live
-    /// Scripted double + forced `.available` (`-UITestScriptedCoach`).
-    case scripted
+    /// Scripted double + forced `.available` (`-UITestScriptedCoach`),
+    /// ending each reply as `ending` says.
+    case scripted(ScriptedCoachEnding)
     /// Live session + forced unavailable case
     /// (`-UITestCoachUnavailable[=<case>]`).
     case forced(CoachAvailability)
+}
+
+/// How the scripted coach ends each streamed reply: normally, or with a
+/// context overflow once the chunks are out (`-UITestScriptedCoachOverflow`,
+/// WP-144) -- the partial-reply-plus-error path a real window overflow
+/// takes. Part of `CoachSessionMode.scripted`, so it can't be asked of a
+/// live session.
+enum ScriptedCoachEnding: Sendable, Equatable {
+    case reply
+    case overflow
 }
 
 /// Where the app lands at launch (WP-25 review #17).
@@ -261,7 +276,11 @@ struct LaunchConfiguration: Sendable {
             scrubChat: scrubChat,
             forcedCoachAvailability: forcedCoachAvailability,
             initialRoute: initialRoute,
-            coachSessionMode: Self.sessionMode(scriptedCoach: scriptedCoach, forced: forcedCoachAvailability),
+            coachSessionMode: Self.sessionMode(
+                scriptedCoach: scriptedCoach,
+                scriptedEnding: arguments.contains("-UITestScriptedCoachOverflow") ? .overflow : .reply,
+                forced: forcedCoachAvailability
+            ),
             aiModelsScenario: aiModelsScenario,
             seedYouTab: seedYouTab,
             isUITest: arguments.contains(where: { $0.hasPrefix("-UITest") }),
@@ -310,11 +329,13 @@ struct LaunchConfiguration: Sendable {
     /// session and availability selections switch on this instead of
     /// re-deriving flag precedence in lock-step. Forced wins over scripted,
     /// matching the previous inline rule.
-    static func sessionMode(scriptedCoach: Bool, forced: CoachAvailability?) -> CoachSessionMode {
+    static func sessionMode(
+        scriptedCoach: Bool, scriptedEnding: ScriptedCoachEnding, forced: CoachAvailability?
+    ) -> CoachSessionMode {
         if let forced {
             return .forced(forced)
         } else if scriptedCoach {
-            return .scripted
+            return .scripted(scriptedEnding)
         } else {
             return .live
         }

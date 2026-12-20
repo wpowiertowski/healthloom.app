@@ -601,7 +601,7 @@ final class AppEnvironment {
             coachSessionFactory = CoachSessionFactory(providers: providers)
             wiredCoachTiers = Set(providers.keys).union([.onDevice])
             availabilityChecker = LiveCoachAvailabilityChecker()
-        case .scripted:
+        case .scripted(let ending):
             // Round-10 item 11: tier-AWARE scripted factory — on-device
             // answers scripted (provider stamps honestly); every other
             // tier fail-closes exactly like production's default factory
@@ -609,7 +609,7 @@ final class AppEnvironment {
             // on-device and persisted a false cloud provider).
             coachSessionFactory = CoachSessionFactory(build: { tier, _, _ in
                 if tier == .onDevice {
-                    return UITestScriptedCoachSession()
+                    return UITestScriptedCoachSession(ending: ending)
                 }
                 return UnwiredTierSession(tier: tier)
             })
