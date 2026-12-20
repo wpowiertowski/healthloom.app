@@ -280,36 +280,103 @@ struct CurrentMorningInsightTests {
 
 @Suite("CoachPanel.Content.resolve")
 struct CoachPanelContentTests {
-    // catches: a user with Morning insights off told an insight is on its
-    // way, one that will never come.
+    typealias Content = CoachPanel.Content
+    /// Every gate open: the runner would generate once it's due.
+    static let clear = Content.Gates(notifications: .authorized, tierRouted: true, onDevice: .available)
+    static func gates(
+        notifications: InsightAuthStatus = .authorized,
+        tierRouted: Bool = true,
+        onDevice: CoachAvailability = .available
+    ) -> Content.Gates {
+        Content.Gates(notifications: notifications, tierRouted: tierRouted, onDevice: onDevice)
+    }
+
+    // catches: a user with Morning insights off told an insight is coming,
+    // or shown a notification/model blocker for a feature they turned off.
     @Test func noInsightWithTheToggleOffIsOff() {
-        let content = CoachPanel.Content.resolve(insightText: nil, insightsEnabled: false)
-        #expect(content == .off)
-        #expect(content.text == CoachPanel.Content.offText)
+        for gates in [nil, Self.clear, Self.gates(notifications: .denied, tierRouted: false)] {
+            let content = Content.resolve(insightText: nil, insightsEnabled: false, gates: gates)
+            #expect(content == .off)
+            #expect(content.text == Content.offText)
+        }
     }
 
-    // catches: a user with Morning insights on told to turn them on.
-    @Test func noInsightWithTheToggleOnIsPending() {
-        let content = CoachPanel.Content.resolve(insightText: nil, insightsEnabled: true)
-        #expect(content == .pending)
-        #expect(content.text == CoachPanel.Content.pendingText)
+    // catches: a user with Morning insights on told to turn them on, or a
+    // blocker flashed before the gates have been read.
+    @Test func noInsightWithTheGatesOpenOrUnreadIsPending() {
+        for gates in [nil, Self.clear] {
+            let content = Content.resolve(insightText: nil, insightsEnabled: true, gates: gates)
+            #expect(content == .pending)
+            #expect(content.text == Content.pendingText)
+        }
     }
 
-    // catches: today's insight hidden behind the off copy because the user
-    // switched insights off after it was generated.
-    @Test func todaysInsightShowsWhateverTheToggleSays() {
+    // catches: "on its way" while the runner skips every morning as
+    // `.unauthorized` -- revoked in the Settings app, or never granted here.
+    @Test func notificationsNotAuthorizedNameTheirFix() {
+        let denied = Content.resolve(insightText: nil, insightsEnabled: true, gates: Self.gates(notifications: .denied))
+        #expect(denied == .notificationsDenied)
+        #expect(denied.text == Content.notificationsDeniedText)
+        for status in [InsightAuthStatus.notDetermined, .provisional] {
+            let content = Content.resolve(insightText: nil, insightsEnabled: true, gates: Self.gates(notifications: status))
+            #expect(content == .notificationsNotAllowed)
+            #expect(content.text == Content.notificationsNotAllowedText)
+        }
+    }
+
+    // catches: "on its way" while the runner skips every morning as
+    // `.noTier`, or the wrong cause named for the on-device model's state.
+    @Test func noRoutedTierNamesTheOnDeviceCause() {
+        let expected: [CoachAvailability: String] = [
+            .appleIntelligenceNotEnabled: Content.appleIntelligenceOffText,
+            .modelNotReady: Content.modelDownloadingText,
+            .deviceNotEligible: Content.deviceNotEligibleText,
+            .unavailable: Content.modelUnavailableText,
+            .available: Content.modelUnavailableText,
+        ]
+        #expect(Set(expected.keys) == Set(CoachAvailability.allCases))
+        for (onDevice, text) in expected {
+            let content = Content.resolve(
+                insightText: nil, insightsEnabled: true, gates: Self.gates(tierRouted: false, onDevice: onDevice)
+            )
+            #expect(content == .noModel(onDevice))
+            #expect(content.text == text)
+        }
+    }
+
+    // catches: a model blocker shown over a notification blocker the user
+    // can fix in a tap, or the order flipping silently.
+    @Test func notificationsComeBeforeTheModel() {
+        let content = Content.resolve(
+            insightText: nil,
+            insightsEnabled: true,
+            gates: Self.gates(notifications: .denied, tierRouted: false, onDevice: .modelNotReady)
+        )
+        #expect(content == .notificationsDenied)
+    }
+
+    // catches: today's insight hidden behind a placeholder because the user
+    // switched insights off, or a gate closed, after it was generated.
+    @Test func todaysInsightShowsWhateverTheToggleAndGatesSay() {
+        let blocked = Self.gates(notifications: .denied, tierRouted: false, onDevice: .deviceNotEligible)
         for enabled in [true, false] {
-            let content = CoachPanel.Content.resolve(insightText: "Rest today.", insightsEnabled: enabled)
-            #expect(content == .insight("Rest today."))
-            #expect(content.text == "Rest today.")
-            #expect(content.isInsight)
+            for gates in [nil, Self.clear, blocked] {
+                let content = Content.resolve(insightText: "Rest today.", insightsEnabled: enabled, gates: gates)
+                #expect(content == .insight("Rest today."))
+                #expect(content.text == "Rest today.")
+                #expect(content.isInsight)
+            }
         }
     }
 
     // catches: the chevron and tap-to-Coach on a placeholder (round-1 F2).
     @Test func placeholdersAreNotInsights() {
-        #expect(!CoachPanel.Content.pending.isInsight)
-        #expect(!CoachPanel.Content.off.isInsight)
+        let placeholders: [Content] = [
+            .pending, .off, .notificationsDenied, .notificationsNotAllowed, .noModel(.modelNotReady),
+        ]
+        for content in placeholders {
+            #expect(!content.isInsight)
+        }
     }
 }
 
