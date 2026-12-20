@@ -535,7 +535,7 @@ struct CoachPanel: View {
             let onDevice: CoachAvailability
         }
 
-        static let pendingText = "Today's insight is on its way. It appears here after your morning sync."
+        static let pendingText = "Today's insight is on its way. It appears here once it's ready."
         /// Names the Settings toggle by its title ("Morning insights").
         static let offText = "Morning insights are off. Turn them on in Settings to get a daily insight here."
         static let notificationsDeniedText =

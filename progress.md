@@ -10443,3 +10443,11 @@ will appear here once the on-device coach arrives") read as a feature not yet sh
 - **Tests:** `CoachPanelContentTests` (7) pin the mapping, its order and each state's copy.
   The `coachPlaceholder` snapshots render `.pending`; their six references must be
   re-recorded on the pinned simulator (`TEST_RUNNER_SNAPSHOT_RECORD=1`), as the copy changed.
+
+## WP-145 — The insight placeholder says "once it's ready"
+
+The owner's wording for the Today coach panel's `.pending` state (#173): "Today's insight is
+on its way. It appears here once it's ready." The earlier "after your morning sync" tied the
+insight to a sync the user doesn't see; generation can take a while after it. One constant
+(`CoachPanel.Content.pendingText`); `CoachPanelContentTests` already asserts the constant,
+not the string. The six `coachPlaceholder` snapshot references are re-recorded.
