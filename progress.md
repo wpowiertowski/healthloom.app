@@ -10465,7 +10465,7 @@ training and indoor swimming. Plan only: no runtimes installed yet (owner).
   Tech Talk says both that it ignores and that it respects supported orientations).
 - F2: split views need each tab to own its navigation container; that's part of the
   shell decision (WP-148), and WP-151 depends on it.
-- F3: a CoachKit package (WP-156) owns the coach's run goals, one cadence definition,
+- F3: a CoachKit work package (WP-156) owns the coach's run goals, one cadence definition,
   and reading back what the watch saves; running and strength depend on it.
 - F4: the watch target carries the full build policy, `.watchOS` on each shared package,
   and the runner's watchOS runtime.
@@ -10476,3 +10476,6 @@ training and indoor swimming. Plan only: no runtimes installed yet (owner).
 - F8: platform claims not in Apple's pages are marked *to confirm*; poses switch in
   Device Hub.
 - F9: the plan is WP-146, and the work packages start at WP-147.
+- Re-review: F1–F9 verified. N1: the split-view-in-a-stack limit is *to confirm*; N2:
+  WatchConnectivity also carries today's readiness if WP-160 is kept; N3: the PR title
+  carries the new range; N4: WP-156 is a work package on CoachKit, not a new package.

@@ -1306,7 +1306,8 @@ beyond what the owner asked for and wait on the owner.
 
 #### WP-148 · Decide the shell (architecture D18)
 The one real fork, covering the tab bar *and* the navigation container — a
-`NavigationSplitView` can't sit inside the shell's single `NavigationStack`, so split
+`NavigationSplitView` can't sit inside the shell's single `NavigationStack` (*to
+confirm*), so split
 views (WP-151) need each tab to own its container, and `tabBarClearance` a new way down.
 Prototype both and decide from screenshots in every pose:
 - **(a) Keep the glass capsule**, made pose-aware: bottom on the outer display, a side
@@ -1367,8 +1368,8 @@ per pose, and a Duo destination in CI once the runner has the runtime.
 - Source of truth is HealthKit: a workout recorded with `HKLiveWorkoutBuilder` lands in
   Apple Health, where HealthLoom already counts Apple Watch workouts as winning the
   session (D13, WP-55; the watch app's workouts carry no import ID, so they classify as
-  Apple Watch) — no second store. WatchConnectivity carries only what HealthKit can't:
-  the coach's goals for a run (WP-156).
+  Apple Watch) — no second store. WatchConnectivity carries what HealthKit can't: the
+  coach's goals for a run (WP-156), and today's readiness if WP-160 is kept.
 - Privacy manifest and Health usage strings for the watch.
 
 #### WP-156 · The coach sets goals and reads them back (CoachKit)
