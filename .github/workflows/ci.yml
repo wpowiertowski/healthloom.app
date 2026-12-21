@@ -81,7 +81,7 @@ jobs:
         # any rc >= 1 fails the step (1 = match found, 2+ = grep error).
         run: |
           set -euo pipefail
-          for dir in $(scripts/swift-test-packages.sh --list | sed 's#.*#Packages/&/Sources#') HealthLoomApp; do
+          for dir in $(scripts/swift-test-packages.sh --list | sed 's#.*#Packages/&/Sources#') HealthLoomApp HealthLoomWatch; do
             test -d "$dir" || { echo "guard scope dir missing: $dir" >&2; exit 1; }
           done
           # grep rc: 0 = match, 1 = clean, 2+ = error — only 1 passes.
@@ -91,7 +91,7 @@ jobs:
           # to `\`, and grep -E receives `fitbit\.com` — a literal dot.
           # A single `\` here would reach grep as `\.com`... i.e. still
           # correct by luck; the double is what makes it deliberate.
-          grep -rn -E "fitbit\\.com" --include='*.swift' Packages/*/Sources HealthLoomApp || rc=$?
+          grep -rn -E "fitbit\\.com" --include='*.swift' Packages/*/Sources HealthLoomApp HealthLoomWatch || rc=$?
           if [ "$rc" -ne 1 ]; then
             echo "legacy Fitbit reference found (or grep failed: rc=$rc)" >&2
             exit 1
@@ -109,12 +109,12 @@ jobs:
         # the assertion with teeth; this grep is the tripwire.
         run: |
           set -euo pipefail
-          for dir in $(scripts/swift-test-packages.sh --list | sed 's#.*#Packages/&/Sources#') HealthLoomApp; do
+          for dir in $(scripts/swift-test-packages.sh --list | sed 's#.*#Packages/&/Sources#') HealthLoomApp HealthLoomWatch; do
             test -d "$dir" || { echo "guard scope dir missing: $dir" >&2; exit 1; }
           done
           # grep rc: 0 = match, 1 = clean, 2+ = error — only 1 passes.
           rc=0
-          grep -rn -E "serverTools|server_tools" --include='*.swift' Packages/*/Sources HealthLoomApp || rc=$?
+          grep -rn -E "serverTools|server_tools" --include='*.swift' Packages/*/Sources HealthLoomApp HealthLoomWatch || rc=$?
           if [ "$rc" -ne 1 ]; then
             echo "Claude server-tools reference found (or grep failed: rc=$rc)" >&2
             exit 1
@@ -133,16 +133,18 @@ jobs:
         # accessibility label (VoiceOver and DashboardUITests read "NOT IN
         # APPLE HEALTH"), and `Text(x.uppercased())` or an all-caps literal
         # is spoken shouted too, with short tokens at risk of being spelled
-        # out. `SilkscreenText` (Shared/ThemedChrome.swift) shows uppercase
+        # out. `SilkscreenText` (Shared/SilkscreenText.swift) shows uppercase
         # and keeps the label as written; its own `uppercased(with:)` does
         # not match. App UI only. Comment lines are excluded because the
         # rationale quotes the forbidden spellings. Non-vacuous: scope dir
         # asserted, grep errors (rc >= 2) fail the step.
         run: |
           set -euo pipefail
-          test -d HealthLoomApp || { echo "guard scope dir missing: HealthLoomApp" >&2; exit 1; }
+          for dir in HealthLoomApp HealthLoomWatch; do
+            test -d "$dir" || { echo "guard scope dir missing: $dir" >&2; exit 1; }
+          done
           rc=0
-          hits=$(grep -rn -E "\\.textCase\\(\\.uppercase\\)|Text\\([^)]*\\.uppercased\\(\\)|Text\\(\"[A-Z][A-Z0-9 '-]{3,}\"\\)" --include='*.swift' HealthLoomApp) || rc=$?
+          hits=$(grep -rn -E "\\.textCase\\(\\.uppercase\\)|Text\\([^)]*\\.uppercased\\(\\)|Text\\(\"[A-Z][A-Z0-9 '-]{3,}\"\\)" --include='*.swift' HealthLoomApp HealthLoomWatch) || rc=$?
           if [ "$rc" -ge 2 ]; then
             echo "grep failed: rc=$rc" >&2
             exit 1
@@ -150,7 +152,7 @@ jobs:
           code=$(printf '%s\n' "$hits" | grep -v -E '^[^:]+:[0-9]+:[[:space:]]*//' | grep -v '^$' || true)
           if [ -n "$code" ]; then
             printf '%s\n' "$code" >&2
-            echo "uppercase display text must use SilkscreenText (Shared/ThemedChrome.swift)" >&2
+            echo "uppercase display text must use SilkscreenText (Shared/SilkscreenText.swift)" >&2
             exit 1
           fi
           echo "uppercase display text all via SilkscreenText"
@@ -164,11 +166,13 @@ jobs:
         # plistlib because this job runs on ubuntu (no plutil there).
         run: |
           set -euo pipefail
-          name=$(python3 -c "import plistlib; print(plistlib.load(open('HealthLoomApp/Info.plist','rb'))['CFBundleDisplayName'])")
-          if [ "$name" != "HealthLoom" ]; then
-            echo "CFBundleDisplayName is '$name', expected 'HealthLoom'" >&2
-            exit 1
-          fi
+          for plist in HealthLoomApp/Info.plist HealthLoomWatch/Info.plist; do
+            name=$(python3 -c "import plistlib, sys; print(plistlib.load(open(sys.argv[1],'rb'))['CFBundleDisplayName'])" "$plist")
+            if [ "$name" != "HealthLoom" ]; then
+              echo "$plist: CFBundleDisplayName is '$name', expected 'HealthLoom'" >&2
+              exit 1
+            fi
+          done
           grep -q 'CFBundleDisplayName: HealthLoom' project.yml
           echo "display name consistent"
 
@@ -177,7 +181,9 @@ jobs:
         # App Store listing, and the bundle-bound Google OAuth client.
         run: |
           set -euo pipefail
-          grep -q 'PRODUCT_BUNDLE_IDENTIFIER: app.healthloom' project.yml
+          # Whole line: the watch app's ID starts with the iPhone app's.
+          grep -qE '^ *PRODUCT_BUNDLE_IDENTIFIER: app\.healthloom$' project.yml
+          grep -qE '^ *PRODUCT_BUNDLE_IDENTIFIER: app\.healthloom\.watchkitapp$' project.yml
           echo "bundle ID consistent"
 
   # WP-110: the macOS runner, picked once in route-macos.yml (the rule and
@@ -185,7 +191,7 @@ jobs:
   route:
     uses: ./.github/workflows/route-macos.yml
 
-  # WP-111: one job for all five packages, not a five-job matrix. On the Mac
+  # WP-111: one job for all the packages, not a job each. On the Mac
   # each job pays a VM boot, a runner registration, checkout and setup for
   # about a minute of tests; on GitHub's runners each pays macOS minutes.
   # The list and the test command live in scripts/swift-test-packages.sh,
@@ -196,7 +202,7 @@ jobs:
     needs: route
     runs-on: ${{ fromJSON(needs.route.outputs.mac) }}
     # WP-110: one Mac VM serves both repos, one job at a time -- a hang must
-    # not hold it for the default 6 hours. The five packages take 5-10 min.
+    # not hold it for the default 6 hours. The packages take 5-10 min.
     timeout-minutes: 30
     steps:
       - name: Checkout

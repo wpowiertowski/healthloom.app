@@ -1261,9 +1261,10 @@ beyond what the owner asked for and wait on the owner.
 
 - **Toolchain.** Xcode 27.2 lists an `iPhone Duo` device type (`iPhone19,4`, minimum
   runtime iOS 27.1), but neither installed runtime supports it: iOS 27.0 (24A434, CI's
-  pinned simulator) and iOS 27.2 (24B8117) both reject it ("Incompatible device"). No
-  watchOS runtime is installed. Both need downloads here, and on the shared Mac mini
-  runner later (coordinated with the mac-runner session: one VM image for every repo).
+  pinned simulator) and iOS 27.2 (24B8117) both reject it ("Incompatible device"), so the
+  Duo needs a download here, and on the shared Mac mini runner later (coordinated with
+  the gh-runners session: one VM image for every repo). The watchOS 27.2 runtime (24S118)
+  is installed here since WP-155; the runner doesn't need it.
 - **Apple's Duo guidance** ([Preparing your app for iPhone Duo][duo-doc], [HIG: Designing
   for iPhone Duo][duo-hig], [Tech Talk 111461][duo-tt]):
   - Outer display: compact width (portrait regular height, landscape compact height).
@@ -1297,7 +1298,7 @@ beyond what the owner asked for and wait on the owner.
 
 #### WP-147 · Duo toolchain and pose audit
 1. Install an iOS runtime that supports the Duo (owner's go-ahead), locally first; the
-   runner image bump goes through the mac-runner session.
+   runner image bump goes through the gh-runners session.
 2. Run the app unchanged in every pose — closed, open, partially folded (book, tent,
    laptop), rotated — and screenshot every tab, pushed screen and sheet.
 3. Record which orientation behaviour the inner display shows a portrait-only app (new
@@ -1357,14 +1358,16 @@ per pose, and a Duo destination in CI once the runner has the runtime.
   to a set distance at the current average.
 
 #### WP-155 · Watch target, build policy and data path (architecture D19)
-- Toolchain: the watchOS runtime (owner's go-ahead), here and on the runner via the
-  mac-runner session.
+*Built first, ahead of Track A (owner, 2026-12-21). Outcome in `progress.md`.*
+- Toolchain: the watchOS runtime here, to run the app. Building needs only the SDK, so
+  the runner image is unchanged.
 - A watchOS target in `project.yml` under the full build policy (AGENTS.md §1):
   warnings-as-errors flags on the target, a CI lane through `no-compiler-warnings.sh`,
   `Makefile`, `project.yml` and `ci.yml` kept in step, and the regenerated
   `HealthLoom.xcodeproj` committed (§4.5).
 - Shared code: every package declares only iOS and macOS today, so each one the watch
-  uses gains a `.watchOS` platform, and its tests run for it.
+  uses gains a `.watchOS` platform. Its logic is a new package, `WorkoutCore`, tested on
+  macOS like the rest.
 - Source of truth is HealthKit: a workout recorded with `HKLiveWorkoutBuilder` lands in
   Apple Health, where HealthLoom already counts Apple Watch workouts as winning the
   session (D13, WP-55; the watch app's workouts carry no import ID, so they classify as
@@ -1417,7 +1420,8 @@ workout. Not asked for; listed so the owner can keep or cut it.
 ### Open questions (decide before the affected WP)
 1. D18: glass capsule kept and made pose-aware, or system `TabView`? (WP-148)
 2. Runtimes: when to install, and when to bump the runner image. (WP-147, WP-155)
-3. Watch minimum: which watchOS and which watch models (Ultra, Series)? (WP-155)
+3. Which watch models (Ultra, Series)? The minimum is watchOS 27, matching the iPhone
+   app (WP-155).
 4. Running goals: the shape (a pace range? a cadence target?), whether the coach sets
    them for each run when asked or in the morning insight, and what happens off target —
    only the display, or a haptic too. (WP-156, WP-157)

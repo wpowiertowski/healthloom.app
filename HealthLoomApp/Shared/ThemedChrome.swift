@@ -355,26 +355,6 @@ struct ThemedBadge: View {
     }
 }
 
-/// Mono silkscreen text (D16.3's instrument labels): shown uppercase,
-/// spoken as written. Not `.textCase(.uppercase)`, which also rewrites the
-/// accessibility label -- WP-46 shipped that way first, and VoiceOver and
-/// `DashboardUITests` got "NOT IN APPLE HEALTH" even with an explicit
-/// label beside it. Uppercasing the display string ourselves keeps the
-/// label untouched, and follows the view's locale (Turkish dotted i).
-struct SilkscreenText: View {
-    let text: String
-    @Environment(\.locale) private var locale
-
-    init(_ text: String) {
-        self.text = text
-    }
-
-    var body: some View {
-        Text(text.uppercased(with: locale))
-            .accessibilityLabel(text)
-    }
-}
-
 /// Error text in `Theme.accentDeep`. Rows that use this should also show the
 /// 2 pt rust bar (`ThemedAttentionBar`) so the state is not carried by color
 /// alone -- an accessibility requirement the previous red text didn't meet
