@@ -1390,12 +1390,16 @@ workout's figures and series, never its metadata or events:
 
 #### WP-157 · Running against the coach's goals
 **Depends on:** WP-155, WP-156.
+- Built in two steps (owner, 2026-12-22): the thirteen-figure screen first, with no
+  goals; the goals join pace and cadence once WP-156 exists.
 - Live time, distance and pace from the workout builder; cadence from Core Motion on the
-  watch (`CMPedometer` reports a current cadence; HealthKit has a cycling cadence type
-  but no running one — both *to confirm* against the watchOS 27 SDK).
+  watch (confirmed: `CMPedometer` reports a current cadence, and HealthKit has no running
+  cadence type).
+- The owner chose thirteen figures: also heart rate with its zone, average heart rate,
+  average pace, this split, the last split, energy, climb, stride and power.
 - Pace and cadence each show where they sit against the coach's goal; the goals are kept
   with the finished workout for the coach to read back (WP-156).
-- Without goals (none set, or the phone unreachable) the screen still shows all four.
+- Without goals (none set, or the phone unreachable) the screen still shows every figure.
 
 #### WP-158 · Strength with one-tap reps and sets
 **Depends on:** WP-155, WP-156.
@@ -1420,8 +1424,8 @@ workout. Not asked for; listed so the owner can keep or cut it.
 ### Open questions (decide before the affected WP)
 1. D18: glass capsule kept and made pose-aware, or system `TabView`? (WP-148)
 2. Runtimes: when to install, and when to bump the runner image. (WP-147, WP-155)
-3. Which watch models (Ultra, Series)? The minimum is watchOS 27, matching the iPhone
-   app (WP-155).
+3. ~~Which watch models?~~ **Decided:** the owner wears an Ultra 2 (49 mm), so that size
+   is checked first. The minimum is watchOS 27, matching the iPhone app. (WP-155)
 4. Running goals: the shape (a pace range? a cadence target?), whether the coach sets
    them for each run when asked or in the morning insight, and what happens off target —
    only the display, or a haptic too. (WP-156, WP-157)

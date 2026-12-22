@@ -7,6 +7,7 @@
 // from `ActivityDetailProvider`; `ActivityDetailContent` is the pure
 // rendering the snapshot tests pin.
 
+import CoreModel
 import Charts
 import MapKit
 import SwiftUI

@@ -4,18 +4,9 @@
 // that phase knows, so a screen can't read a heart rate with no workout
 // running, or a summary before one is saved.
 
+import CoreModel
 import Foundation
 import Observation
-
-/// A workout in progress.
-nonisolated public struct LiveWorkout: Equatable, Sendable {
-    public let sport: WorkoutSport
-    public internal(set) var clock: WorkoutClock
-    /// The latest reading, in beats per minute; nil until the first.
-    public internal(set) var heartRate: Double?
-    /// Kilocalories so far; nil until the first reading.
-    public internal(set) var activeEnergy: Double?
-}
 
 @Observable
 public final class WorkoutModel {
@@ -30,11 +21,14 @@ public final class WorkoutModel {
 
     public private(set) var phase: Phase = .choosing
 
+    /// The units figures are shown in; a split is one of its distances.
+    public let units: UnitPreferences
     private let makeRecorder: () -> any WorkoutRecorder
     @ObservationIgnored private var recorder: (any WorkoutRecorder)?
 
     /// `makeRecorder` is called once per workout.
-    public init(makeRecorder: @escaping () -> any WorkoutRecorder) {
+    public init(units: UnitPreferences, makeRecorder: @escaping () -> any WorkoutRecorder) {
+        self.units = units
         self.makeRecorder = makeRecorder
     }
 
@@ -99,18 +93,15 @@ public final class WorkoutModel {
     private func apply(_ event: WorkoutEvent, sport: WorkoutSport) {
         switch (event, phase) {
         case (.running(let date), .starting):
-            phase = .active(LiveWorkout(sport: sport, clock: WorkoutClock(startedAt: date)))
+            phase = .active(LiveWorkout(sport: sport, startedAt: date, splitLength: units.distance.meters))
         case (.running(let date), .active(var live)):
-            live.clock.resume(at: date)
+            live.resume(at: date)
             phase = .active(live)
         case (.paused(let date), .active(var live)):
-            live.clock.pause(at: date)
+            live.pause(at: date)
             phase = .active(live)
-        case (.heartRate(let rate), .active(var live)):
-            live.heartRate = rate
-            phase = .active(live)
-        case (.activeEnergy(let kilocalories), .active(var live)):
-            live.activeEnergy = kilocalories
+        case (.reading(let reading, let date), .active(var live)):
+            live.take(reading, at: date)
             phase = .active(live)
         default:
             // A report that arrives while the workout is being saved.

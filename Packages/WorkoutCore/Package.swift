@@ -14,9 +14,13 @@ let package = Package(
     products: [
         .library(name: "WorkoutCore", targets: ["WorkoutCore"]),
     ],
+    dependencies: [
+        .package(path: "../CoreModel"),
+    ],
     targets: [
         .target(
             name: "WorkoutCore",
+            dependencies: ["CoreModel"],
             swiftSettings: [
                 .defaultIsolation(MainActor.self),
                 .enableUpcomingFeature("NonisolatedNonsendingByDefault"),
@@ -25,7 +29,7 @@ let package = Package(
         ),
         .testTarget(
             name: "WorkoutCoreTests",
-            dependencies: ["WorkoutCore"],
+            dependencies: ["WorkoutCore", "CoreModel"],
             swiftSettings: [
                 .defaultIsolation(MainActor.self),
                 .enableUpcomingFeature("NonisolatedNonsendingByDefault"),

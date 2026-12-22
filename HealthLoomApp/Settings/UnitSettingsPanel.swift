@@ -3,6 +3,7 @@
 // WP-79: Settings' Units panel -- one segmented row per kind of
 // measurement, each bound to its own unit in `UnitSettings`.
 
+import CoreModel
 import SwiftUI
 
 struct UnitSettingsPanel: View {

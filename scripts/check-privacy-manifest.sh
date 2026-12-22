@@ -43,6 +43,6 @@ check_app() {
 }
 check_app HealthLoomApp/PrivacyInfo.xcprivacy HealthLoomApp Packages/CoreModel/Sources Packages/Secrets/Sources Packages/GoogleHealthClient/Sources Packages/SyncKit/Sources Packages/CoachKit/Sources
 # The watch app also compiles these two files of the iPhone app's (project.yml).
-check_app HealthLoomWatch/PrivacyInfo.xcprivacy HealthLoomWatch Packages/WorkoutCore/Sources HealthLoomApp/Today/Theme.swift HealthLoomApp/Shared/SilkscreenText.swift
+check_app HealthLoomWatch/PrivacyInfo.xcprivacy HealthLoomWatch Packages/WorkoutCore/Sources Packages/CoreModel/Sources HealthLoomApp/Today/Theme.swift HealthLoomApp/Shared/SilkscreenText.swift
 [ "$missing" -eq 0 ] || exit 1
 echo "==> every required-reason API category in use is declared in each app's privacy manifest"

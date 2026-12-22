@@ -232,7 +232,7 @@ Full suite (nightly):
 | PCC tier | available / offline / quota near-limit / quota exhausted (fallback to on-device) / entitlement missing |
 | Google account | personal with Fitbit Air; personal with Pixel Watch + Air (reconcile merge!); personal with no devices (empty data); Workspace (rejection) |
 | Dual-wear | Fitbit Air 24/7 + Apple Watch: watch workout (GPS run); pool swim; watch workout while phone left home (late HK arrival → retroactive cleanup); watch-off day (full Fitbit baseline); "Prefer Apple Watch" toggled off |
-| HealthLoom's watch app (D19) | on a real watch: a run and a strength session with the wrist down, paused by button and by the watch's own buttons, ended while paused; the workout on the iPhone as Apple Watch data, a run with its distance; Settings → delete, and whether it removes them |
+| HealthLoom's watch app (D19) | on a real watch (Ultra 2): an outdoor run showing cadence, climb, stride and heart rate zone, which the simulator lacks or makes up; pace steady enough to run by and not flickering to a dash; a flat run whose climb stays near 0; the watch taken off mid-run, whose heart rate turns to a dash; a run and a strength session with the wrist down, paused by button and by the watch's own buttons, ended while paused; the workout on the iPhone as Apple Watch data, a run with its distance; Settings → delete, and whether it removes them |
 | Sync conditions | fresh install; 1-year backfill (watch memory + quota); airplane mode mid-sync; app kill mid-backfill; background refresh overnight; token revoked server-side (re-consent) |
 | Time | time-zone change (travel simulation), DST transition week, day-boundary at midnight |
 | HealthKit | all granted; writes partially denied; permission revoked after first sync |
