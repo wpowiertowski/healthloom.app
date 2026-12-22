@@ -18,8 +18,8 @@ final class HealthKitWorkoutRecorder: WorkoutRecorder {
 
     private static let log = Logger(subsystem: "app.healthloom", category: "watch-workout")
     /// The live builder saves the watch's own readings with the workout, so
-    /// the workout is the only type HealthLoom writes.
-    private static let shareTypes: Set<HKSampleType> = [.workoutType()]
+    /// the workout and its route are all HealthLoom writes.
+    private static let shareTypes: Set<HKSampleType> = [.workoutType(), HKSeriesType.workoutRoute()]
     private static let readTypes: Set<HKObjectType> = [
         HKQuantityType(.heartRate),
         HKQuantityType(.activeEnergyBurned),
@@ -33,12 +33,15 @@ final class HealthKitWorkoutRecorder: WorkoutRecorder {
     private let events: AsyncStream<WorkoutEvent>
     private let relay: WorkoutEventRelay
     private let motion: MotionSensors
+    private let route: RouteRecorder
     private var recording: Recording?
 
     init() {
         let (events, continuation) = AsyncStream.makeStream(of: WorkoutEvent.self)
         self.events = events
-        relay = WorkoutEventRelay(continuation: continuation)
+        let periods = SharedRunningPeriods()
+        relay = WorkoutEventRelay(continuation: continuation, periods: periods)
+        route = RouteRecorder(periods: periods)
         motion = MotionSensors(continuation: continuation)
     }
 
@@ -51,6 +54,12 @@ final class HealthKitWorkoutRecorder: WorkoutRecorder {
         }
         guard store.authorizationStatus(for: .workoutType()) == .sharingAuthorized else {
             throw .healthAccessDenied
+        }
+        // Before the clock starts: on a first run the questions would
+        // otherwise cover it, one after the other.
+        if sport == .running {
+            await route.requestAccess()
+            await motion.requestAccess()
         }
 
         let configuration = sport.configuration
@@ -88,7 +97,13 @@ final class HealthKitWorkoutRecorder: WorkoutRecorder {
             throw .couldNotStart
         }
         recording = Recording(sport: sport, session: session, builder: builder)
-        if sport == .running { motion.start(at: start) }
+        if sport == .running {
+            motion.start(at: start)
+            // Refused in Health, a route would fail with every fix.
+            if store.authorizationStatus(for: HKSeriesType.workoutRoute()) == .sharingAuthorized {
+                route.start(store: store)
+            }
+        }
         return events
     }
 
@@ -100,6 +115,7 @@ final class HealthKitWorkoutRecorder: WorkoutRecorder {
         guard let recording else { return }
         self.recording = nil
         motion.stop()
+        route.discard()
         Self.discard(recording.session, recording.builder)
     }
 
@@ -116,11 +132,15 @@ final class HealthKitWorkoutRecorder: WorkoutRecorder {
         // its sensors on, and no other workout can start.
         defer { recording.session.end() }
         let builder = recording.builder
+        route.stop()
         do {
             try await builder.endCollection(at: end)
-            try await builder.finishWorkout()
+            if let workout = try await builder.finishWorkout() {
+                await route.save(with: workout)
+            }
         } catch {
             Self.log.error("workout not saved: \(error, privacy: .private)")
+            route.discard()
             throw .notSaved
         }
         return WorkoutSummary(
@@ -139,10 +159,12 @@ final class HealthKitWorkoutRecorder: WorkoutRecorder {
 /// HealthKit's callbacks, which arrive off the main actor, as stream events.
 nonisolated private final class WorkoutEventRelay: NSObject, HKWorkoutSessionDelegate, HKLiveWorkoutBuilderDelegate, Sendable {
     private let continuation: AsyncStream<WorkoutEvent>.Continuation
+    private let periods: SharedRunningPeriods
     private static let log = Logger(subsystem: "app.healthloom", category: "watch-workout")
 
-    init(continuation: AsyncStream<WorkoutEvent>.Continuation) {
+    init(continuation: AsyncStream<WorkoutEvent>.Continuation, periods: SharedRunningPeriods) {
         self.continuation = continuation
+        self.periods = periods
     }
 
     func workoutSession(
@@ -150,10 +172,15 @@ nonisolated private final class WorkoutEventRelay: NSObject, HKWorkoutSessionDel
         from fromState: HKWorkoutSessionState, date: Date
     ) {
         switch toState {
-        case .running: continuation.yield(.running(at: date))
-        case .paused: continuation.yield(.paused(at: date))
+        case .running:
+            periods.run(from: date)
+            continuation.yield(.running(at: date))
+        case .paused:
+            periods.stop(at: date)
+            continuation.yield(.paused(at: date))
         // `.ended` without `.stopped`: the system ended it.
         case .stopped, .ended:
+            periods.stop(at: date)
             continuation.yield(.stopped(at: date))
             continuation.finish()
         case .notStarted, .prepared: break

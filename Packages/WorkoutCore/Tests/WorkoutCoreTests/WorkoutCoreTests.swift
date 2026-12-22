@@ -30,9 +30,22 @@ private let us = Locale(identifier: "en_US")
         #expect(clock.elapsed(at: t0 + 120) == 60)
     }
 
-    // catches: a frame drawn for just before the start showing "-0:01".
+    // catches: a frame drawn for just before the start showing "-0:01", or a
+    // reading from long before a pause taking time off an earlier stretch.
     @Test func neverRunsBackwards() {
-        #expect(WorkoutClock(startedAt: t0).elapsed(at: t0 - 1) == 0)
+        var clock = WorkoutClock(startedAt: t0)
+        #expect(clock.elapsed(at: t0 - 1) == 0)
+        clock.pause(at: t0 + 60)
+        clock.resume(at: t0 + 100)
+        clock.pause(at: t0 + 110)
+        #expect(clock.elapsed(at: t0 + 50) == 60)
+    }
+
+    // catches: a pause dated before the start making the time negative.
+    @Test func aPauseBeforeTheStartCountsNothing() {
+        var clock = WorkoutClock(startedAt: t0)
+        clock.pause(at: t0 - 5)
+        #expect(clock.elapsed(at: t0 + 10) == 0)
     }
 }
 

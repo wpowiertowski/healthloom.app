@@ -1,6 +1,6 @@
 // WorkoutRecorder.swift
 //
-// The seam to HealthKit and the motion sensors (AGENTS.md §2: seams at I/O boundaries only). One
+// The seam to HealthKit, GPS and the motion sensors (AGENTS.md §2: seams at I/O boundaries only). One
 // recorder records one workout. It reports what the system says happened;
 // `WorkoutModel` never assumes a request took effect, because the wearer can
 // also pause with the watch's buttons and the system can stop a workout.
@@ -8,8 +8,8 @@
 import Foundation
 
 public protocol WorkoutRecorder: AnyObject {
-    /// Asks for Apple Health access if needed, starts the workout, and
-    /// returns its reports. The stream ends after `.stopped`.
+    /// Asks for Apple Health access if needed (and, for a run, location),
+    /// starts the workout, and returns its reports. The stream ends after `.stopped`.
     func start(_ sport: WorkoutSport) async throws(WorkoutFailure) -> AsyncStream<WorkoutEvent>
     func pause()
     func resume()

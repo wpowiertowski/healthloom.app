@@ -21,6 +21,14 @@ final class MotionSensors {
         self.continuation = continuation
     }
 
+    /// Asks for motion access if the wearer hasn't been asked, and gives them
+    /// time to answer. There is no request call: the first query asks.
+    func requestAccess() async {
+        guard CMPedometer.isCadenceAvailable(), CMPedometer.authorizationStatus() == .notDetermined else { return }
+        pedometer.queryPedometerData(from: .now, to: .now, withHandler: Self.ignore())
+        await wait(upTo: permissionLimit) { CMPedometer.authorizationStatus() != .notDetermined }
+    }
+
     func start(at date: Date) {
         if CMPedometer.isCadenceAvailable() {
             pedometer.startUpdates(from: date, withHandler: Self.cadenceHandler(continuation))
@@ -37,6 +45,8 @@ final class MotionSensors {
 
     // Built in nonisolated functions: Core Motion calls them on its own
     // queue, and a closure written in a main-actor method would trap there.
+
+    nonisolated private static func ignore() -> CMPedometerHandler { { _, _ in } }
 
     nonisolated private static func cadenceHandler(
         _ continuation: AsyncStream<WorkoutEvent>.Continuation

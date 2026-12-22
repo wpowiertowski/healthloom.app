@@ -70,7 +70,7 @@ Local Swift packages, dependency-ordered (each depends only on packages above it
 | `SyncKit` | Pull → map → resolve conflicts → write pipeline + scheduling. | `TypeMapper`, `WatchCoverageIndex`, `ConflictResolver`, `HealthKitWriter`, `actor SyncEngine`, `BackfillCoordinator`, `SyncScheduler` |
 | `CoachKit` | Model catalog over the `LanguageModel` protocol, prompt/knowledge/context layers, readiness. | `ModelCatalog`, `CoachSessionFactory`, `PromptManager`, `KnowledgeStore`, `ContextAssembler`, `ReadinessEngine`, `CoachOrchestrator` |
 | `WorkoutCore` | The watch app's workout logic: sports, phases, clock, splits, climb, formatting (D19). No HealthKit; depends on `CoreModel` for units. | `WorkoutModel`, `WorkoutRecorder`, `WorkoutClock` |
-| Watch app target `HealthLoomWatch` | The Apple Watch companion's screens, its HealthKit recorder and motion sensors (D19). Embedded in `HealthLoom`. | `WorkoutRootView`, `HealthKitWorkoutRecorder`, `MotionSensors` |
+| Watch app target `HealthLoomWatch` | The Apple Watch companion's screens, its HealthKit recorder, route recorder and motion sensors (D19). Embedded in `HealthLoom`. | `WorkoutRootView`, `HealthKitWorkoutRecorder`, `RouteRecorder`, `MotionSensors` |
 | App target `HealthLoom` | SwiftUI screens, app lifecycle, DI wiring, BGTask registration. | `TodayView`, `ActivitiesView`, `CoachView`, `YouView`, `SettingsView`, onboarding |
 
 Rules:
@@ -562,7 +562,7 @@ and no sync of our own. What HealthKit can't carry (the coach's goals for a run,
 will go over WatchConnectivity.
 
 - **Pure core, thin adapter.** `WorkoutCore` holds the logic and is tested on macOS with
-  the other packages. The watch target is screens plus `HealthKitWorkoutRecorder` and `MotionSensors`, so it
+  the other packages. The watch target is screens plus `HealthKitWorkoutRecorder`, `RouteRecorder` and `MotionSensors`, so it
   has no test bundle, and CI needs no watch simulator: the watchOS SDK in Xcode is enough
   to build it (checked with the runtime removed).
 - **The system's report is the truth.** A tap only asks. The clock pauses, resumes and
@@ -581,9 +581,19 @@ will go over WatchConnectivity.
   sensor that hasn't reported, or isn't there, shows a dash, never a zero.
 - **Units have one definition**, `CoreModel`'s `MeasurementUnits.swift`. The watch follows
   the region; the units chosen on the iPhone reach it with WP-156's connection.
-- **Least access.** It writes workouts only (the live builder attaches the watch's own
-  readings) and reads what it shows. A run also asks for motion access, for cadence and
-  climb.
+- **A route is an extra (WP-161).** A run's GPS fixes go into a route builder of
+  their own, attached once the workout is saved, and the iPhone's activity detail draws
+  the map. HealthKit suggests the workout builder's own route builder, but a failure there
+  loses the workout too.
+  Fixes from before the start, during a pause, or worse than 50 m are left out, judged by
+  each fix's own time: a suspended app gets them late, in a batch. Nothing about the route
+  holds up the run: with no permission, no signal or a failure, the run is recorded
+  without one. The watch app declares the
+  `location` background mode, so fixes keep coming with the wrist down.
+- **Least access.** It writes workouts and their routes (the live builder attaches the
+  watch's own readings) and reads what it shows. A run also asks for motion access, for
+  cadence and climb, and for location while in use, for the route. HealthLoom sends the
+  route nowhere, and the coach never reads routes.
 - **To confirm on a device:** whether Settings → delete (`HKSource.default()`, the iPhone
   app's source) also removes workouts the watch app saved.
 

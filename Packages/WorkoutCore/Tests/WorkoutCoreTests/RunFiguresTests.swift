@@ -75,6 +75,57 @@ private let us = Locale(identifier: "en_US")
         #expect(climb.climbed > 2)
     }
 
+    // catches: the top of every hill lost, which read twenty 5 m hills as 82 m.
+    @Test func rollingGroundAddsUp() {
+        var climb = ClimbTracker()
+        var now = t0
+        for _ in 0..<20 {
+            now = feed(&climb, from: now, seconds: 50) { Double($0) * 0.1 }
+            now = feed(&climb, from: now, seconds: 50) { 5 - Double($0) * 0.1 }
+        }
+        #expect((90...100).contains(climb.climbed))
+    }
+
+    /// The slow waver of air pressure on flat ground, within a metre.
+    private func waver(_ second: Int) -> Double { 0.9 * sin(Double(second) * 2 * .pi / 70) }
+
+    // catches: pressure drift counted as climbing on a flat run, from the
+    // start or once a real rise has been counted, with stops on the way.
+    @Test func flatGroundStaysFlatAfterAHillAndStops() {
+        var flat = ClimbTracker()
+        feed(&flat, from: t0, seconds: 3600, waver)
+        #expect(flat.climbed == 0)
+
+        var climb = ClimbTracker()
+        var now = feed(&climb, from: t0, seconds: 60) { Double($0) * 0.05 }
+        now = feed(&climb, from: now, seconds: 3600) { 3 + waver($0) }
+        #expect(climb.climbed < 5)
+        for _ in 0..<20 {
+            climb.rebase()
+            now = feed(&climb, from: now, seconds: 120) { 3 + waver($0) }
+        }
+        #expect(climb.climbed < 5)
+    }
+
+    // catches: a small dip on the way up ending the climb, which costs the
+    // next two metres.
+    @Test func aDipDoesNotEndAClimb() {
+        var climb = ClimbTracker()
+        var now = t0
+        for altitude in [0.0, 5, 4, 6.5] { now = feed(&climb, from: now, seconds: 20) { _ in altitude } }
+        #expect(abs(climb.climbed - 6.5) < 0.3)
+    }
+
+    // catches: a lift taken during a pause on a hill counted as climbing.
+    @Test func aLiftDuringAPauseOnAHillIsLeftOut() {
+        var climb = ClimbTracker()
+        let paused = feed(&climb, from: t0, seconds: 100) { Double($0) * 0.1 }
+        let before = climb.climbed
+        climb.rebase()
+        feed(&climb, from: paused, seconds: 60) { _ in 50 }
+        #expect(climb.climbed == before)
+    }
+
     // catches: a climb during a pause counted as part of the run, directly
     // or through the altitudes averaged from before it.
     @Test func heightGainedWhileAwayIsLeftOut() {
@@ -197,6 +248,43 @@ private let us = Locale(identifier: "en_US")
         live.resume(at: t0 + 40)
         for second in 41...60 { live.take(.altitude(40), at: t0 + Double(second)) }
         #expect(live.climbed == 0)
+    }
+}
+
+@Suite struct RoutePointTests {
+    /// Ran from 0 to 100 s, paused, ran from 200 to 300 s, ended.
+    private var periods: RunningPeriods {
+        var periods = RunningPeriods()
+        periods.run(from: t0)
+        periods.stop(at: t0 + 100)
+        periods.run(from: t0 + 200)
+        periods.stop(at: t0 + 300)
+        return periods
+    }
+
+    // catches: a route that opens with a line from wherever the watch last
+    // had a fix, takes in the walk during a pause or the way home, or loses
+    // the stretch before a pause -- fixes can arrive after any of these.
+    @Test(arguments: [
+        (-1.0, false), (0, true), (99, true), (150, false), (200, true), (299, true), (301, false),
+    ]) func aFixIsJudgedByItsOwnTime(offset: TimeInterval, belongs: Bool) {
+        #expect(RoutePoint(date: t0 + offset, horizontalAccuracy: 5).belongs(to: periods) == belongs)
+    }
+
+    // catches: a route that zigzags on fixes good to a kilometre.
+    @Test(arguments: [(0.0, true), (50, true), (50.1, false), (-1, false)])
+    func roughFixesAreLeftOut(accuracy: Double, belongs: Bool) {
+        #expect(RoutePoint(date: t0 + 10, horizontalAccuracy: accuracy).belongs(to: periods) == belongs)
+    }
+
+    // catches: no route at all until the first pause, or a repeated "running"
+    // report cutting off the route's start.
+    @Test func aRunUnderWayTakesFixes() {
+        var periods = RunningPeriods()
+        #expect(!RoutePoint(date: t0, horizontalAccuracy: 5).belongs(to: periods))
+        periods.run(from: t0)
+        periods.run(from: t0 + 50)
+        #expect(RoutePoint(date: t0 + 10, horizontalAccuracy: 5).belongs(to: periods))
     }
 }
 
