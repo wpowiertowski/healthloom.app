@@ -1,0 +1,70 @@
+// WorkoutRecorder.swift
+//
+// The seam to HealthKit (AGENTS.md §2: seams at I/O boundaries only). One
+// recorder records one workout. It reports what the system says happened;
+// `WorkoutModel` never assumes a request took effect, because the wearer can
+// also pause with the watch's buttons and the system can stop a workout.
+
+import Foundation
+
+public protocol WorkoutRecorder: AnyObject {
+    /// Asks for Apple Health access if needed, starts the workout, and
+    /// returns its reports. The stream ends after `.stopped`.
+    func start(_ sport: WorkoutSport) async throws(WorkoutFailure) -> AsyncStream<WorkoutEvent>
+    func pause()
+    func resume()
+    /// Stops the workout; `.stopped` follows on the stream.
+    func stop()
+    /// Saves the stopped workout to Apple Health.
+    func save(endedAt end: Date) async throws(WorkoutFailure) -> WorkoutSummary
+    /// Ends the session and saves nothing: the workout never got going.
+    func discard()
+}
+
+nonisolated public enum WorkoutEvent: Equatable, Sendable {
+    /// The workout started or resumed.
+    case running(at: Date)
+    case paused(at: Date)
+    /// Beats per minute.
+    case heartRate(Double)
+    /// Kilocalories so far.
+    case activeEnergy(Double)
+    /// The workout is over, whoever ended it.
+    case stopped(at: Date)
+}
+
+/// A finished workout's figures, as saved.
+nonisolated public struct WorkoutSummary: Equatable, Sendable {
+    public let sport: WorkoutSport
+    public let duration: TimeInterval
+    /// Beats per minute; nil when the watch read none.
+    public let averageHeartRate: Double?
+    /// Kilocalories; nil when the watch recorded none.
+    public let activeEnergy: Double?
+
+    public init(sport: WorkoutSport, duration: TimeInterval, averageHeartRate: Double?, activeEnergy: Double?) {
+        self.sport = sport
+        self.duration = duration
+        self.averageHeartRate = averageHeartRate
+        self.activeEnergy = activeEnergy
+    }
+}
+
+/// Why a workout didn't start or wasn't saved. It carries no system error
+/// text: the recorder logs that privately.
+nonisolated public enum WorkoutFailure: Error, Equatable, Sendable {
+    case healthAccessDenied
+    case couldNotStart
+    case notSaved
+
+    public var message: String {
+        switch self {
+        case .healthAccessDenied:
+            "HealthLoom can't save workouts. On your iPhone, open Health, tap your picture, then Apps, and allow HealthLoom to write workouts."
+        case .couldNotStart:
+            "The workout didn't start. Try again."
+        case .notSaved:
+            "This workout couldn't be saved to Apple Health."
+        }
+    }
+}

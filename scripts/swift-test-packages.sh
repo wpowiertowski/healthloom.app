@@ -14,7 +14,7 @@
 
 set -uo pipefail
 
-PACKAGES=(CoreModel Secrets GoogleHealthClient SyncKit CoachKit)
+PACKAGES=(CoreModel Secrets GoogleHealthClient SyncKit CoachKit WorkoutCore)
 
 if [ "${1:-}" = --list ]; then
     printf '%s\n' "${PACKAGES[@]}"

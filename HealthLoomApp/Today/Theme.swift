@@ -188,10 +188,17 @@ enum Theme {
     /// any thread -- exactly the reasoning HealthLoomApp.swift documents for
     /// nesting the `BGTaskScheduler` launch handler inside a `nonisolated`
     /// function rather than relying on inference.
+    ///
+    /// watchOS has no light appearance and no dynamic provider, so the watch
+    /// app (D19), which compiles this file too, takes the dark value.
     nonisolated private static func dynamic(light: UInt32, dark: UInt32) -> Color {
+        #if os(watchOS)
+        Color(uiColor: UIColor(hex: dark))
+        #else
         Color(uiColor: UIColor { traits in
             traits.userInterfaceStyle == .dark ? UIColor(hex: dark) : UIColor(hex: light)
         })
+        #endif
     }
 }
 

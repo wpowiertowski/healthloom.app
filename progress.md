@@ -10479,3 +10479,41 @@ training and indoor swimming. Plan only: no runtimes installed yet (owner).
 - Re-review: F1–F9 verified. N1: the split-view-in-a-stack limit is *to confirm*; N2:
   WatchConnectivity also carries today's readiness if WP-160 is kept; N3: the PR title
   carries the new range; N4: WP-156 is a work package on CoachKit, not a new package.
+
+## WP-155 — Apple Watch app: target, build policy, data path
+
+The first watch build (architecture.md D19). It records a run or a strength session with
+time, heart rate and active energy, pauses, resumes, ends, and saves to Apple Health.
+
+- **`Packages/WorkoutCore`:** `WorkoutModel` (phases from choosing to summary), the
+  `WorkoutRecorder` seam, `WorkoutClock`, `WorkoutFormat`. 13 tests, all functional.
+- **`HealthLoomWatch`:** the screens and `HealthKitWorkoutRecorder`. Bundle ID
+  `app.healthloom.watchkitapp`, watchOS 27, embedded in the iPhone app.
+- **Shared, not copied:** `Theme.swift`, `SilkscreenText` (now its own file), the fonts and
+  the app icon, whose bundle already had the watch's circle.
+- **Guards cover the watch app:** the source guards, display name, bundle ID and privacy
+  manifest checks. The bundle ID check is now a whole-line match; the watch's ID would
+  have satisfied the old one for the iPhone app's.
+- **CI needs no watchOS runtime.** With it removed, the scheme built from an empty
+  DerivedData for the pinned iPhone simulator and for `generic/platform=iOS`.
+- **Checked on a simulator** (Series 12 46 mm, watchOS 27.2, paired with the pinned
+  iPhone model) with a throwaway UI test: Health prompt, start, live figures, pause (clock
+  held still), resume, end, saved summary. It found the controls page showing beside the
+  figures (margin on the `TabView`), fixed.
+- **Not checked:** a real watch, and signing the watch app for one.
+- **Not here:** pool swimming joins the sport list in WP-159, since a swim needs its pool
+  length first. Picking up a running workout after the watch app is killed
+  (`recoverActiveWorkoutSession`) is still to do, before the sport screens ship.
+- **Review fixes (`reviews/wp-155-review.md`):**
+  - F1: a session that stops before it ever ran is discarded and reported as not started,
+    not saved as an empty workout.
+  - F2: a session failure is only logged. The state change that follows it stops the
+    workout, with the date it really ended. Re-review R1: a session refused before it ran
+    may never change state, so there the failure itself ends it, and it is discarded.
+  - F3: ending while paused checked on the simulator: it saves, and the summary (0:08)
+    leaves out the pause it ended in.
+  - F4: no read access to workouts; distance stays, and its reason is stated.
+  - F5: the display name check requires both apps' entries.
+  - F6: tests for leaving a summary, `done()` during a workout, and repeated pause or
+    resume taps; a time limit, so a stuck workout fails instead of hanging.
+  - F7: README, plan and test-plan name the watch app.

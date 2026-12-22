@@ -69,6 +69,8 @@ Local Swift packages, dependency-ordered (each depends only on packages above it
 | `GoogleHealthClient` | OAuth (PKCE) + typed REST client for `health.googleapis.com/v4/`. | `actor GoogleAuthManager`, `GoogleHealthClient`, `GoogleDataPoint` |
 | `SyncKit` | Pull → map → resolve conflicts → write pipeline + scheduling. | `TypeMapper`, `WatchCoverageIndex`, `ConflictResolver`, `HealthKitWriter`, `actor SyncEngine`, `BackfillCoordinator`, `SyncScheduler` |
 | `CoachKit` | Model catalog over the `LanguageModel` protocol, prompt/knowledge/context layers, readiness. | `ModelCatalog`, `CoachSessionFactory`, `PromptManager`, `KnowledgeStore`, `ContextAssembler`, `ReadinessEngine`, `CoachOrchestrator` |
+| `WorkoutCore` | The watch app's workout logic: sports, phases, clock, formatting (D19). No HealthKit; depends on nothing above. | `WorkoutModel`, `WorkoutRecorder`, `WorkoutClock` |
+| Watch app target `HealthLoomWatch` | The Apple Watch companion's screens and its HealthKit recorder (D19). Embedded in `HealthLoom`. | `WorkoutRootView`, `HealthKitWorkoutRecorder` |
 | App target `HealthLoom` | SwiftUI screens, app lifecycle, DI wiring, BGTask registration. | `TodayView`, `ActivitiesView`, `CoachView`, `YouView`, `SettingsView`, onboarding |
 
 Rules:
@@ -550,6 +552,32 @@ WP-91 purge queries every turn).
 `CloudSyncCopy` is the one definition of what Settings says — cause, CloudKit error code,
 and that local data is safe — and the raw description goes to the unified log
 (`app.healthloom` / `cloudsync`, description `.private`).
+
+**D19 — The watch app records into Apple Health and keeps nothing itself.** *(WP-155; D18
+is reserved for the iPhone Duo shell, WP-148.)* `HealthLoomWatch` runs one
+`HKWorkoutSession` with its live builder and saves the workout to Apple Health. The iPhone
+app reads it from there like any Apple Watch workout: it carries no import ID, so D13
+already gives it priority and import clean-up never touches it. There is no second store
+and no sync of our own. What HealthKit can't carry (the coach's goals for a run, WP-156)
+will go over WatchConnectivity.
+
+- **Pure core, thin adapter.** `WorkoutCore` holds the logic and is tested on macOS with
+  the other packages. The watch target is screens plus `HealthKitWorkoutRecorder`, so it
+  has no test bundle, and CI needs no watch simulator: the watchOS SDK in Xcode is enough
+  to build it (checked with the runtime removed).
+- **The system's report is the truth.** A tap only asks. The clock pauses, resumes and
+  stops on the session's own report and date, because the wearer can pause with the
+  watch's buttons and the system can end a workout. Every way a workout ends is saved.
+- **One build, one policy.** The iPhone app embeds the watch app, so each build of the
+  `HealthLoom` scheme builds both under the same flags and the same log check.
+- **One design system (D16).** The watch compiles the iPhone app's `Theme` and
+  `SilkscreenText`. It has no light appearance, so tokens take their dark value, on black.
+  Screens are dense (owner): title on the clock's line, figures two to a row.
+- **Least access.** It writes workouts only (the live builder attaches the watch's own
+  readings) and reads what it shows, plus distance, so a run is saved with it (to
+  confirm on a device).
+- **To confirm on a device:** whether Settings → delete (`HKSource.default()`, the iPhone
+  app's source) also removes workouts the watch app saved.
 
 ## 5. Data flow summaries
 
