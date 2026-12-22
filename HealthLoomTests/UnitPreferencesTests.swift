@@ -3,6 +3,7 @@
 // WP-79: per-measurement units -- region defaults, choices that persist one
 // kind at a time, and unchosen kinds that keep following the region.
 
+import CoreModel
 import Foundation
 import Testing
 @testable import HealthLoom

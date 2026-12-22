@@ -262,8 +262,8 @@ targets:
       # it too, under the same flags and the same log check.
       - target: HealthLoomWatch
 
-  # WP-155 (architecture.md D19): the Apple Watch companion. Screens and a
-  # thin HealthKit recorder only; its logic is Packages/WorkoutCore, which
+  # WP-155 (architecture.md D19): the Apple Watch companion. Screens and
+  # thin HealthKit and motion adapters only; its logic is Packages/WorkoutCore, which
   # `swift test` covers on macOS, so it has no test bundle of its own.
   HealthLoomWatch:
     type: application
@@ -311,8 +311,12 @@ targets:
           - IBMPlexMono-Medium.ttf
           - IBMPlexMono-SemiBold.ttf
         NSHealthShareUsageDescription: >-
-          HealthLoom reads your heart rate, active energy and distance during
-          a workout, to show them on your watch and save them with it.
+          HealthLoom reads your heart rate, active energy, distance, running
+          speed, running power and stride length during a workout, to show
+          them on your watch and save them with it.
+        NSMotionUsageDescription: >-
+          HealthLoom uses your watch's motion sensors during a run to show
+          your cadence and how far you have climbed.
         NSHealthUpdateUsageDescription: >-
           HealthLoom saves the workouts you record on your watch to Apple
           Health.
@@ -321,6 +325,7 @@ targets:
       properties:
         com.apple.developer.healthkit: true
     dependencies:
+      - package: CoreModel
       - package: WorkoutCore
 
   HealthLoomTests:

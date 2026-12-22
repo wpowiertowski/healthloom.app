@@ -4,6 +4,7 @@
 // legible from XS through the largest accessibility size (it stacks when
 // the segmented picker no longer fits beside the label).
 
+import CoreModel
 import SwiftUI
 import SyncKit
 import Testing

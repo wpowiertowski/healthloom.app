@@ -20,24 +20,26 @@ final class HealthKitWorkoutRecorder: WorkoutRecorder {
     /// The live builder saves the watch's own readings with the workout, so
     /// the workout is the only type HealthLoom writes.
     private static let shareTypes: Set<HKSampleType> = [.workoutType()]
-    /// Distance isn't shown yet (WP-157). It is asked for so that a run is
-    /// saved with it; whether the live builder needs that is to be confirmed
-    /// on a watch (test-plan.md §7).
     private static let readTypes: Set<HKObjectType> = [
         HKQuantityType(.heartRate),
         HKQuantityType(.activeEnergyBurned),
         HKQuantityType(.distanceWalkingRunning),
+        HKQuantityType(.runningSpeed),
+        HKQuantityType(.runningPower),
+        HKQuantityType(.runningStrideLength),
     ]
 
     private let store = HKHealthStore()
     private let events: AsyncStream<WorkoutEvent>
     private let relay: WorkoutEventRelay
+    private let motion: MotionSensors
     private var recording: Recording?
 
     init() {
         let (events, continuation) = AsyncStream.makeStream(of: WorkoutEvent.self)
         self.events = events
         relay = WorkoutEventRelay(continuation: continuation)
+        motion = MotionSensors(continuation: continuation)
     }
 
     func start(_ sport: WorkoutSport) async throws(WorkoutFailure) -> AsyncStream<WorkoutEvent> {
@@ -60,7 +62,19 @@ final class HealthKitWorkoutRecorder: WorkoutRecorder {
             throw .couldNotStart
         }
         let builder = session.associatedWorkoutBuilder()
-        builder.dataSource = HKLiveWorkoutDataSource(healthStore: store, workoutConfiguration: configuration)
+        let dataSource = HKLiveWorkoutDataSource(healthStore: store, workoutConfiguration: configuration)
+        if sport == .running {
+            // Asked for by name: the header doesn't say which running
+            // figures a configuration turns on by default.
+            // Only those still off: turning one on again would replace the
+            // filter the system set for it.
+            for identifier in [HKQuantityTypeIdentifier.runningSpeed, .runningPower, .runningStrideLength] {
+                let type = HKQuantityType(identifier)
+                guard !dataSource.typesToCollect.contains(type) else { continue }
+                dataSource.enableCollection(for: type, predicate: nil)
+            }
+        }
+        builder.dataSource = dataSource
         session.delegate = relay
         builder.delegate = relay
 
@@ -74,6 +88,7 @@ final class HealthKitWorkoutRecorder: WorkoutRecorder {
             throw .couldNotStart
         }
         recording = Recording(sport: sport, session: session, builder: builder)
+        if sport == .running { motion.start(at: start) }
         return events
     }
 
@@ -84,6 +99,7 @@ final class HealthKitWorkoutRecorder: WorkoutRecorder {
     func discard() {
         guard let recording else { return }
         self.recording = nil
+        motion.stop()
         Self.discard(recording.session, recording.builder)
     }
 
@@ -95,6 +111,7 @@ final class HealthKitWorkoutRecorder: WorkoutRecorder {
     func save(endedAt end: Date) async throws(WorkoutFailure) -> WorkoutSummary {
         guard let recording else { throw .notSaved }
         self.recording = nil
+        motion.stop()
         // Last, and on failure too: until the session ends the watch keeps
         // its sensors on, and no other workout can start.
         defer { recording.session.end() }
@@ -112,7 +129,9 @@ final class HealthKitWorkoutRecorder: WorkoutRecorder {
             averageHeartRate: builder.statistics(for: HKQuantityType(.heartRate))?
                 .averageQuantity()?.doubleValue(for: .beatsPerMinute),
             activeEnergy: builder.statistics(for: HKQuantityType(.activeEnergyBurned))?
-                .sumQuantity()?.doubleValue(for: .kilocalorie())
+                .sumQuantity()?.doubleValue(for: .kilocalorie()),
+            distance: builder.statistics(for: HKQuantityType(.distanceWalkingRunning))?
+                .sumQuantity()?.doubleValue(for: .meter())
         )
     }
 }
@@ -153,16 +172,46 @@ nonisolated private final class WorkoutEventRelay: NSObject, HKWorkoutSessionDel
     }
 
     func workoutBuilder(_ workoutBuilder: HKLiveWorkoutBuilder, didCollectDataOf collectedTypes: Set<HKSampleType>) {
-        let heartRate = HKQuantityType(.heartRate)
-        if collectedTypes.contains(heartRate),
-           let latest = workoutBuilder.statistics(for: heartRate)?.mostRecentQuantity() {
-            continuation.yield(.heartRate(latest.doubleValue(for: .beatsPerMinute)))
+        for case let type as HKQuantityType in collectedTypes {
+            guard let statistics = workoutBuilder.statistics(for: type) else { continue }
+            let latest = statistics.mostRecentQuantity()
+            let total = statistics.sumQuantity()
+            switch type {
+            case HKQuantityType(.heartRate):
+                report(latest, in: .beatsPerMinute) { .heartRate($0) }
+                report(statistics.averageQuantity(), in: .beatsPerMinute) { .averageHeartRate($0) }
+            case HKQuantityType(.activeEnergyBurned):
+                report(total, in: .kilocalorie()) { .activeEnergy($0) }
+            case HKQuantityType(.distanceWalkingRunning):
+                // Dated by its last sample, which can be seconds old: splits
+                // are timed from it.
+                report(total, in: .meter(), at: statistics.mostRecentQuantityDateInterval()?.end ?? .now) { .distance($0) }
+            case HKQuantityType(.runningSpeed):
+                report(latest, in: .meter().unitDivided(by: .second())) { .speed($0) }
+            case HKQuantityType(.runningPower):
+                report(latest, in: .watt()) { .power($0) }
+            case HKQuantityType(.runningStrideLength):
+                report(latest, in: .meter()) { .strideLength($0) }
+            default:
+                break
+            }
         }
-        let energy = HKQuantityType(.activeEnergyBurned)
-        if collectedTypes.contains(energy),
-           let total = workoutBuilder.statistics(for: energy)?.sumQuantity() {
-            continuation.yield(.activeEnergy(total.doubleValue(for: .kilocalorie())))
-        }
+    }
+
+    func workoutBuilder(_ workoutBuilder: HKLiveWorkoutBuilder, didUpdateWorkoutZone zoneUpdate: HKLiveWorkoutZoneUpdate) {
+        guard let zone = zoneUpdate.currentZoneDuration?.zone,
+              zoneUpdate.zoneGroup?.configuration.quantityType == HKQuantityType(.heartRate)
+        else { return }
+        // HealthKit counts zones from 0; everyone else, Apple's Workout app
+        // included, from 1.
+        continuation.yield(.reading(.heartRateZone(zone.index + 1), at: .now))
+    }
+
+    private func report(
+        _ quantity: HKQuantity?, in unit: HKUnit, at date: Date = .now, as reading: (Double) -> WorkoutReading
+    ) {
+        guard let quantity else { return }
+        continuation.yield(.reading(reading(quantity.doubleValue(for: unit)), at: date))
     }
 
     func workoutBuilderDidCollectEvent(_ workoutBuilder: HKLiveWorkoutBuilder) {}

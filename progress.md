@@ -10517,3 +10517,41 @@ time, heart rate and active energy, pauses, resumes, ends, and saves to Apple He
   - F6: tests for leaving a summary, `done()` during a workout, and repeated pause or
     resume taps; a time limit, so a stuck workout fails instead of hanging.
   - F7: README, plan and test-plan name the watch app.
+
+## WP-157 — The run screen: thirteen figures (first step, no goals)
+
+The owner chose the denser of two mock-ups ("the denser 13-figure run screen").
+
+- **On screen:** time (on the clock's line), distance, heart rate with zone, pace, cadence;
+  then small: average pace, this split, last split, average heart rate, energy, climb,
+  stride, power. Splits are labelled by number ("km 6", "km 5"). All thirteen fit a 49 mm
+  Ultra 2; 42 mm and 40 mm watches show the first nine.
+- **Differs from the mock-up:** a third small row would have run into the Ultra's corners,
+  so time moved to the clock's line and the small figures sit four to a row.
+- **`WorkoutCore`:** `LiveWorkout` takes one `WorkoutReading` at a time; `SplitTracker` times
+  a split from where it was crossed; `ClimbTracker` averages out barometer noise; and
+  `RollingReading` averages ten seconds and goes out of date. 34 tests.
+- **`MotionSensors`:** cadence and altitude, which HealthKit doesn't report live.
+- **Units** moved from the iPhone app to `CoreModel` (`MeasurementUnits.swift`).
+- **The run's summary** adds distance and average pace.
+- **Heart rate zones are the wearer's own**, from HealthKit (new in watchOS 27). HealthKit
+  counts them from 0; the screen shows them from 1.
+- **Checked on an Ultra 2 simulator** with a throwaway UI test: a real run with live
+  distance, pace, power, splits and heart rate, and live zones with a temporary zone setup.
+  The simulator has no cadence or altitude, and it stores strides of about 73 metres, so
+  those three wait for a real watch (test-plan.md §7).
+- **Still to do for running:** the coach's goals (WP-156), and the route. A run recorded
+  here has no map yet; that needs location access and a route builder.
+- **Review fixes (`reviews/wp-157-review.md`):**
+  - F1: heart rate and its zone turn to a dash after 30 seconds without a reading.
+  - F2, F11: very large text scrolls; a paused run shows the pause symbol, as the word
+    pushed the clock off a 40 mm watch after an hour.
+  - F3: a test for every reading reaching its own figure, and tests for the other mutants
+    the review found uncaught.
+  - F4, F5, F10: average pace is taken at the last distance report; a sample that arrives
+    after a pause keeps its own time; the summary shares the live screen's pace rule.
+  - F6: distance rounds down, so "5.00" means five kilometres are run.
+  - F7: altitude is averaged before a rise counts; the threshold still needs a real watch.
+  - F9: collection is turned on only for types the system left off.
+  - F8, F12, F13: docs, spoken units and "No reading", narrower access, `CoreModel` listed
+    as the watch app's dependency.

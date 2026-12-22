@@ -11,6 +11,7 @@
 // longest listed session, its colour the activity's family), then badges
 // for what the workout actually recorded.
 
+import CoreModel
 import SwiftUI
 
 struct ActivityRow: View {

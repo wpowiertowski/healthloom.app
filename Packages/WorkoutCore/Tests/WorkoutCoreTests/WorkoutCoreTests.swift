@@ -1,5 +1,6 @@
 // WorkoutCoreTests.swift (WP-155)
 
+import CoreModel
 import Foundation
 import Testing
 @testable import WorkoutCore
@@ -53,7 +54,7 @@ private let us = Locale(identifier: "en_US")
 /// Behaves as HealthKit does: a request takes effect only when `report`
 /// says so, and stopping reports `.stopped`.
 private final class FakeRecorder: WorkoutRecorder {
-    let summary = WorkoutSummary(sport: .running, duration: 90, averageHeartRate: 140, activeEnergy: 20)
+    let summary = WorkoutSummary(sport: .running, duration: 90, averageHeartRate: 140, activeEnergy: 20, distance: 300)
     var startFailure: WorkoutFailure?
     var saveFailure: WorkoutFailure?
     private(set) var requests: [String] = []
@@ -97,7 +98,7 @@ private final class FakeRecorder: WorkoutRecorder {
 
     init() {
         let recorder = recorder
-        model = WorkoutModel { recorder }
+        model = WorkoutModel(units: .metric) { recorder }
     }
 
     /// Lets the model take in everything reported so far.
@@ -156,11 +157,11 @@ private final class FakeRecorder: WorkoutRecorder {
     // catches: a pause, or one reading arriving, wiping another off the screen.
     @Test func readingsSurviveAPause() async {
         let run = await startRun()
-        recorder.report(.heartRate(141))
-        recorder.report(.activeEnergy(12))
+        recorder.report(.reading(.heartRate(141), at: t0 + 5))
+        recorder.report(.reading(.activeEnergy(12), at: t0 + 6))
         recorder.report(.paused(at: t0 + 10))
         await settle { live?.clock.isPaused == true }
-        #expect(live?.heartRate == 141)
+        #expect(live?.heartRate(at: t0 + 11) == 141)
         #expect(live?.activeEnergy == 12)
         model.end()
         await finish(run)
@@ -226,5 +227,26 @@ private final class FakeRecorder: WorkoutRecorder {
         model.end()
         await finish(run)
         #expect(model.phase == .failed(.notSaved))
+    }
+
+    // catches: kilometre splits for someone who runs in miles.
+    @Test func splitsFollowTheUnit() async {
+        for (units, number) in [(UnitPreferences.metric, 2), (.imperial, 1)] {
+            let recorder = FakeRecorder()
+            let model = WorkoutModel(units: units) { recorder }
+            let run = Task { await model.run(.running) }
+            recorder.report(.running(at: t0))
+            recorder.report(.reading(.distance(1000), at: t0 + 300))
+            recorder.report(.reading(.distance(1500), at: t0 + 400))
+            var live: LiveWorkout?
+            for _ in 0..<1000 where live?.distance != 1500 {
+                if case .active(let now) = model.phase { live = now }
+                await Task.yield()
+            }
+            #expect(live?.splits.number == number)
+            if units == .metric { #expect(live?.splits.last == 300) } // timed by the reading's date
+            model.end()
+            await finish(run)
+        }
     }
 }

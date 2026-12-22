@@ -10,6 +10,7 @@
 // Each answer is bounded (splits and buckets are capped), so it fits the
 // on-device model's context; a larger model asks for more by calling again.
 
+import CoreModel
 import CoachKit
 import Foundation
 

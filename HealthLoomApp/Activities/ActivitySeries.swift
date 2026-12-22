@@ -8,6 +8,7 @@
 // window clipping, device lines, running totals, thinning, the headline
 // figures -- is plain-value logic the unit tests drive directly.
 
+import CoreModel
 import CoreLocation
 import Foundation
 import SyncKit

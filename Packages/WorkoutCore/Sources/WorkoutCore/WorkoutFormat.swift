@@ -2,6 +2,7 @@
 //
 // How the watch app writes its figures.
 
+import CoreModel
 import Foundation
 
 nonisolated public enum WorkoutFormat {
@@ -16,7 +17,39 @@ nonisolated public enum WorkoutFormat {
     /// A reading as a whole number (beats per minute, kilocalories), or a
     /// dash before the first one.
     public static func whole(_ reading: Double?, locale: Locale = .current) -> String {
-        guard let reading else { return "--" }
-        return reading.formatted(.number.precision(.fractionLength(0)).locale(locale))
+        guard let reading else { return noReading }
+        return number(reading, fractionDigits: 0, locale: locale)
+    }
+
+    /// Distance in the user's unit, two decimals, rounded down: "5.00" means
+    /// the five kilometres are run.
+    public static func distance(meters: Double?, unit: DistanceUnit, locale: Locale = .current) -> String {
+        guard let meters else { return noReading }
+        // The nudge keeps an exact 4.35 from landing on 4.34999.
+        let hundredths = (meters / unit.meters * 100 + 1e-6).rounded(.down)
+        return number(hundredths / 100, fractionDigits: 2, locale: locale)
+    }
+
+    /// Two decimals, for a stride length.
+    public static func hundredths(_ reading: Double?, locale: Locale = .current) -> String {
+        guard let reading else { return noReading }
+        return number(reading, fractionDigits: 2, locale: locale)
+    }
+
+    /// Time per kilometre or mile, "5:31". A dash before there is a speed,
+    /// and when standing: slower than `slowestSpeed` isn't a pace.
+    public static func pace(metersPerSecond speed: Double?, unit: DistanceUnit, locale: Locale = .current) -> String {
+        guard let speed, speed >= slowestSpeed else { return noReading }
+        // Rounded, unlike elapsed time: a pace is a measurement.
+        return elapsed((unit.meters / speed).rounded(), locale: locale)
+    }
+
+    /// Metres per second; about 33 minutes per kilometre.
+    static let slowestSpeed = 0.5
+    /// Shown where there is no reading.
+    public static let noReading = "--"
+
+    private static func number(_ value: Double, fractionDigits: Int, locale: Locale) -> String {
+        value.formatted(.number.precision(.fractionLength(fractionDigits)).locale(locale))
     }
 }

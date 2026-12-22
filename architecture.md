@@ -69,8 +69,8 @@ Local Swift packages, dependency-ordered (each depends only on packages above it
 | `GoogleHealthClient` | OAuth (PKCE) + typed REST client for `health.googleapis.com/v4/`. | `actor GoogleAuthManager`, `GoogleHealthClient`, `GoogleDataPoint` |
 | `SyncKit` | Pull → map → resolve conflicts → write pipeline + scheduling. | `TypeMapper`, `WatchCoverageIndex`, `ConflictResolver`, `HealthKitWriter`, `actor SyncEngine`, `BackfillCoordinator`, `SyncScheduler` |
 | `CoachKit` | Model catalog over the `LanguageModel` protocol, prompt/knowledge/context layers, readiness. | `ModelCatalog`, `CoachSessionFactory`, `PromptManager`, `KnowledgeStore`, `ContextAssembler`, `ReadinessEngine`, `CoachOrchestrator` |
-| `WorkoutCore` | The watch app's workout logic: sports, phases, clock, formatting (D19). No HealthKit; depends on nothing above. | `WorkoutModel`, `WorkoutRecorder`, `WorkoutClock` |
-| Watch app target `HealthLoomWatch` | The Apple Watch companion's screens and its HealthKit recorder (D19). Embedded in `HealthLoom`. | `WorkoutRootView`, `HealthKitWorkoutRecorder` |
+| `WorkoutCore` | The watch app's workout logic: sports, phases, clock, splits, climb, formatting (D19). No HealthKit; depends on `CoreModel` for units. | `WorkoutModel`, `WorkoutRecorder`, `WorkoutClock` |
+| Watch app target `HealthLoomWatch` | The Apple Watch companion's screens, its HealthKit recorder and motion sensors (D19). Embedded in `HealthLoom`. | `WorkoutRootView`, `HealthKitWorkoutRecorder`, `MotionSensors` |
 | App target `HealthLoom` | SwiftUI screens, app lifecycle, DI wiring, BGTask registration. | `TodayView`, `ActivitiesView`, `CoachView`, `YouView`, `SettingsView`, onboarding |
 
 Rules:
@@ -562,7 +562,7 @@ and no sync of our own. What HealthKit can't carry (the coach's goals for a run,
 will go over WatchConnectivity.
 
 - **Pure core, thin adapter.** `WorkoutCore` holds the logic and is tested on macOS with
-  the other packages. The watch target is screens plus `HealthKitWorkoutRecorder`, so it
+  the other packages. The watch target is screens plus `HealthKitWorkoutRecorder` and `MotionSensors`, so it
   has no test bundle, and CI needs no watch simulator: the watchOS SDK in Xcode is enough
   to build it (checked with the runtime removed).
 - **The system's report is the truth.** A tap only asks. The clock pauses, resumes and
@@ -572,10 +572,18 @@ will go over WatchConnectivity.
   `HealthLoom` scheme builds both under the same flags and the same log check.
 - **One design system (D16).** The watch compiles the iPhone app's `Theme` and
   `SilkscreenText`. It has no light appearance, so tokens take their dark value, on black.
-  Screens are dense (owner): title on the clock's line, figures two to a row.
+  Screens are dense (owner): a run shows thirteen figures (WP-157), its time on the
+  clock's line; a watch too small for all of them drops the last row, and text too large
+  for that scrolls.
+- **A figure is a reading or a dash.** Pace, cadence, stride and power are ten-second
+  averages that go out of date, so standing still never leaves the last pace on screen;
+  heart rate and its zone go after 30 seconds without a reading (a lost wrist). A
+  sensor that hasn't reported, or isn't there, shows a dash, never a zero.
+- **Units have one definition**, `CoreModel`'s `MeasurementUnits.swift`. The watch follows
+  the region; the units chosen on the iPhone reach it with WP-156's connection.
 - **Least access.** It writes workouts only (the live builder attaches the watch's own
-  readings) and reads what it shows, plus distance, so a run is saved with it (to
-  confirm on a device).
+  readings) and reads what it shows. A run also asks for motion access, for cadence and
+  climb.
 - **To confirm on a device:** whether Settings → delete (`HKSource.default()`, the iPhone
   app's source) also removes workouts the watch app saved.
 

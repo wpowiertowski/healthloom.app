@@ -135,11 +135,12 @@
 		74E6A701DC55C18B534BCEE6 /* TestDoubles.swift in Sources */ = {isa = PBXBuildFile; fileRef = ED8706F893B71AC8DB1CE841 /* TestDoubles.swift */; };
 		75AD4FB24C30E45A85099F23 /* DataTabValues.swift in Sources */ = {isa = PBXBuildFile; fileRef = D8AE30E191E1D9B10FB151B3 /* DataTabValues.swift */; };
 		76755BF528E185530F483C19 /* ActivitySeriesTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = C3CE210058F10611C0EDF63B /* ActivitySeriesTests.swift */; };
+		77CB1DD5C35309E1F2CA7398 /* WorkoutCore in Frameworks */ = {isa = PBXBuildFile; productRef = 1FE299EFCAC33008BABF35D6 /* WorkoutCore */; };
 		77DFBEE6FCB0BF25F65BD27C /* unitsPanel-light-AXXXL.png in Resources */ = {isa = PBXBuildFile; fileRef = C2AE38FB16215A62167E3BA9 /* unitsPanel-light-AXXXL.png */; };
 		782870EAB17E12C807039166 /* SettingsSnapshotTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = C15D45DD99447FC1BBD13AE9 /* SettingsSnapshotTests.swift */; };
 		7859A4791170B2E7AA876C19 /* unitsPanel-dark-XS.png in Resources */ = {isa = PBXBuildFile; fileRef = 6D9E6CBB37E15C67CF91D764 /* unitsPanel-dark-XS.png */; };
 		7860DC47AA4A79C760F311EA /* BackfillView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5A8E8D2509AADBA469AB8FCF /* BackfillView.swift */; };
-		78878599C11B930B9B18DC04 /* WorkoutCore in Frameworks */ = {isa = PBXBuildFile; productRef = 1FE299EFCAC33008BABF35D6 /* WorkoutCore */; };
+		78878599C11B930B9B18DC04 /* CoreModel in Frameworks */ = {isa = PBXBuildFile; productRef = 868B75513BDD48313E7ACF72 /* CoreModel */; };
 		78902CAB4D17D1226DC7A038 /* HealthKitSourceDeleter.swift in Sources */ = {isa = PBXBuildFile; fileRef = F2F68D2DFC7A7EC14FED1E06 /* HealthKitSourceDeleter.swift */; };
 		7906F3B05DB76472140C51E6 /* TodayMetricsTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8445896136C40F1B5F57839F /* TodayMetricsTests.swift */; };
 		79E3ECD0EE2C95CA9CD0EB79 /* HRVHealthKitMigration.swift in Sources */ = {isa = PBXBuildFile; fileRef = CE1F8F5B23F4DBB672A2811B /* HRVHealthKitMigration.swift */; };
@@ -223,6 +224,7 @@
 		BC79CF63990AFF8EF4A7C85C /* DataTrendTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 78DA753781BDA69A4DFD4D86 /* DataTrendTests.swift */; };
 		BE513DAF399D669B4C54A6B4 /* panel-dark-XL.png in Resources */ = {isa = PBXBuildFile; fileRef = 82AA101B01D750FA3C6615D4 /* panel-dark-XL.png */; };
 		BF7292D62CDA37326132EC88 /* FirstSyncView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7BB95EB1B28C5CBCB727067C /* FirstSyncView.swift */; };
+		BFBAD21B267EACACE73E69AA /* MotionSensors.swift in Sources */ = {isa = PBXBuildFile; fileRef = BACBA4346B81E172CF68E4EA /* MotionSensors.swift */; };
 		C18FD62AAB562DEC78BE2EED /* AIModelsSheetRaceTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 99A386DC087D77FE2113FA92 /* AIModelsSheetRaceTests.swift */; };
 		C190956196AFBAB55FB5FD06 /* CoachUITests.swift in Sources */ = {isa = PBXBuildFile; fileRef = B7F48763E8F1B8D12AB95829 /* CoachUITests.swift */; };
 		C1E12C6387F7F17517EED4D9 /* RowControlTaps.swift in Sources */ = {isa = PBXBuildFile; fileRef = F00187A73C30260FBEBF8647 /* RowControlTaps.swift */; };
@@ -558,6 +560,7 @@
 		B8E6FEF795159BA425C2413E /* DataTrend.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DataTrend.swift; sourceTree = "<group>"; };
 		B9016C7A02AAAFFC517044AD /* welcome-dark-AXXXL.png */ = {isa = PBXFileReference; lastKnownFileType = image.png; path = "welcome-dark-AXXXL.png"; sourceTree = "<group>"; };
 		BA1DCC36A39BAA008DEB5C81 /* CoachKit */ = {isa = PBXFileReference; lastKnownFileType = folder; name = CoachKit; path = Packages/CoachKit; sourceTree = SOURCE_ROOT; };
+		BACBA4346B81E172CF68E4EA /* MotionSensors.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MotionSensors.swift; sourceTree = "<group>"; };
 		BC104A370945CD7D52A0C49A /* ClaudeCoachSession.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ClaudeCoachSession.swift; sourceTree = "<group>"; };
 		BC34CDF337D3EE993807AE82 /* CoachWorkoutTextTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CoachWorkoutTextTests.swift; sourceTree = "<group>"; };
 		BC5F684887ED2CDAD0A8C823 /* syncRow-trend-dark-AXXXL.png */ = {isa = PBXFileReference; lastKnownFileType = image.png; path = "syncRow-trend-dark-AXXXL.png"; sourceTree = "<group>"; };
@@ -644,7 +647,8 @@
 			isa = PBXFrameworksBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
-				78878599C11B930B9B18DC04 /* WorkoutCore in Frameworks */,
+				78878599C11B930B9B18DC04 /* CoreModel in Frameworks */,
+				77CB1DD5C35309E1F2CA7398 /* WorkoutCore in Frameworks */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -822,6 +826,7 @@
 				894AEEAF352785C22117A367 /* HealthLoomWatch.entitlements */,
 				80A393FD050F34547ACBBECF /* HealthLoomWatchApp.swift */,
 				172A6F3257ED17B15F36304E /* Info.plist */,
+				BACBA4346B81E172CF68E4EA /* MotionSensors.swift */,
 				043F6A26430D6972E75F5550 /* PrivacyInfo.xcprivacy */,
 				D73D94B06859C1A6D8E39202 /* WorkoutViews.swift */,
 			);
@@ -1348,6 +1353,7 @@
 			);
 			name = HealthLoomWatch;
 			packageProductDependencies = (
+				868B75513BDD48313E7ACF72 /* CoreModel */,
 				1FE299EFCAC33008BABF35D6 /* WorkoutCore */,
 			);
 			productName = HealthLoomWatch;
@@ -1571,6 +1577,7 @@
 			files = (
 				E06F91CF39A494C281D0696A /* HealthKitWorkoutRecorder.swift in Sources */,
 				66DD97317F347CD56269FC19 /* HealthLoomWatchApp.swift in Sources */,
+				BFBAD21B267EACACE73E69AA /* MotionSensors.swift in Sources */,
 				1F011609A2AD13C5736465C4 /* SilkscreenText.swift in Sources */,
 				CA5F08EE84C4E331245F9BB3 /* Theme.swift in Sources */,
 				00D4C94E757D519417E3E385 /* WorkoutViews.swift in Sources */,
@@ -2176,6 +2183,10 @@
 		864C94DA0C3802310110B5FA /* CoachKit */ = {
 			isa = XCSwiftPackageProductDependency;
 			productName = CoachKit;
+		};
+		868B75513BDD48313E7ACF72 /* CoreModel */ = {
+			isa = XCSwiftPackageProductDependency;
+			productName = CoreModel;
 		};
 		C2652EA2EDC1CBCEB3B97FFE /* ClaudeForFoundationModels */ = {
 			isa = XCSwiftPackageProductDependency;
