@@ -10555,3 +10555,42 @@ The owner chose the denser of two mock-ups ("the denser 13-figure run screen").
   - F9: collection is turned on only for types the system left off.
   - F8, F12, F13: docs, spoken units and "No reading", narrower access, `CoreModel` listed
     as the watch app's dependency.
+
+## WP-161 — A run's route from GPS
+
+Asked for by the owner: "record the route from gps during runs".
+
+- **`RouteRecorder`:** Core Location fixes into a route builder of its own, finished once
+  the workout is saved. The iPhone's activity detail already draws a workout's route
+  (WP-73), so the iPhone app doesn't change.
+- **Not the workout builder's own route builder**, which HealthKit suggests. When that one
+  fails, `finishWorkout` fails too ("Unable to transition … from the Error state") and the
+  whole workout is lost. Found by discarding the route in the middle of a simulator run;
+  with the separate builder the same run is saved, without a route.
+- **What counts:** `RoutePoint` (WorkoutCore) drops fixes from before the start and those
+  worse than 50 m, Apple's limit; fixes during a pause are left out. A fix is judged by its
+  own time against `RunningPeriods`, because a suspended app gets fixes late.
+- **Permissions** (location, motion) are asked before the clock starts, each for at most 30
+  seconds, so an unanswered question can't hold up a run. A later yes still starts the
+  route; refused, the run is recorded without one.
+- **Background:** the watch app gains the `location` background mode, which Apple requires
+  for fixes to keep coming in the background.
+- **Climb (WP-157 re-review R1):** a climb counts to its top. Starting over after every
+  counted rise read twenty 5 m hills as 82 m. After a pause a climb starts afresh, so up to
+  2 m can be lost at a stop on a hill.
+- **R2–R4:** VoiceOver says the energy unit, two clock guards have tests, and the screens'
+  header comment allows for large text.
+- **Checked on an Ultra 2 simulator** along a simulated path, reading the simulator's Health
+  database: a route attached to its run, with the 9-second pause left out; and runs saved
+  without a route when location was refused and when the route was broken on purpose. With
+  the location question left unanswered, the run started by itself after the limit.
+- **Needs a real watch:** fixes with the wrist down, and the map on the iPhone.
+- **Review fixes (`reviews/wp-161-review.md`):**
+  - F1: carrying a climb on across a pause counted pressure drift after every stop (about
+    18 m over 20 stops on the flat), so a pause ends it.
+  - F2: the wait for the location answer, which might never come, is limited.
+  - F3: fixes are judged by their own time, not the session's state on arrival.
+  - F4: the iPhone draws one line, straight across a pause; the test plan says so.
+  - F5: the first failed insert stops the GPS. The workout is saved before its route, and
+    the summary waits at most 5 seconds for the route.
+  - F6–F8: tests for drift, a dip and a lift; the wipe question covers routes; comments.

@@ -3,7 +3,7 @@
 // WP-155 (architecture.md D19): the Apple Watch companion. It records a
 // workout into Apple Health, where the iPhone app reads it like any other
 // Apple Watch workout. Its logic is WorkoutCore's `WorkoutModel`; this
-// target holds the screens, the HealthKit recorder and the motion sensors.
+// target holds the screens and the adapters: HealthKit, GPS, motion sensors.
 
 import CoreModel
 import SwiftUI

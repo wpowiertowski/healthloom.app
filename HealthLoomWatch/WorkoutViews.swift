@@ -6,7 +6,7 @@
 //
 // Dense by the owner's request: the title, or a run's time, shares the
 // clock's line, figures sit two to four in a row, and on a 46 mm or larger
-// watch nothing but the picker and a failure scrolls.
+// watch nothing but the picker and a failure scrolls at ordinary text sizes.
 
 import CoreModel
 import SwiftUI
@@ -225,7 +225,10 @@ private struct RunFigures: View {
                 }
                 if smallRows > 1 {
                     GridRow {
-                        small(units.energy.symbol, "Active energy", WorkoutFormat.whole(live.activeEnergy.map(units.energy.value)))
+                        small(
+                            units.energy.symbol, "Active energy", WorkoutFormat.whole(live.activeEnergy.map(units.energy.value)),
+                            spokenUnit: units.energy.spokenName
+                        )
                         small(
                             "Climb", "Climbed", WorkoutFormat.whole(live.climbed.map(units.distance.climb)),
                             unit: units.distance.climbSymbol
@@ -246,8 +249,10 @@ private struct RunFigures: View {
         WorkoutFormat.pace(metersPerSecond: speed, unit: units.distance)
     }
 
-    private func small(_ label: String, _ spokenLabel: String, _ value: String, unit: String? = nil) -> Figure {
-        Figure(label: label, spokenLabel: spokenLabel, value: value, unit: unit, size: Theme.Step.body)
+    private func small(
+        _ label: String, _ spokenLabel: String, _ value: String, unit: String? = nil, spokenUnit: String? = nil
+    ) -> Figure {
+        Figure(label: label, spokenLabel: spokenLabel, value: value, unit: unit, spokenUnit: spokenUnit, size: Theme.Step.body)
     }
 }
 
