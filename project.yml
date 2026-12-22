@@ -311,8 +311,8 @@ targets:
           - IBMPlexMono-Medium.ttf
           - IBMPlexMono-SemiBold.ttf
         NSHealthShareUsageDescription: >-
-          HealthLoom reads your heart rate, active energy, distance and
-          workouts during a workout to show them on your watch.
+          HealthLoom reads your heart rate, active energy and distance during
+          a workout, to show them on your watch and save them with it.
         NSHealthUpdateUsageDescription: >-
           HealthLoom saves the workouts you record on your watch to Apple
           Health.

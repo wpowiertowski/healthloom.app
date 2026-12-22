@@ -574,7 +574,8 @@ will go over WatchConnectivity.
   `SilkscreenText`. It has no light appearance, so tokens take their dark value, on black.
   Screens are dense (owner): title on the clock's line, figures two to a row.
 - **Least access.** It writes workouts only (the live builder attaches the watch's own
-  readings) and reads what it shows.
+  readings) and reads what it shows, plus distance, so a run is saved with it (to
+  confirm on a device).
 - **To confirm on a device:** whether Settings → delete (`HKSource.default()`, the iPhone
   app's source) also removes workouts the watch app saved.
 

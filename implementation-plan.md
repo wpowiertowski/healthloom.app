@@ -1253,8 +1253,8 @@ working notes). Landed as one native GitHub stack, bottom first:
 
 WP-146 is this plan. Two additions, the Duo first (owner, 2026-12-20). The owner has no
 Duo, so every Duo check runs in Simulator, driven by the agent. Watch work is checked in
-Simulator first, then on the owner's watch. **Plan only for now:** no runtimes are
-installed until implementation starts (owner, 2026-12-20). Items marked *(proposal)* go
+Simulator first, then on the owner's watch. The watch track started first after all
+(owner, 2026-12-21). Items marked *(proposal)* go
 beyond what the owner asked for and wait on the owner.
 
 ### Ground truth (checked 2026-12-20)
@@ -1365,7 +1365,7 @@ per pose, and a Duo destination in CI once the runner has the runtime.
   warnings-as-errors flags on the target, a CI lane through `no-compiler-warnings.sh`,
   `Makefile`, `project.yml` and `ci.yml` kept in step, and the regenerated
   `HealthLoom.xcodeproj` committed (§4.5).
-- Shared code: every package declares only iOS and macOS today, so each one the watch
+- Shared code: the iPhone app's packages declare only iOS and macOS, so each one the watch
   uses gains a `.watchOS` platform. Its logic is a new package, `WorkoutCore`, tested on
   macOS like the rest.
 - Source of truth is HealthKit: a workout recorded with `HKLiveWorkoutBuilder` lands in

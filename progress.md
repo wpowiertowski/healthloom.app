@@ -10486,7 +10486,7 @@ The first watch build (architecture.md D19). It records a run or a strength sess
 time, heart rate and active energy, pauses, resumes, ends, and saves to Apple Health.
 
 - **`Packages/WorkoutCore`:** `WorkoutModel` (phases from choosing to summary), the
-  `WorkoutRecorder` seam, `WorkoutClock`, `WorkoutFormat`. 12 tests, all functional.
+  `WorkoutRecorder` seam, `WorkoutClock`, `WorkoutFormat`. 13 tests, all functional.
 - **`HealthLoomWatch`:** the screens and `HealthKitWorkoutRecorder`. Bundle ID
   `app.healthloom.watchkitapp`, watchOS 27, embedded in the iPhone app.
 - **Shared, not copied:** `Theme.swift`, `SilkscreenText` (now its own file), the fonts and
@@ -10504,3 +10504,16 @@ time, heart rate and active energy, pauses, resumes, ends, and saves to Apple He
 - **Not here:** pool swimming joins the sport list in WP-159, since a swim needs its pool
   length first. Picking up a running workout after the watch app is killed
   (`recoverActiveWorkoutSession`) is still to do, before the sport screens ship.
+- **Review fixes (`reviews/wp-155-review.md`):**
+  - F1: a session that stops before it ever ran is discarded and reported as not started,
+    not saved as an empty workout.
+  - F2: a session failure is only logged. The state change that follows it stops the
+    workout, with the date it really ended. Re-review R1: a session refused before it ran
+    may never change state, so there the failure itself ends it, and it is discarded.
+  - F3: ending while paused checked on the simulator: it saves, and the summary (0:08)
+    leaves out the pause it ended in.
+  - F4: no read access to workouts; distance stays, and its reason is stated.
+  - F5: the display name check requires both apps' entries.
+  - F6: tests for leaving a summary, `done()` during a workout, and repeated pause or
+    resume taps; a time limit, so a stuck workout fails instead of hanging.
+  - F7: README, plan and test-plan name the watch app.

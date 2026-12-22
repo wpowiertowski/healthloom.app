@@ -16,7 +16,8 @@ Fitbit, Fitbit Air and Pixel Watch data from Google Health, synced into Apple He
 
 HealthLoom is a native iOS app that syncs Fitbit / Fitbit Air / Pixel Watch data from the
 **Google Health API** into **Apple HealthKit**, so your health data lives in one place
-even if your wearable isn't from Apple. It's built for the dual-wear user: a Fitbit worn
+even if your wearable isn't from Apple. An Apple Watch companion, in early development,
+records workouts into Apple Health. HealthLoom is built for the dual-wear user: a Fitbit worn
 24/7 for baseline data (sleep, overnight HRV/SpO₂, resting HR, all-day steps) and an Apple
 Watch worn for dedicated activities — HealthLoom consolidates the two instead of double
 counting.
@@ -122,12 +123,14 @@ HealthLoomApp/           SwiftUI app target — screens, DI wiring, BGTask regis
 ├── Diagnostics/         Sync log viewer
 ├── DI/                  App-wide dependency wiring
 └── Shared/              Shared chrome/theme used across screens
+HealthLoomWatch/         Apple Watch companion — workout screens and the HealthKit recorder (D19)
 Packages/                Local Swift packages, dependency-ordered (architecture.md §2)
 ├── CoreModel/            SwiftData models + shared value types — no I/O
 ├── Secrets/              Keychain wrapper (actor KeychainStore)
 ├── GoogleHealthClient/   OAuth (PKCE) + typed v4 REST client
 ├── SyncKit/              Pull → map → resolve conflicts → write pipeline + scheduling
-└── CoachKit/              On-device coach: knowledge/context/prompt/readiness/session/tool layers
+├── CoachKit/              On-device coach: knowledge/context/prompt/readiness/session/tool layers
+└── WorkoutCore/           The watch app's workout logic — no HealthKit
 HealthLoomTests/          Unit tests hosted in the app target (@testable import HealthLoom)
 HealthLoomUITests/        XCUITest — onboarding, dashboard, activities, Today, coach chat, prompt editor, AI models, insights, settings, You tab, wipe, sync stress
 Design/                  Yacht club design system reference (HTML + SwiftUI mockups)
@@ -157,10 +160,11 @@ xcodebuild test -project HealthLoom.xcodeproj \
 | GoogleHealthClient | 62 | OAuth PKCE flow, token refresh, consent verify-before-store, cancellable backoff, `reconcile`/`dailyRollup` decoding against real-shaped fixtures, retry/backoff |
 | SyncKit | 368 | `TypeMapper` golden files per data type + rejection rules, `SyncEngine` idempotency/cursor/lookback, `HealthKitWriter` batched existence diff, backfill chunking/checkpointing, background scheduling, sync log redaction, persisted-error redaction, per-activity distance buckets, per-type resolver runs, backfill status fencing + loop generation, `WatchCoverageIndex`/`ConflictResolver` (D13) |
 | CoachKit | 232 | `KnowledgeStore` derivation math (steps/HR/HRV/sleep/workouts), correction pinning, clinical-field exclusion, HealthKit read-store adapter, refresh throttle, reentrancy, tool-facing summary window clamping, `ContextAssembler` trimming/snapshot retention, `PromptManager` history + suffix ordering, `AvailabilityGate` mapping, session lifecycle identities, cumulative-to-delta streaming, `ReadinessEngine` golden vectors + monotonicity, `DailyInsight` prompt/generator seam, coach tools wiring + clamping + exclusion gating, `ModelCatalog` gating truth table + tier budgets, `CoachError` normalization + sanitizer, orchestrator suffix/snapshot/escalation/`didTrim`/`TurnInfo`, tier-aware cache + credential guard + quota fallback |
+| WorkoutCore | 13 | The watch app's workout phases, pause-aware clock, failure handling, figure formatting |
 | HealthLoomTests | 403 | App-target unit tests — Today metrics/formatting, readiness inputs, Activities consolidation + detail series, units, Data tab values, coach chat view-model + workout reader, prompt editor, insights, wipe/export, iCloud sync, pixel snapshots |
 | **HealthLoomUITests** | **30 (2 skipped)** | **XCUITest: onboarding, dashboard, activities, Today, coach chat, prompt editor, AI models, insights, settings, You tab, wipe. Skipped: the HealthKit-sheet onboarding test (runner limitation) and the on-demand sync stress test (`make stress`)** |
 
-Counts are from CI run 227 on main (2fd618c, 2026-10-02): packages on Xcode 26.4.1, app
+Counts, except WorkoutCore's (WP-155), are from CI run 227 on main (2fd618c, 2026-10-02): packages on Xcode 26.4.1, app
 and UI tests on Xcode 27.0, zero failures. That run's log also held 24 UI-test compiler
 warnings, fixed in WP-83, which moves the package jobs to Xcode 27 and fails any build
 whose log holds a warning.

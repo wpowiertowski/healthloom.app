@@ -173,7 +173,8 @@ jobs:
               exit 1
             fi
           done
-          grep -q 'CFBundleDisplayName: HealthLoom' project.yml
+          # Both apps' entries: one alone would satisfy a plain match.
+          test "$(grep -cE '^ *CFBundleDisplayName: HealthLoom$' project.yml)" -eq 2
           echo "display name consistent"
 
       - name: Bundle ID is app.healthloom

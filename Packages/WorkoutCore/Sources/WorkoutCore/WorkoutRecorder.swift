@@ -17,6 +17,8 @@ public protocol WorkoutRecorder: AnyObject {
     func stop()
     /// Saves the stopped workout to Apple Health.
     func save(endedAt end: Date) async throws(WorkoutFailure) -> WorkoutSummary
+    /// Ends the session and saves nothing: the workout never got going.
+    func discard()
 }
 
 nonisolated public enum WorkoutEvent: Equatable, Sendable {

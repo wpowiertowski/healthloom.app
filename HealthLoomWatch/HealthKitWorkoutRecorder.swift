@@ -20,8 +20,10 @@ final class HealthKitWorkoutRecorder: WorkoutRecorder {
     /// The live builder saves the watch's own readings with the workout, so
     /// the workout is the only type HealthLoom writes.
     private static let shareTypes: Set<HKSampleType> = [.workoutType()]
+    /// Distance isn't shown yet (WP-157). It is asked for so that a run is
+    /// saved with it; whether the live builder needs that is to be confirmed
+    /// on a watch (test-plan.md §7).
     private static let readTypes: Set<HKObjectType> = [
-        .workoutType(),
         HKQuantityType(.heartRate),
         HKQuantityType(.activeEnergyBurned),
         HKQuantityType(.distanceWalkingRunning),
@@ -68,8 +70,7 @@ final class HealthKitWorkoutRecorder: WorkoutRecorder {
             try await builder.beginCollection(at: start)
         } catch {
             Self.log.error("collection didn't begin: \(error, privacy: .private)")
-            session.end()
-            builder.discardWorkout()
+            Self.discard(session, builder)
             throw .couldNotStart
         }
         recording = Recording(sport: sport, session: session, builder: builder)
@@ -79,6 +80,17 @@ final class HealthKitWorkoutRecorder: WorkoutRecorder {
     func pause() { recording?.session.pause() }
     func resume() { recording?.session.resume() }
     func stop() { recording?.session.stopActivity(with: .now) }
+
+    func discard() {
+        guard let recording else { return }
+        self.recording = nil
+        Self.discard(recording.session, recording.builder)
+    }
+
+    private static func discard(_ session: HKWorkoutSession, _ builder: HKLiveWorkoutBuilder) {
+        session.end()
+        builder.discardWorkout()
+    }
 
     func save(endedAt end: Date) async throws(WorkoutFailure) -> WorkoutSummary {
         guard let recording else { throw .notSaved }
@@ -122,15 +134,22 @@ nonisolated private final class WorkoutEventRelay: NSObject, HKWorkoutSessionDel
         case .running: continuation.yield(.running(at: date))
         case .paused: continuation.yield(.paused(at: date))
         // `.ended` without `.stopped`: the system ended it.
-        case .stopped, .ended: stop(at: date)
+        case .stopped, .ended:
+            continuation.yield(.stopped(at: date))
+            continuation.finish()
         case .notStarted, .prepared: break
         @unknown default: break
         }
     }
 
     func workoutSession(_ workoutSession: HKWorkoutSession, didFailWithError error: any Error) {
+        // Only logged. HealthKit calls this before the state change an error
+        // causes, and that report carries when the workout really ended --
+        // which can be long before a suspended app hears of it.
         Self.log.error("workout session failed: \(error, privacy: .private)")
-        stop(at: .now)
+        // A session refused before it ran may never change state, which
+        // would leave the app on "Starting": end the reports here.
+        if workoutSession.startDate == nil { continuation.finish() }
     }
 
     func workoutBuilder(_ workoutBuilder: HKLiveWorkoutBuilder, didCollectDataOf collectedTypes: Set<HKSampleType>) {
@@ -147,11 +166,6 @@ nonisolated private final class WorkoutEventRelay: NSObject, HKWorkoutSessionDel
     }
 
     func workoutBuilderDidCollectEvent(_ workoutBuilder: HKLiveWorkoutBuilder) {}
-
-    private func stop(at date: Date) {
-        continuation.yield(.stopped(at: date))
-        continuation.finish()
-    }
 }
 
 private extension WorkoutSport {

@@ -58,6 +58,11 @@ public final class WorkoutModel {
                 }
                 apply(event, sport: sport)
             }
+            // Over before it was running: there is no workout to save.
+            if case .starting = phase {
+                recorder.discard()
+                throw .couldNotStart
+            }
             phase = .saving(sport)
             phase = .finished(try await recorder.save(endedAt: end ?? .now))
         } catch {
