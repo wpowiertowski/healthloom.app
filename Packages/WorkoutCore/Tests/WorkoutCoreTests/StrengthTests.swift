@@ -94,7 +94,7 @@ private let t0 = Date(timeIntervalSinceReferenceDate: 800_000_000)
         private(set) var savedSets: StrengthSets?
 
         func report(_ event: WorkoutEvent) { events.continuation.yield(event) }
-        func start(_ sport: WorkoutSport, goals: RunGoals?) async throws(WorkoutFailure) -> AsyncStream<WorkoutEvent> { events.stream }
+        func start(_ plan: WorkoutPlan, goals: RunGoals?) async throws(WorkoutFailure) -> AsyncStream<WorkoutEvent> { events.stream }
         func pause() {}
         func resume() {}
         func stop() { report(.stopped(at: t0 + 600)) }
@@ -119,8 +119,8 @@ private let t0 = Date(timeIntervalSinceReferenceDate: 800_000_000)
 
     /// Starts a workout, does `body` once it is under way, and waits for it
     /// to be saved.
-    private func workout(_ sport: WorkoutSport, _ body: () -> Void) async {
-        let run = Task { await model.run(sport) }
+    private func workout(_ plan: WorkoutPlan, _ body: () -> Void) async {
+        let run = Task { await model.run(plan) }
         recorder.report(.running(at: t0))
         for _ in 0..<1000 where live == nil { await Task.yield() }
         #expect(live != nil)

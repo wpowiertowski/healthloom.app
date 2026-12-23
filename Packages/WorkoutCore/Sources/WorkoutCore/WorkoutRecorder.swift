@@ -12,7 +12,7 @@ public protocol WorkoutRecorder: AnyObject {
     /// Asks for Apple Health access if needed (for a run, location and motion
     /// too), starts the workout, and returns its reports. The stream ends after `.stopped`.
     /// `goals` are saved with the workout.
-    func start(_ sport: WorkoutSport, goals: RunGoals?) async throws(WorkoutFailure) -> AsyncStream<WorkoutEvent>
+    func start(_ plan: WorkoutPlan, goals: RunGoals?) async throws(WorkoutFailure) -> AsyncStream<WorkoutEvent>
     func pause()
     func resume()
     /// Stops the workout; `.stopped` follows on the stream.
@@ -54,6 +54,22 @@ nonisolated public enum WorkoutReading: Equatable, Sendable {
     case power(Double)
     /// Metres above wherever the sensor started.
     case altitude(Double)
+    /// Swimming strokes so far.
+    case strokes(Double)
+    /// Every pool length so far, in order.
+    case laps([SwimLap])
+}
+
+/// One length of the pool.
+nonisolated public struct SwimLap: Equatable, Sendable {
+    public let end: Date
+    /// Swimming time, without a rest before it.
+    public let duration: TimeInterval
+
+    public init(end: Date, duration: TimeInterval) {
+        self.end = end
+        self.duration = duration
+    }
 }
 
 /// A finished workout's figures, as saved.
@@ -68,22 +84,26 @@ nonisolated public struct WorkoutSummary: Equatable, Sendable {
     public let distance: Double?
     /// Sets of each exercise of a strength session; nil with none counted.
     public let sets: StrengthSets?
+    /// The pool swim, whose laps, distance and pace are these; nil otherwise.
+    public let swim: SwimProgress?
 
-    /// Metres per second; nil when the workout was too short to say.
+    /// Metres per second; nil when the workout was too short to say. A
+    /// swim's is to its last wall, as it was on the live screen.
     public var averageSpeed: Double? {
-        WorkoutPace.averageSpeed(distance: distance, duration: duration)
+        swim.map(\.averageSpeed) ?? WorkoutPace.averageSpeed(distance: distance, duration: duration)
     }
 
     public init(
         sport: WorkoutSport, duration: TimeInterval, averageHeartRate: Double?, activeEnergy: Double?, distance: Double?,
-        sets: StrengthSets? = nil
+        sets: StrengthSets? = nil, swim: SwimProgress? = nil
     ) {
         self.sport = sport
         self.duration = duration
         self.averageHeartRate = averageHeartRate
         self.activeEnergy = activeEnergy
-        self.distance = distance
+        self.distance = swim?.distance ?? distance
         self.sets = sets
+        self.swim = swim
     }
 }
 

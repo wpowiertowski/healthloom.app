@@ -31,14 +31,16 @@ private let us = Locale(identifier: "en_US")
     }
 
     // catches: a frame drawn for just before the start showing "-0:01", or a
-    // reading from long before a pause taking time off an earlier stretch.
+    // reading from two pauses ago timed by the later stretch.
     @Test func neverRunsBackwards() {
         var clock = WorkoutClock(startedAt: t0)
         #expect(clock.elapsed(at: t0 - 1) == 0)
         clock.pause(at: t0 + 60)
         clock.resume(at: t0 + 100)
         clock.pause(at: t0 + 110)
-        #expect(clock.elapsed(at: t0 + 50) == 60)
+        #expect(clock.elapsed(at: t0 + 50) == 50)
+        #expect(clock.elapsed(at: t0 + 80) == 60)
+        #expect(clock.elapsed(at: t0 + 105) == 65)
     }
 
     // catches: a pause dated before the start making the time negative.
@@ -84,7 +86,7 @@ private final class FakeRecorder: WorkoutRecorder {
     func report(_ event: WorkoutEvent) { continuation.yield(event) }
     func endStream() { continuation.finish() }
 
-    func start(_ sport: WorkoutSport, goals: RunGoals?) async throws(WorkoutFailure) -> AsyncStream<WorkoutEvent> {
+    func start(_ plan: WorkoutPlan, goals: RunGoals?) async throws(WorkoutFailure) -> AsyncStream<WorkoutEvent> {
         requests.append("start")
         startedWith = goals
         if let startFailure { throw startFailure }

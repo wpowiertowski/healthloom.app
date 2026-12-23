@@ -23,7 +23,7 @@
 	<key>ITSAppUsesNonExemptEncryption</key>
 	<false/>
 	<key>NSHealthShareUsageDescription</key>
-	<string>HealthLoom reads your heart rate, active energy, distance, running speed, running power and stride length during a workout, to show them on your watch and save them with it.</string>
+	<string>HealthLoom reads your heart rate, active energy, distance, swimming strokes, running speed, running power and stride length during a workout, to show them on your watch and save them with it.</string>
 	<key>NSHealthUpdateUsageDescription</key>
 	<string>HealthLoom saves the workouts you record on your watch, and the routes of your runs, to Apple Health.</string>
 	<key>NSLocationWhenInUseUsageDescription</key>

@@ -139,7 +139,7 @@ private let us = Locale(identifier: "en_US")
 
 @Suite struct LiveRunTests {
     private func run(goals: RunGoals? = nil) -> LiveWorkout {
-        LiveWorkout(sport: .running, startedAt: t0, units: .metric, goals: goals)
+        LiveWorkout(.running, startedAt: t0, units: .metric, goals: goals)
     }
 
     // catches: the last pace staying on the screen after the runner stops.

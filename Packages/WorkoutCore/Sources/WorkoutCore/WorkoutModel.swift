@@ -44,17 +44,17 @@ public final class WorkoutModel {
     /// Records one workout; returns once it is saved or has failed. No effect
     /// unless a sport is being chosen, so a second tap can't start a second
     /// workout.
-    public func run(_ sport: WorkoutSport) async {
+    public func run(_ plan: WorkoutPlan) async {
         guard phase == .choosing else { return }
-        phase = .starting(sport)
+        phase = .starting(plan.sport)
         let settings = settings
         // Only a run has goals.
-        let goals = sport == .running ? settings.goals : nil
+        let goals = plan == .running ? settings.goals : nil
         let recorder = makeRecorder()
         self.recorder = recorder
         defer { self.recorder = nil }
         do throws(WorkoutFailure) {
-            let events = try await recorder.start(sport, goals: goals)
+            let events = try await recorder.start(plan, goals: goals)
             // If the stream ends without a stop, save what was recorded.
             var end: Date?
             for await event in events {
@@ -62,7 +62,7 @@ public final class WorkoutModel {
                     end = date
                     break
                 }
-                apply(event, sport: sport, units: settings.units, goals: goals)
+                apply(event, plan: plan, units: settings.units, goals: goals)
             }
             // Over before it was running: there is no workout to save.
             guard let live = phase.workout else {
@@ -119,10 +119,10 @@ public final class WorkoutModel {
         }
     }
 
-    private func apply(_ event: WorkoutEvent, sport: WorkoutSport, units: UnitPreferences, goals: RunGoals?) {
+    private func apply(_ event: WorkoutEvent, plan: WorkoutPlan, units: UnitPreferences, goals: RunGoals?) {
         switch (event, phase) {
         case (.running(let date), .starting):
-            phase = .active(LiveWorkout(sport: sport, startedAt: date, units: units, goals: goals))
+            phase = .active(LiveWorkout(plan, startedAt: date, units: units, goals: goals))
         case (.running(let date), .active(var live)):
             live.resume(at: date)
             phase = .active(live)

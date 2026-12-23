@@ -24,6 +24,12 @@ nonisolated public struct LiveWorkout: Equatable, Sendable {
     public let goals: RunGoals?
     /// Sets and exercises; nil for a sport that has none.
     public internal(set) var setLog: SetLog?
+    /// Laps and the way to the target; nil out of the pool.
+    public private(set) var swim: SwimProgress?
+    private var strokes: Double?
+    /// Strokes by the last wall: those since belong to a lap not yet counted.
+    private var strokesAtWall: Double?
+    private var lastWall: Date?
     public private(set) var clock: WorkoutClock
     private var latestHeartRate: DatedValue?
     public private(set) var averageHeartRate: Double?
@@ -42,11 +48,15 @@ nonisolated public struct LiveWorkout: Equatable, Sendable {
     /// Nil until the barometer has reported.
     private var climb: ClimbTracker?
 
-    init(sport: WorkoutSport, startedAt start: Date, units: UnitPreferences, goals: RunGoals? = nil) {
-        self.sport = sport
+    init(_ plan: WorkoutPlan, startedAt start: Date, units: UnitPreferences, goals: RunGoals? = nil) {
+        sport = plan.sport
         self.units = units
         self.goals = goals
-        setLog = sport == .strength ? SetLog() : nil
+        switch plan {
+        case .running: break
+        case .strength: setLog = SetLog()
+        case .poolSwim(let swim): self.swim = SwimProgress(swim)
+        }
         clock = WorkoutClock(startedAt: start)
         splits = SplitTracker(length: units.distance.meters)
     }
@@ -90,6 +100,17 @@ nonisolated public struct LiveWorkout: Equatable, Sendable {
         setLog?.sinceLastSet(at: clock.elapsed(at: date))
     }
 
+    /// When the swim's target is, or was, reached.
+    public func swimFinish(at date: Date) -> SwimProgress.Finish? {
+        swim?.finish(at: clock.elapsed(at: date))
+    }
+
+    /// Strokes per lap over the swim; nil before the first lap.
+    public var strokesPerLap: Double? {
+        guard let strokesAtWall, let laps = swim?.laps, laps > 0 else { return nil }
+        return strokesAtWall / Double(laps)
+    }
+
     /// Time in the current split.
     public func currentSplit(at date: Date) -> TimeInterval {
         splits.current(at: clock.elapsed(at: date))
@@ -118,6 +139,15 @@ nonisolated public struct LiveWorkout: Equatable, Sendable {
         case .cadence(let value): cadence.add(value, at: date)
         case .strideLength(let value): strideLength.add(value, at: date)
         case .power(let value): power.add(value, at: date)
+        case .strokes(let total):
+            strokes = total
+            // The last lap's own, reported after it.
+            if let lastWall, date <= lastWall { strokesAtWall = total }
+        case .laps(let laps):
+            guard let last = laps.last, laps.count > swim?.laps ?? 0 else { return }
+            swim?.update(walls: laps.map { clock.elapsed(at: $0.end) }, lastLap: last.duration)
+            strokesAtWall = strokes
+            lastWall = last.end
         case .altitude(let value):
             // The barometer keeps reporting through a pause.
             guard !clock.isPaused else { return }

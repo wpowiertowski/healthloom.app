@@ -10702,3 +10702,39 @@ reps and sets".
   `app.healthloom.strength.sets`; an exercise without sets is left out. This replaces what
   the notes above say about reps. The consent sheet says "exercises and sets"; its version
   stays 6, which hasn't shipped.
+
+## WP-159 — Pool swimming: laps, pace, predicted finish
+
+The owner's spec: "time, laps, average pace over 100m and predicted time to set distance
+based on current average".
+
+- **Before the start:** two wheels, pool length and target. Both are remembered; the target
+  can be none. Pools and distances are in metres or yards, by the units already chosen.
+- **During the swim:** time, laps, average pace per 100, predicted finish, distance to go
+  with a bar, distance, last lap, heart rate, strokes per lap, average heart rate, energy.
+  A tap on the wrist marks the target reached. Without a target, its row is left out.
+- **Predicted finish:** the average pace includes rests, since the finish time does too.
+  While the next wall is late the finish moves back every second. It is the time at a
+  wall: in a 30 m pool a 100 m target ends at 120 m.
+- **Water Lock** goes on at the start.
+- **`WorkoutPlan`** replaces the bare sport where a workout starts, so a swim can't start
+  without its pool length.
+- **Found with real pool swims on an Ultra 2 simulator**, and fixed:
+  - Start left the setup screen on top of the running swim. The picker now has a navigation
+    stack of its own.
+  - "1,000 yd" was cut off in its wheel. The unit moved to the label.
+  - HealthKit took 23 s to save, waiting for late swim data. The screen now says why.
+  - The summary counted laps finished after End, and its distance came from the
+    simulator's made-up samples. Both now come from the laps swum before End.
+- **Fixed after an independent review:** the finish between two walls; a target dated by the
+  last of several laps reported together; the summary's pace slower than the live one's by
+  the time it took to press End; strokes of an unfinished lap counted into the average; no
+  pace before the third lap; Water Lock tied to the figures' page, not the swim; heart rate
+  and pace read out without their units. A test runs every pool against every target.
+  `WorkoutClock` now keeps every stretch between pauses, not only the last, so laps from
+  before two pauses keep their times.
+- **All rows on the Ultra 2, in every sport.** The watch's own text size is one step larger
+  than the one the layouts were checked at, so a run showed 9 of its 13 figures (since
+  WP-157) and strength lost its last row. `FittingRows` takes the text down that one step
+  before dropping a row, never below the smaller watches' own size.
+- **Not covered:** whether a real watch counts laps rightly in a real pool (test-plan §7).

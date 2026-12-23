@@ -69,7 +69,7 @@ Local Swift packages, dependency-ordered (each depends only on packages above it
 | `GoogleHealthClient` | OAuth (PKCE) + typed REST client for `health.googleapis.com/v4/`. | `actor GoogleAuthManager`, `GoogleHealthClient`, `GoogleDataPoint` |
 | `SyncKit` | Pull → map → resolve conflicts → write pipeline + scheduling. | `TypeMapper`, `WatchCoverageIndex`, `ConflictResolver`, `HealthKitWriter`, `actor SyncEngine`, `BackfillCoordinator`, `SyncScheduler` |
 | `CoachKit` | Model catalog over the `LanguageModel` protocol, prompt/knowledge/context layers, readiness. | `ModelCatalog`, `CoachSessionFactory`, `PromptManager`, `KnowledgeStore`, `ContextAssembler`, `ReadinessEngine`, `CoachOrchestrator` |
-| `WorkoutCore` | The watch app's workout logic: sports, phases, clock, splits, climb, goals against live figures, sets and exercises, formatting (D19). No HealthKit; depends on `CoreModel` for units. | `WorkoutModel`, `WorkoutRecorder`, `WorkoutClock` |
+| `WorkoutCore` | The watch app's workout logic: sports, phases, clock, splits, climb, goals against live figures, sets and exercises, pool swims, formatting (D19). No HealthKit; depends on `CoreModel` for units. | `WorkoutModel`, `WorkoutRecorder`, `WorkoutClock` |
 | Watch app target `HealthLoomWatch` | The Apple Watch companion's screens, its HealthKit recorder, route recorder and motion sensors (D19). Embedded in `HealthLoom`. | `WorkoutRootView`, `HealthKitWorkoutRecorder`, `RouteRecorder`, `MotionSensors`, `PhoneLink` |
 | App target `HealthLoom` | SwiftUI screens, app lifecycle, DI wiring, BGTask registration. | `TodayView`, `ActivitiesView`, `CoachView`, `YouView`, `SettingsView`, onboarding |
 
@@ -574,8 +574,9 @@ a run) goes over WatchConnectivity (WP-156).
 - **One design system (D16).** The watch compiles the iPhone app's `Theme` and
   `SilkscreenText`. It has no light appearance, so tokens take their dark value, on black.
   Screens are dense (owner): a run shows thirteen figures (WP-157), its time on the
-  clock's line; a watch too small for all of them drops the last row, and text too large
-  for that scrolls.
+  clock's line. Where a large watch's own text size is a little too tall for all the rows,
+  the text goes down that one step first, to the smaller watches' own size and never below
+  it; a watch too small for that drops the last row, and text too large for either scrolls.
 - **Buttons are shaped as the case is (WP-162, owner).** `CaseShape` gives a button the
   largest corner whose whole continuous curve fits it, so sides ease into corners as the
   case's do instead of ending in half circles. It is never rounder than the case's own
@@ -611,6 +612,15 @@ a run) goes over WatchConnectivity (WP-156).
   in their head. They are saved as metadata on the
   workout (`StrengthSets`), because HealthKit has no field for them. The Activities detail
   and the coach read them; Apple's Fitness app doesn't show them.
+- **A pool swim is counted in lengths (WP-159).** The wearer gives the pool's length, which
+  can't be guessed, and an optional target before the start; the watch remembers both. A
+  lap is one length, from HealthKit's lap events. Distance, average pace per 100 m or yd
+  (rests included) and the predicted finish all follow from laps (`SwimProgress`), so they
+  never disagree, live or in the summary. A swim ends at a wall, so the finish is the first
+  one at or past the target; it moves back while the next wall is late. Water Lock goes on at
+  the start; the Digital Crown unlocks it.
+- **The sport picker has its own navigation stack.** A setup screen pushed on a shared one
+  would stay on top of the workout it started.
 - **Least access.** It writes workouts and their routes (the live builder attaches the
   watch's own readings) and reads what it shows. A run also asks for motion access, for
   cadence and climb, and for location while in use, for the route. HealthLoom sends the

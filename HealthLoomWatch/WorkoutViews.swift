@@ -16,21 +16,35 @@ struct WorkoutRootView: View {
     let model: WorkoutModel
 
     var body: some View {
-        NavigationStack { screen }
-            .measuresCaseCorners()
+        screen.measuresCaseCorners()
     }
 
+    /// The picker has a stack of its own, not one shared with the workout: a screen pushed on a
+    /// shared one stays on top when the phase changes, and the swim's setup
+    /// hid the swim it had started.
     @ViewBuilder private var screen: some View {
         switch model.phase {
         case .choosing:
-            SportPicker { sport in Task { await model.run(sport) } }
-                .watchTitle("HealthLoom")
+            NavigationStack {
+                SportPicker(units: model.settings.units) { plan in Task { await model.run(plan) } }
+                    .watchTitle("HealthLoom")
+            }
+        case .starting, .active, .saving, .finished, .failed:
+            NavigationStack { workoutScreen }
+        }
+    }
+
+    @ViewBuilder private var workoutScreen: some View {
+        switch model.phase {
+        case .choosing:
+            EmptyView()
         case .starting(let sport):
             WorkoutProgress(status: "Starting").watchTitle(sport.title)
         case .active(let live):
             LiveWorkoutView(live: live, model: model)
         case .saving(let live):
-            WorkoutProgress(status: "Saving").watchTitle(live.sport.title)
+            WorkoutProgress(status: "Saving", detail: live.sport == .poolSwimming ? "Waiting for the last laps. This can take half a minute." : nil)
+                .watchTitle(live.sport.title)
         case .finished(let summary, let units):
             WorkoutSummaryView(summary: summary, units: units, done: model.done)
                 .watchTitle("\(summary.sport.title) saved")
@@ -41,29 +55,53 @@ struct WorkoutRootView: View {
 }
 
 private struct SportPicker: View {
-    let start: (WorkoutSport) -> Void
+    let units: UnitPreferences
+    let start: (WorkoutPlan) -> Void
+
+    @State private var isSettingUpSwim = false
 
     var body: some View {
         ScrollView {
             VStack(spacing: 6) {
                 ForEach(WorkoutSport.allCases) { sport in
-                    WatchBarButton(title: sport.title, kind: .primary) { start(sport) }
+                    WatchBarButton(title: sport.title, kind: .primary) { choose(sport) }
                         .accessibilityIdentifier("sport.\(sport.rawValue)")
                 }
             }
             .scenePadding(.horizontal)
+        }
+        .navigationDestination(isPresented: $isSettingUpSwim) {
+            SwimSetup(unit: units.pool) { start(.poolSwim($0)) }
+                .watchTitle(WorkoutSport.poolSwimming.title)
+        }
+    }
+
+    private func choose(_ sport: WorkoutSport) {
+        switch sport {
+        case .running: start(.running)
+        case .strength: start(.strength)
+        case .poolSwimming: isSettingUpSwim = true
         }
     }
 }
 
 private struct WorkoutProgress: View {
     let status: String
+    /// Why it takes long, when it does.
+    var detail: String?
 
     var body: some View {
         VStack(spacing: 8) {
             ProgressView()
             SectionLabel(status)
+            if let detail {
+                Text(detail)
+                    .font(Theme.font(Theme.Step.caption, relativeTo: .caption))
+                    .foregroundStyle(Theme.secondary)
+                    .multilineTextAlignment(.center)
+            }
         }
+        .scenePadding(.horizontal)
     }
 }
 
@@ -86,6 +124,10 @@ private struct LiveWorkoutView: View {
         // No page dots: they take a strip the figures need, and the controls
         // are where Apple's Workout app has them.
         .tabViewStyle(.page(indexDisplayMode: .never))
+        // A wet screen taps itself. Water Lock leaves it readable, and the
+        // Digital Crown unlocks it. Once, as the swim starts: on the figures'
+        // page it would lock again after every look at the controls.
+        .onAppear { if live.sport == .poolSwimming { WKInterfaceDevice.current().enableWaterLock() } }
         .toolbar {
             ToolbarItem(placement: .topBarLeading) {
                 TimeTitle(clock: live.clock)
@@ -100,6 +142,7 @@ private struct LiveWorkoutView: View {
                 switch live.sport {
                 case .running: RunFigures(live: live, date: context.date)
                 case .strength: StrengthFigures(live: live, model: model, date: context.date)
+                case .poolSwimming: SwimFigures(live: live, date: context.date)
                 }
             }
             .foregroundStyle(Theme.ink)
@@ -159,6 +202,26 @@ private struct TimeTitle: View {
     }
 }
 
+/// A sport's figures with as many small rows as fit. A large watch's own text
+/// size, one step up from `.large`, is a few points too tall for the second
+/// row, so the text goes down that step before a row goes, but never below
+/// `.large`, the smaller watches' own size, and not at all from the larger
+/// sizes. Text too large for either scrolls.
+private struct FittingRows<Rows: View>: View {
+    @ViewBuilder let rows: (Int) -> Rows
+
+    @Environment(\.dynamicTypeSize) private var typeSize
+
+    var body: some View {
+        ViewThatFits(in: .vertical) {
+            rows(2)
+            if typeSize <= .xLarge { rows(2).dynamicTypeSize(.large) }
+            rows(1)
+            ScrollView { rows(2) }
+        }
+    }
+}
+
 /// The other twelve of a run's thirteen figures (owner, WP-157). The four to
 /// run by are large; the rest are for a slower moment. A watch too small for
 /// both small rows drops the last; text too large even for that scrolls.
@@ -169,11 +232,7 @@ private struct RunFigures: View {
     private var units: UnitPreferences { live.units }
 
     var body: some View {
-        ViewThatFits(in: .vertical) {
-            figures(smallRows: 2)
-            figures(smallRows: 1)
-            ScrollView { figures(smallRows: 2) }
-        }
+        FittingRows { figures(smallRows: $0) }
     }
 
     private func figures(smallRows: Int) -> some View {
@@ -184,13 +243,7 @@ private struct RunFigures: View {
                         label: "Distance", value: WorkoutFormat.distance(meters: live.distance, unit: units.distance),
                         unit: units.distance.symbol, size: Theme.Step.value
                     )
-                    Figure(
-                        label: "Heart", spokenLabel: "Heart rate", value: WorkoutFormat.whole(live.heartRate(at: date)),
-                        unit: live.heartRateZone(at: date).map { "Z\($0)" },
-                        spokenUnit: ["beats per minute", live.heartRateZone(at: date).map { "zone \($0)" }]
-                            .compactMap(\.self).joined(separator: ", "),
-                        size: Theme.Step.value
-                    )
+                    Figure(heartRateOf: live, at: date)
                 }
                 Hairline()
                 GridRow {
@@ -260,11 +313,89 @@ private struct RunFigures: View {
     private func pace(_ speed: Double?) -> String {
         WorkoutFormat.pace(metersPerSecond: speed, unit: units.distance)
     }
+}
 
-    private func small(
-        _ label: String, _ spokenLabel: String, _ value: String, unit: String? = nil, spokenUnit: String? = nil
-    ) -> Figure {
-        Figure(label: label, spokenLabel: spokenLabel, value: value, unit: unit, spokenUnit: spokenUnit, size: Theme.Step.body)
+/// A pool swim (WP-159). The four figures the owner asked for are large, to
+/// be read in the moment at a wall; the bar shows the way to the target.
+private struct SwimFigures: View {
+    let live: LiveWorkout
+    let date: Date
+
+    private var units: UnitPreferences { live.units }
+
+    var body: some View {
+        FittingRows { figures(smallRows: $0) }
+        .sensoryFeedback(.success, trigger: isReached) { _, isReached in isReached }
+    }
+
+    private var isReached: Bool {
+        if case .reached = live.swimFinish(at: date) { true } else { false }
+    }
+
+    private func figures(smallRows: Int) -> some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Grid(alignment: .leadingFirstTextBaseline, horizontalSpacing: 8, verticalSpacing: 1) {
+                GridRow {
+                    Figure(label: "Laps", value: "\(live.swim?.laps ?? 0)", size: Theme.Step.hero)
+                    Figure(
+                        label: "Avg/100\(units.pool.symbol)", spokenLabel: "Average pace per 100 \(units.pool.spokenName)",
+                        value: WorkoutFormat.swimPace(metersPerSecond: live.swim?.averageSpeed, unit: units.pool),
+                        size: Theme.Step.hero
+                    )
+                }
+                if let swim = live.swim, let target = swim.swim.target {
+                    SwimTrack(fraction: swim.distance / target)
+                    GridRow {
+                        finish
+                        Figure(label: "To go", value: distance(swim.remaining), unit: units.pool.symbol, spokenUnit: units.pool.spokenName)
+                    }
+                }
+                Hairline()
+            }
+            Grid(alignment: .leadingFirstTextBaseline, horizontalSpacing: 4, verticalSpacing: 1) {
+                GridRow {
+                    small("Dist", "Distance", distance(live.swim?.distance), unit: units.pool.symbol, spokenUnit: units.pool.spokenName)
+                    small("Last lap", "Last lap", live.swim?.lastLap.map { WorkoutFormat.elapsed($0) } ?? WorkoutFormat.noReading)
+                    Figure(heartRateOf: live, at: date, size: Theme.Step.body)
+                }
+                if smallRows > 1 {
+                    GridRow {
+                        small("Strk/lap", "Strokes per lap", WorkoutFormat.whole(live.strokesPerLap))
+                        small("Avg HR", "Average heart rate", WorkoutFormat.whole(live.averageHeartRate))
+                        small(
+                            units.energy.symbol, "Active energy", WorkoutFormat.whole(live.activeEnergy.map(units.energy.value)),
+                            spokenUnit: units.energy.spokenName
+                        )
+                    }
+                }
+            }
+        }
+    }
+
+    private var finish: Figure {
+        switch live.swimFinish(at: date) {
+        case .predicted(let time): Figure(label: "Finish", spokenLabel: "Predicted finish", value: WorkoutFormat.elapsed(time))
+        case .reached(let time): Figure(label: "Done in", value: WorkoutFormat.elapsed(time))
+        case nil: Figure(label: "Finish", spokenLabel: "Predicted finish", value: WorkoutFormat.noReading)
+        }
+    }
+
+    private func distance(_ meters: Double?) -> String {
+        WorkoutFormat.poolDistance(meters: meters, unit: units.pool)
+    }
+}
+
+/// The way to the swim's target.
+private struct SwimTrack: View {
+    let fraction: Double
+
+    var body: some View {
+        GeometryReader { proxy in
+            Rectangle().fill(Theme.border)
+            Rectangle().fill(Theme.accent).frame(width: proxy.size.width * min(max(fraction, 0), 1))
+        }
+        .frame(height: 5)
+        .accessibilityHidden(true)
     }
 }
 
@@ -279,20 +410,14 @@ private struct StrengthFigures: View {
     private var units: UnitPreferences { live.units }
 
     var body: some View {
-        ViewThatFits(in: .vertical) {
-            figures(withTotals: true)
-            figures(withTotals: false)
-        }
+        FittingRows { figures(withTotals: $0 > 1) }
     }
 
     private func figures(withTotals: Bool) -> some View {
         VStack(alignment: .leading, spacing: 5) {
             Grid(alignment: .leadingFirstTextBaseline, horizontalSpacing: 8) {
                 GridRow {
-                    Figure(
-                        label: "Heart", spokenLabel: "Heart rate", value: WorkoutFormat.whole(live.heartRate(at: date)),
-                        unit: live.heartRateZone(at: date).map { "Z\($0)" }, spokenUnit: "beats per minute"
-                    )
+                    Figure(heartRateOf: live, at: date)
                     Figure(
                         label: "Since set", spokenLabel: "Time since the last set",
                         value: live.sinceLastSet(at: date).map { WorkoutFormat.elapsed($0) } ?? WorkoutFormat.noReading
@@ -314,17 +439,16 @@ private struct StrengthFigures: View {
             if withTotals {
                 Grid(alignment: .leadingFirstTextBaseline, horizontalSpacing: 4) {
                     GridRow {
-                        small("Total sets", "\(live.setLog?.totalSets ?? 0)")
-                        small("Avg HR", WorkoutFormat.whole(live.averageHeartRate))
-                        small(units.energy.symbol, WorkoutFormat.whole(live.activeEnergy.map(units.energy.value)))
+                        small("Total sets", "Total sets", "\(live.setLog?.totalSets ?? 0)")
+                        small("Avg HR", "Average heart rate", WorkoutFormat.whole(live.averageHeartRate))
+                        small(
+                            units.energy.symbol, "Active energy", WorkoutFormat.whole(live.activeEnergy.map(units.energy.value)),
+                            spokenUnit: units.energy.spokenName
+                        )
                     }
                 }
             }
         }
-    }
-
-    private func small(_ label: String, _ value: String) -> Figure {
-        Figure(label: label, value: value, size: Theme.Step.body)
     }
 }
 
@@ -394,7 +518,17 @@ private struct WorkoutSummaryView: View {
                 FigureGrid {
                     Figure(label: "Time", value: WorkoutFormat.elapsed(summary.duration), size: Theme.Step.lead)
                     // A figure the watch didn't record is left out, never shown as 0.
-                    if let distance = summary.distance {
+                    if let laps = summary.swim?.laps {
+                        Figure(label: "Laps", value: "\(laps)", size: Theme.Step.lead)
+                        Figure(
+                            label: "Distance", value: WorkoutFormat.poolDistance(meters: summary.distance, unit: units.pool),
+                            unit: units.pool.symbol, spokenUnit: units.pool.spokenName, size: Theme.Step.lead
+                        )
+                        Figure(
+                            label: "Avg/100\(units.pool.symbol)", spokenLabel: "Average pace per 100 \(units.pool.spokenName)",
+                            value: WorkoutFormat.swimPace(metersPerSecond: summary.averageSpeed, unit: units.pool), size: Theme.Step.lead
+                        )
+                    } else if let distance = summary.distance {
                         Figure(
                             label: "Distance", value: WorkoutFormat.distance(meters: distance, unit: units.distance),
                             unit: units.distance.symbol, size: Theme.Step.lead
@@ -481,7 +615,7 @@ private struct WatchTitle: View {
     }
 }
 
-private struct SectionLabel: View {
+struct SectionLabel: View {
     let text: String
     init(_ text: String) { self.text = text }
 
@@ -512,6 +646,26 @@ private struct FigureGrid<Content: View>: View {
 private struct Hairline: View {
     var body: some View {
         Rectangle().fill(Theme.border).frame(height: 1).accessibilityHidden(true)
+    }
+}
+
+/// A figure of the small rows.
+private func small(
+    _ label: String, _ spokenLabel: String, _ value: String, unit: String? = nil, spokenUnit: String? = nil
+) -> Figure {
+    Figure(label: label, spokenLabel: spokenLabel, value: value, unit: unit, spokenUnit: spokenUnit, size: Theme.Step.body)
+}
+
+private extension Figure {
+    /// The heart rate with its zone.
+    init(heartRateOf live: LiveWorkout, at date: Date, size: CGFloat = Theme.Step.value) {
+        let zone = live.heartRateZone(at: date)
+        self.init(
+            label: "Heart", spokenLabel: "Heart rate", value: WorkoutFormat.whole(live.heartRate(at: date)),
+            unit: zone.map { "Z\($0)" },
+            spokenUnit: ["beats per minute", zone.map { "zone \($0)" }].compactMap(\.self).joined(separator: ", "),
+            size: size
+        )
     }
 }
 
@@ -610,7 +764,7 @@ private struct GoalTrack: View {
 }
 
 /// The app's full-width bar, in the shape of the watch's case (D16, D19).
-private struct WatchBarButton: View {
+struct WatchBarButton: View {
     enum Kind { case primary, secondary }
 
     @Environment(\.buttonShape) private var shape

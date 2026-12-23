@@ -1414,13 +1414,15 @@ workout's figures and series, never its metadata or events:
   them), for the iPhone app and the coach to read.
 
 #### WP-159 · Indoor swimming with a predicted finish
+*Built (2026-12-23, `progress.md`).*
 **Depends on:** WP-155.
-- Before the start: pool length and the target distance (a pool-swimming
-  `HKWorkoutConfiguration` with its lap length — *to confirm*).
-- Live: time, laps (from the workout's lap events — *to confirm*), average pace per
-  100 m, and the predicted time to the target distance: elapsed time plus the remaining
-  distance at the current average pace — a pure function, tested on its own.
-- Water Lock during the swim *(proposal; API to confirm)*.
+- Before the start: pool length and an optional target distance, both remembered. The
+  configuration takes the lap length (`HKWorkoutConfiguration.lapLength`).
+- Live: time, laps (the workout's lap events), average pace per 100 m or yd, and the
+  predicted time to the target: elapsed time plus the remaining distance at the current
+  average pace — a pure function, tested on its own. Around them: distance to go and swum,
+  last lap, heart rate, strokes per lap, average heart rate and energy.
+- Water Lock from the start (`WKInterfaceDevice.enableWaterLock()`).
 
 #### WP-160 · Readiness on the wrist *(proposal)*
 Today's readiness as a complication or Smart Stack widget, and a short coach note after a
@@ -1446,9 +1448,9 @@ otherwise.
 4. ~~Running goals.~~ **Built as proposed to the owner:** ranges for pace and cadence, set or
    cleared only by asking the coach; off target only the display changes. Open: a haptic,
    and goals from the morning insight. (WP-156, WP-157)
-5. Swimming: is the target distance typed in before each swim, or set by the coach like
-   the running goals? (WP-159)
-6. The *(proposal)* items: Water Lock, WP-160.
+5. ~~Swimming: who sets the target?~~ **Built:** the wearer, before the swim, and it is
+   optional. Open: the coach setting it like the running goals. (WP-159)
+6. The *(proposal)* item WP-160.
 
 [duo-doc]: https://developer.apple.com/documentation/technologyoverviews/preparing-your-app-for-iphone-duo
 [duo-hig]: https://developer.apple.com/design/human-interface-guidelines/designing-for-iphone-duo
