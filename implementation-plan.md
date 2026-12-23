@@ -1405,9 +1405,11 @@ workout's figures and series, never its metadata or events:
 #### WP-158 · Strength with one-tap reps and sets
 **Depends on:** WP-155, WP-156.
 - Time and live heart rate; a reps counter and a sets counter, each one large tap to add
-  one. An undo for a mis-tap (Digital Crown or a long press) *(proposal)*.
-- The counts are saved with the workout (as metadata or events — *to confirm* what
-  HealthKit carries for strength in watchOS 27), for the coach to read (WP-156).
+  one. Holding either takes one back (instead of the Digital Crown, which turns by itself
+  against a wrist wrap or a kettlebell).
+- Finishing a set starts a rest timer (proposed to the owner with the density table).
+- The counts are saved as metadata on the workout (confirmed: HealthKit has no field for
+  them), for the iPhone app and the coach to read.
 
 #### WP-159 · Indoor swimming with a predicted finish
 **Depends on:** WP-155.
@@ -1444,7 +1446,7 @@ otherwise.
    and goals from the morning insight. (WP-156, WP-157)
 5. Swimming: is the target distance typed in before each swim, or set by the coach like
    the running goals? (WP-159)
-6. The *(proposal)* items: undo on the strength counters, Water Lock, WP-160.
+6. The *(proposal)* items: Water Lock, WP-160.
 
 [duo-doc]: https://developer.apple.com/documentation/technologyoverviews/preparing-your-app-for-iphone-duo
 [duo-hig]: https://developer.apple.com/design/human-interface-guidelines/designing-for-iphone-duo

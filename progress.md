@@ -10665,3 +10665,22 @@ Asked for by the owner: rounded "so that it matches the rounding on the watch ca
 - **Never rounder than the case:** the case's radius (54 pt on an Ultra 2, 50 on 46 mm, 44 on
   42 mm, 28 on a 40 mm SE) comes from the system. It limits only tall buttons on the SE.
 - **Checked** on Ultra 2, 42 mm and 40 mm simulators.
+
+## WP-158 — Strength: reps and sets by tapping
+
+The owner's spec: "time, heart rate, and have ability to easily click (increment) current
+reps and sets".
+
+- **Two large counters.** A tap on Reps adds one. A tap on Sets finishes the set: its reps
+  are logged, the next starts at zero, and the rest timer runs until its first rep. Holding
+  either takes one back; taking back a set gives its reps back too. Each tap is felt.
+- **Around them:** time, heart rate with zone, rest, total reps, average heart rate, energy.
+  42 mm and 40 mm watches leave out the last row and keep the counters large.
+- **A set still being counted is saved.** People end after the last rep, not after a tap on
+  Sets. Sets can be counted without counting reps.
+- **Saved** as metadata on the workout (`StrengthSets`). The iPhone's activity detail shows
+  "Sets 3 (8, 8, 6 reps)", and the coach reads the same figure.
+- **`WorkoutModel.Phase.saving`** now holds the workout as it ended, so the sets reach the
+  recorder however it ended.
+- **Checked** with a real strength session on an Ultra 2 simulator: taps and holds counted
+  right, and the reps of both sets, the second never closed, were in Health's database.
