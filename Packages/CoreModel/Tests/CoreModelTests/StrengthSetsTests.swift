@@ -12,6 +12,8 @@ import Testing
             let sets = try #require(StrengthSets(reps: reps))
             #expect(StrengthSets(workoutMetadata: sets.workoutMetadata) == sets)
         }
+        // The key and form in workouts already saved: changing either loses them.
+        #expect(StrengthSets(reps: [8, 8, 6])?.workoutMetadata == ["app.healthloom.strength.reps": "8,8,6"])
         for text in ["", "8,,6", "8,x", "8,-1"] {
             #expect(StrengthSets(workoutMetadata: ["app.healthloom.strength.reps": text]) == nil)
         }

@@ -10684,3 +10684,13 @@ reps and sets".
   recorder however it ended.
 - **Checked** with a real strength session on an Ultra 2 simulator: taps and holds counted
   right, and the reps of both sets, the second never closed, were in Health's database.
+- **Review fixes** (independent review of the first commit):
+  - Rest is counted from the last finished set, so taking back a mistaken second tap on
+    Sets goes on resting instead of showing a dash.
+  - The cloud consent sheet names sets and reps, because the coach's workout tools send
+    them. `TierConsentCopy.version` is 6, so the app asks again.
+  - The summary shows sets only if they were saved with the workout.
+  - Holding a counter at 0 no longer feels like something was taken back.
+  - Tests pin a pause not counting as rest, reps counted before a set is taken back, and
+    the metadata key. `ActivitiesProvider`'s one line that reads the metadata has no test:
+    HealthKit gives tests no way to make a finished workout that isn't deprecated.

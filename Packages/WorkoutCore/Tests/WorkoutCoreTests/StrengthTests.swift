@@ -57,6 +57,29 @@ private let t0 = Date(timeIntervalSinceReferenceDate: 800_000_000)
         #expect(log.rest(at: 90) == nil)
     }
 
+    // catches: the rest timer gone after a second tap on Sets is taken back.
+    @Test func takingBackAnEmptySetGoesOnResting() {
+        var log = SetLog()
+        for _ in 0..<8 { log.countRep() }
+        log.finishSet(at: 60)
+        log.finishSet(at: 65)
+        #expect(log.rest(at: 90) == 25)
+        log.reopenSet()
+        #expect(log.sets == StrengthSets(reps: [8]))
+        #expect(log.rest(at: 90) == 30)
+    }
+
+    // catches: a rep counted after a mistaken tap on Sets lost when the tap
+    // is taken back.
+    @Test func takingBackASetKeepsRepsCountedSince() {
+        var log = SetLog()
+        for _ in 0..<8 { log.countRep() }
+        log.finishSet(at: 60)
+        log.countRep()
+        log.reopenSet()
+        #expect(log.reps == 9)
+    }
+
     // catches: rest shown before any set or while lifting.
     @Test func restRunsBetweenSets() {
         var log = SetLog()
@@ -125,6 +148,19 @@ private let t0 = Date(timeIntervalSinceReferenceDate: 800_000_000)
             model.finishSet()
         }
         #expect(recorder.savedSets == StrengthSets(reps: [3, 2]))
+    }
+
+    // catches: a paused workout counted as rest.
+    @Test func aPauseIsNotRest() async {
+        let run = Task { await model.run(.strength) }
+        recorder.report(.running(at: t0))
+        for _ in 0..<1000 where live == nil { await Task.yield() }
+        model.finishSet(at: t0 + 60)
+        recorder.report(.paused(at: t0 + 100))
+        for _ in 0..<1000 where live?.clock.isPaused != true { await Task.yield() }
+        #expect(live?.rest(at: t0 + 400) == 40)
+        model.end()
+        await run.value
     }
 
     // catches: sets lost when the system ends the workout, not the wearer.

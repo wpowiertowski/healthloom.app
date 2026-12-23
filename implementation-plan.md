@@ -1376,7 +1376,7 @@ per pose, and a Duo destination in CI once the runner has the runtime.
 - Privacy manifest and Health usage strings for the watch.
 
 #### WP-156 · The coach sets goals and reads them back (CoachKit)
-*Running goals are built (2026-12-22, `progress.md`); the strength read-back comes with WP-158.*
+*Running goals are built (2026-12-22) and the strength read-back with WP-158 (2026-12-23); see `progress.md`.*
 What WP-157 and WP-158 need from the coach, which it can't do today — WP-77 reads a
 workout's figures and series, never its metadata or events:
 - A structured goal for a run (pace and cadence) generated on iPhone, carried by the

@@ -580,7 +580,7 @@ a run) goes over WatchConnectivity (WP-156).
   largest corner whose whole continuous curve fits it, so sides ease into corners as the
   case's do instead of ending in half circles. It is never rounder than the case's own
   radius less the screen margin, which the system gives (`containerCornerInsets`): on a
-  squarer case the buttons are squarer too.
+  squarer case the tall buttons are squarer too.
 - **A figure is a reading or a dash.** Pace, cadence, stride and power are ten-second
   averages that go out of date, so standing still never leaves the last pace on screen;
   heart rate and its zone go after 30 seconds without a reading (a lost wrist). A

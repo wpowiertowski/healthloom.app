@@ -359,6 +359,8 @@ private struct CounterButton: View {
             WKInterfaceDevice.current().play(.click)
         }
         .onLongPressGesture(minimumDuration: 0.5) {
+            // Nothing to take back must not feel as if something was.
+            guard count > 0 else { return }
             takeBack()
             WKInterfaceDevice.current().play(.directionDown)
         } onPressingChanged: { isPressed = $0 }
