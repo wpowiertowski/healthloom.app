@@ -351,7 +351,8 @@ assigned to **different layers**, which is also Apple's own content/control mode
   beside it; an action that is a whole panel row has an `accentDeep` label. A small text
   control at the end of a row that shows something else (Edit, Sync Now, Withdraw, Delete
   key, Enter key) stays an accent text button. One definition each, with the sheets'
-  frame, in `Shared/ThemedButtons.swift` (WP-143).
+  frame, in `Shared/ThemedButtons.swift` (WP-143). On the watch the bars are shaped
+  as its case is (D19).
 
 The split is load-bearing, not stylistic: refraction only reads as refraction when there
 is precise geometry behind it to bend, and a blurred soft surface shows nothing.
@@ -575,6 +576,11 @@ a run) goes over WatchConnectivity (WP-156).
   Screens are dense (owner): a run shows thirteen figures (WP-157), its time on the
   clock's line; a watch too small for all of them drops the last row, and text too large
   for that scrolls.
+- **Buttons are shaped as the case is (WP-162, owner).** `CaseShape` gives a button the
+  largest corner whose whole continuous curve fits it, so sides ease into corners as the
+  case's do instead of ending in half circles. It is never rounder than the case's own
+  radius less the screen margin, which the system gives (`containerCornerInsets`): on a
+  squarer case the buttons are squarer too.
 - **A figure is a reading or a dash.** Pace, cadence, stride and power are ten-second
   averages that go out of date, so standing still never leaves the last pace on screen;
   heart rate and its zone go after 30 seconds without a reading (a lost wrist). A
