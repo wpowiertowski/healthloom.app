@@ -25,7 +25,15 @@ final class RouteRecorder: NSObject, CLLocationManagerDelegate {
     private var builder: HKWorkoutRouteBuilder?
     /// The last batch on its way to HealthKit; each waits for the one before.
     private var insertion: Task<Void, Never>?
-    private var isTakingFixes = false
+    private var gps = GPS.waiting
+
+    private enum GPS {
+        /// Not started: a yes to the location question still can.
+        case waiting
+        case on
+        /// Over for this run, whatever the permission does.
+        case finished
+    }
 
     init(periods: SharedRunningPeriods) {
         self.periods = periods
@@ -50,7 +58,7 @@ final class RouteRecorder: NSObject, CLLocationManagerDelegate {
 
     /// Stops the GPS; what was taken can still be saved.
     func stop() {
-        isTakingFixes = false
+        gps = .finished
         manager.stopUpdatingLocation()
         manager.allowsBackgroundLocationUpdates = false
     }
@@ -95,17 +103,20 @@ final class RouteRecorder: NSObject, CLLocationManagerDelegate {
         // app that sets this without it.
         manager.allowsBackgroundLocationUpdates = true
         manager.startUpdatingLocation()
-        isTakingFixes = true
+        gps = .on
     }
 
     // MARK: - CLLocationManagerDelegate (on the main thread, where the manager was made)
 
     func locationManagerDidChangeAuthorization(_ manager: CLLocationManager) {
-        if builder != nil, !isTakingFixes, hasAccess { takeFixes() }
+        if builder != nil, gps == .waiting, hasAccess { takeFixes() }
     }
 
     func locationManager(_ manager: CLLocationManager, didUpdateLocations locations: [CLLocation]) {
-        guard let builder, isTakingFixes else { return }
+        // Also after the GPS is off, until the route is saved: a suspended
+        // app can hear of the end before the fixes that led up to it. Their
+        // own time decides.
+        guard let builder else { return }
         let running = periods.value
         let fixes = locations.filter {
             RoutePoint(date: $0.timestamp, horizontalAccuracy: $0.horizontalAccuracy).belongs(to: running)

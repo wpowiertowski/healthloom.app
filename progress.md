@@ -10594,3 +10594,62 @@ Asked for by the owner: "record the route from gps during runs".
   - F5: the first failed insert stops the GPS. The workout is saved before its route, and
     the summary waits at most 5 seconds for the route.
   - F6–F8: tests for drift, a dip and a lift; the wipe question covers routes; comments.
+
+## WP-156 — The coach's run goals
+
+The owner's spec: "pace and cadence metrics shown against goals set by the coach".
+
+- **Asking is setting.** The new `runGoals` coach tool sets, reads or clears a pace range, a
+  cadence range or both. A range it can't read whole, or outside sane limits (a cadence per
+  leg), changes nothing, and the coach is told why.
+- **On the iPhone:** a "Run goals" panel above the conversation, only while there are goals,
+  with Clear. `RunGoalsStore` keeps them on the device; they are not in iCloud.
+- **To the watch:** `WatchLink` sends units and goals; `PhoneLink` takes them. The watch now
+  uses the units chosen on the iPhone.
+- **On the run screen:** the range beside the label and a track under the figure, its light
+  middle third the goal, the rust mark now. The tracks replace a hairline, so all thirteen
+  figures still fit an Ultra 2.
+- **Afterwards:** the goals are metadata on the run. `getWorkoutDetail` names them, and so does
+  `getWorkouts` when it lists runs, so the coach can say how it went.
+- **Consent version 5:** the cloud-AI sheet lists the run goals, so everyone who allowed a
+  cloud model is asked again before the next send.
+  The four `tierConsent` snapshot references are re-recorded for the longer text.
+- **What the real on-device model taught** (throwaway chats in the simulator; the last three,
+  five requests each with three of them in miles, all did as asked):
+  - One field per range. With one per end, it set "165" while telling the user "165–175".
+  - The unit of a pace isn't the model's to guess (`PaceUnitRule`). It dropped "per mile", and
+    later in the same chat called a plain "5:10" miles. So the user's own words decide: what
+    they said since ("no, per mile"), the unit with the figures, then their setting. Figures
+    of the model's own, perhaps converted, keep the unit it writes. Mixed signals are asked.
+  - No field is required. Two replies failed as a whole, probably over a call that left one
+    out; none has since.
+  - No example figures in the tool's guides: it quoted them as the user's current goals.
+  - Figures the user gives are set at once. Told to look at recent runs first, it refused
+    without any.
+  - Setting one goal keeps the other.
+  - Asked for an easy run without runs to look at, it picks a low cadence (140–160), although
+    the tool says cadence should stay close to the usual.
+- **Checked** on paired simulators: goals and kilometres set on the iPhone, shown on the
+  watch during a real run, and saved with it.
+- **WP-161 follow-ups (re-review R1–R4):** a test for late fixes in a run under way; a
+  locked watch's workout logs that its route is lost; fixes from just before the end are
+  kept, and a late permission change can't restart the GPS; a comment.
+- **Review fixes (`reviews/wp-156-review.md`):**
+  - F1, F2: a pace range is read whole or not at all, in the unit meant. Before, "8:00-8:30
+    /mi" was taken as kilometres, and "5:20-5:60" became an exact 5:20.
+  - F3: "Disconnect & wipe" clears the goals from memory, and so from the watch, and a reply
+    still running can't write them back.
+  - F4: a test of the chat's goal wiring, in miles.
+  - F5, F8: a finished workout keeps its units; the watch's settings change only by
+    `receive(_:)`.
+  - F6: saving the goals no longer holds up the start of a run.
+  - F7: a stopped reply changes no goals.
+  - F9, F10: limits pinned at their edges, settings changed before a run is under way, the
+    shared test defaults, and the lookup label.
+  - Re-review N1–N5: a pace the model had already converted was converted again; "a mile" and
+    "yes" lost the unit; and a refusal names the unit it used.
+  - Third look P1–P5: a correction ("I meant miles") was ignored; the setting overruled a unit
+    hinted at in other words; and a single matching figure overruled the model's unit. Telling
+    the model how to drop one goal made it clear both, so it no longer says.
+  - Fourth look S1, S2: a distance in a short message ("10-mile run") was taken for the pace's
+    unit, and "5:10-15" read as 5:10 to 15:00.

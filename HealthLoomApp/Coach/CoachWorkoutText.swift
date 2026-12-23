@@ -117,6 +117,7 @@ enum CoachWorkoutText {
             + "average per device. 1 is the most recent; pass type \"\(type)\" and a number to getWorkoutDetail for one in full."]
         for workout in listed {
             lines.append(line(workout.entry, number: workout.number, units: units, calendar: calendar, locale: locale))
+            if let goals = goals(of: workout.entry, units: units, locale: locale) { lines.append("  " + goals) }
             var averages = workout.series.compactMap { averages(of: $0, locale: locale) }
             if workout.entry.family == .onFoot, let cadence = cadence(in: workout, locale: locale) {
                 averages.append(cadence)
@@ -240,6 +241,7 @@ enum CoachWorkoutText {
             heading(entry, name: "\(name): \(entry.title)", calendar: calendar, locale: locale, withEnd: true),
             entry.figures(units: units).map(figureText).joined(separator: " \u{00B7} "),
         ]
+        if let goals = goals(of: entry, units: units, locale: locale) { lines.append(goals) }
         if let measurement {
             if let match = Self.series(named: measurement, in: series) {
                 lines += breakdown(match, of: entry, series: series, locale: locale)
@@ -323,6 +325,12 @@ enum CoachWorkoutText {
             when += "\u{2013}" + entry.end.formatted(time)
         }
         return "\(name) \u{2014} \(when) \u{00B7} \(entry.sourceLabel)"
+    }
+
+    /// WP-156: what the run was run against, so the coach can say how it
+    /// went. Only runs recorded with goals set have any.
+    private static func goals(of entry: ActivityEntry, units: UnitPreferences, locale: Locale) -> String? {
+        entry.runGoals.map { "Goals you set for it: \($0.summary(unit: units.distance, locale: locale))." }
     }
 
     private static func figureText(_ figure: ActivityFigure) -> String {

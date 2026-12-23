@@ -4,6 +4,7 @@
 // Thin on purpose -- every decision about what a report means is
 // `WorkoutModel`'s, which WorkoutCore tests without HealthKit.
 
+import CoreModel
 import Foundation
 import HealthKit
 import os
@@ -45,7 +46,7 @@ final class HealthKitWorkoutRecorder: WorkoutRecorder {
         motion = MotionSensors(continuation: continuation)
     }
 
-    func start(_ sport: WorkoutSport) async throws(WorkoutFailure) -> AsyncStream<WorkoutEvent> {
+    func start(_ sport: WorkoutSport, goals: RunGoals?) async throws(WorkoutFailure) -> AsyncStream<WorkoutEvent> {
         do {
             try await store.requestAuthorization(toShare: Self.shareTypes, read: Self.readTypes)
         } catch {
@@ -104,6 +105,16 @@ final class HealthKitWorkoutRecorder: WorkoutRecorder {
                 route.start(store: store)
             }
         }
+        if let goals {
+            // Not waited for: the run is under way, and its goals are extra.
+            Task {
+                do {
+                    try await builder.addMetadata(goals.workoutMetadata)
+                } catch {
+                    Self.log.error("goals not saved with the run: \(error, privacy: .private)")
+                }
+            }
+        }
         return events
     }
 
@@ -137,6 +148,11 @@ final class HealthKitWorkoutRecorder: WorkoutRecorder {
             try await builder.endCollection(at: end)
             if let workout = try await builder.finishWorkout() {
                 await route.save(with: workout)
+            } else {
+                // Saved, but the watch is locked and HealthKit won't hand the
+                // workout over, so there is nothing to attach a route to.
+                Self.log.error("watch locked: the workout is saved without its route")
+                route.discard()
             }
         } catch {
             Self.log.error("workout not saved: \(error, privacy: .private)")

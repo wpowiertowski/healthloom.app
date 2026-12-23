@@ -100,6 +100,10 @@ struct CoachChatView: View {
                     )
                     .padding(.vertical)
                 }
+                if !viewModel.runGoalsText.isEmpty {
+                    RunGoalsPanel(goals: viewModel.runGoalsText) { viewModel.clearRunGoals() }
+                        .padding(.bottom, 8)
+                }
                 CoachTurnList(viewModel: viewModel)
                     // WP-144: the input bar floats over the transcript, as
                     // the tab bar does: a safe-area inset, so the

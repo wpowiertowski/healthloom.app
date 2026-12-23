@@ -111,16 +111,17 @@ private final class ActivityProbe {
 @Suite("CoachTools wiring")
 @MainActor
 struct CoachToolsWiringTests {
-    @Test("all builds five named tools in order, each reporting its activity")
+    @Test("all builds six named tools in order, each reporting its activity")
     func buildsAllTools() throws {
         let (store, _) = try makeToolsStore()
-        let tools: [any Tool] = CoachTools.all(store: store, workouts: WorkoutQueriesProbe().queries, activity: ActivityProbe().activity)
-        #expect(tools.map(\.name) == ["getSteps", "getRecentSleep", "getWorkouts", "getWorkoutDetail", "getVitals"])
+        let tools: [any Tool] = CoachTools.all(store: store, workouts: WorkoutQueriesProbe().queries, goals: RunGoalsBox().goals, activity: ActivityProbe().activity)
+        #expect(tools.map(\.name) == ["getSteps", "getRecentSleep", "getWorkouts", "getWorkoutDetail", "getVitals", "runGoals"])
         #expect(tools[0] is ReportingTool<GetStepsTool>)
         #expect(tools[1] is ReportingTool<GetRecentSleepTool>)
         #expect(tools[2] is ReportingTool<GetWorkoutsTool>)
         #expect(tools[3] is ReportingTool<GetWorkoutDetailTool>)
         #expect(tools[4] is ReportingTool<GetVitalsTool>)
+        #expect(tools[5] is ReportingTool<RunGoalsTool>)
         // The model sees the wrapped tool's own schema and description.
         #expect(tools[3].description == GetWorkoutDetailTool.live(store: store, detail: { _, _, _ in "" }).description)
     }
@@ -131,7 +132,7 @@ struct CoachToolsWiringTests {
     @Test("every tool names the health data it sends, in order")
     func everyToolNamesItsData() throws {
         let (store, _) = try makeToolsStore()
-        let tools = CoachTools.all(store: store, workouts: WorkoutQueriesProbe().queries, activity: ActivityProbe().activity)
+        let tools = CoachTools.all(store: store, workouts: WorkoutQueriesProbe().queries, goals: RunGoalsBox().goals, activity: ActivityProbe().activity)
         #expect(CoachTools.healthDataSent.map(\.tool) == tools.map(\.name))
         #expect(CoachTools.healthDataSent.allSatisfy { !$0.data.isEmpty })
     }
@@ -142,7 +143,7 @@ struct CoachToolsWiringTests {
     func toolsReportActivity() async throws {
         let (store, _) = try makeToolsStore()
         let probe = ActivityProbe()
-        let tools = CoachTools.all(store: store, workouts: WorkoutQueriesProbe().queries, activity: probe.activity)
+        let tools = CoachTools.all(store: store, workouts: WorkoutQueriesProbe().queries, goals: RunGoalsBox().goals, activity: probe.activity)
         guard let detail = tools[3] as? ReportingTool<GetWorkoutDetailTool> else {
             Issue.record("detail tool isn't reporting")
             return
@@ -168,6 +169,15 @@ struct CoachToolsWiringTests {
             "began Reading Run 1",
             "began Reading workout 2",
         ])
+
+        // catches (WP-156): the lookups saying goals changed when they were read.
+        guard let goals = tools[5] as? ReportingTool<RunGoalsTool> else {
+            Issue.record("goals tool isn't reporting")
+            return
+        }
+        _ = try await goals.call(arguments: .init(action: "Read"))
+        _ = try await goals.call(arguments: .init(action: "clear"))
+        #expect(probe.events.filter { $0.hasPrefix("began") }.suffix(2) == ["began Checking your run goals", "began Updating your run goals"])
 
         struct Probe: Error {}
         let failing = ReportingTool(GetStepsTool { _ in throw Probe() }, activity: probe.activity) { _ in "Checking your steps" }

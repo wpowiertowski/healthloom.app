@@ -127,6 +127,8 @@ struct WorkoutSummary: Identifiable, Hashable {
     var distanceMeters: Double? = nil
     var averageHeartRate: Double? = nil
     var swimLocation: SwimLocation? = nil
+    /// WP-156: the coach's goals the watch app showed during it.
+    var runGoals: RunGoals? = nil
     /// HealthKit's type is `.walking` (WP-113's short-walk rule). No
     /// default: a construction site that forgot it would silently turn the
     /// rule off (review F4).
@@ -238,6 +240,8 @@ struct ActivityEntry: Identifiable, Hashable {
     var distanceMeters: Double? = nil
     var averageHeartRate: Double? = nil
     var swimLocation: SwimLocation? = nil
+    /// WP-156: the coach's goals for this run, when it had any.
+    var runGoals: RunGoals? = nil
 
     var duration: TimeInterval { end.timeIntervalSince(start) }
 
@@ -453,7 +457,8 @@ enum ActivityConsolidator {
                 family: workout.family,
                 distanceMeters: workout.distanceMeters,
                 averageHeartRate: workout.averageHeartRate,
-                swimLocation: workout.swimLocation
+                swimLocation: workout.swimLocation,
+                runGoals: workout.runGoals
             )
         }
 

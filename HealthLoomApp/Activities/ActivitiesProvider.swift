@@ -14,6 +14,7 @@
 // standalone, so the screen degrades to "Fitbit activities only" rather
 // than erroring.
 
+import CoreModel
 import CoachKit
 import Foundation
 import HealthKit
@@ -97,6 +98,7 @@ final class ActivitiesProvider {
                     .averageQuantity()?
                     .doubleValue(for: .count().unitDivided(by: .minute())),
                 swimLocation: Self.swimLocation(workout),
+                runGoals: RunGoals(workoutMetadata: workout.metadata),
                 isWalk: workout.workoutActivityType == .walking
             )
         }

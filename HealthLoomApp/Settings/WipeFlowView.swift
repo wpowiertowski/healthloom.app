@@ -129,6 +129,8 @@ struct WipeFlowView: View {
                     // risk contained, leak risk nil by construction.
                     appEnvironment.tierSettingsStore.resyncFromDefaults()
                     appEnvironment.gateCache.reset()
+                    // WP-156: from memory too, which also clears the watch.
+                    appEnvironment.runGoals.set(nil)
                     phase = .done
                 }
             }

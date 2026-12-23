@@ -69,8 +69,8 @@ Local Swift packages, dependency-ordered (each depends only on packages above it
 | `GoogleHealthClient` | OAuth (PKCE) + typed REST client for `health.googleapis.com/v4/`. | `actor GoogleAuthManager`, `GoogleHealthClient`, `GoogleDataPoint` |
 | `SyncKit` | Pull → map → resolve conflicts → write pipeline + scheduling. | `TypeMapper`, `WatchCoverageIndex`, `ConflictResolver`, `HealthKitWriter`, `actor SyncEngine`, `BackfillCoordinator`, `SyncScheduler` |
 | `CoachKit` | Model catalog over the `LanguageModel` protocol, prompt/knowledge/context layers, readiness. | `ModelCatalog`, `CoachSessionFactory`, `PromptManager`, `KnowledgeStore`, `ContextAssembler`, `ReadinessEngine`, `CoachOrchestrator` |
-| `WorkoutCore` | The watch app's workout logic: sports, phases, clock, splits, climb, formatting (D19). No HealthKit; depends on `CoreModel` for units. | `WorkoutModel`, `WorkoutRecorder`, `WorkoutClock` |
-| Watch app target `HealthLoomWatch` | The Apple Watch companion's screens, its HealthKit recorder, route recorder and motion sensors (D19). Embedded in `HealthLoom`. | `WorkoutRootView`, `HealthKitWorkoutRecorder`, `RouteRecorder`, `MotionSensors` |
+| `WorkoutCore` | The watch app's workout logic: sports, phases, clock, splits, climb, goals against live figures, formatting (D19). No HealthKit; depends on `CoreModel` for units. | `WorkoutModel`, `WorkoutRecorder`, `WorkoutClock` |
+| Watch app target `HealthLoomWatch` | The Apple Watch companion's screens, its HealthKit recorder, route recorder and motion sensors (D19). Embedded in `HealthLoom`. | `WorkoutRootView`, `HealthKitWorkoutRecorder`, `RouteRecorder`, `MotionSensors`, `PhoneLink` |
 | App target `HealthLoom` | SwiftUI screens, app lifecycle, DI wiring, BGTask registration. | `TodayView`, `ActivitiesView`, `CoachView`, `YouView`, `SettingsView`, onboarding |
 
 Rules:
@@ -558,8 +558,8 @@ is reserved for the iPhone Duo shell, WP-148.)* `HealthLoomWatch` runs one
 `HKWorkoutSession` with its live builder and saves the workout to Apple Health. The iPhone
 app reads it from there like any Apple Watch workout: it carries no import ID, so D13
 already gives it priority and import clean-up never touches it. There is no second store
-and no sync of our own. What HealthKit can't carry (the coach's goals for a run, WP-156)
-will go over WatchConnectivity.
+and no sync of our own. What HealthKit can't carry (units, and the coach's goals for
+a run) goes over WatchConnectivity (WP-156).
 
 - **Pure core, thin adapter.** `WorkoutCore` holds the logic and is tested on macOS with
   the other packages. The watch target is screens plus `HealthKitWorkoutRecorder`, `RouteRecorder` and `MotionSensors`, so it
@@ -579,8 +579,19 @@ will go over WatchConnectivity.
   averages that go out of date, so standing still never leaves the last pace on screen;
   heart rate and its zone go after 30 seconds without a reading (a lost wrist). A
   sensor that hasn't reported, or isn't there, shows a dash, never a zero.
-- **Units have one definition**, `CoreModel`'s `MeasurementUnits.swift`. The watch follows
-  the region; the units chosen on the iPhone reach it with WP-156's connection.
+- **Units have one definition**, `CoreModel`'s `MeasurementUnits.swift`. The watch uses the
+  ones chosen on the iPhone, and the region's until it has heard from it.
+- **The iPhone sends one message, whole (WP-156).** `WatchSettings` (units and run goals)
+  travels as WatchConnectivity's application context: the system keeps only the latest and
+  delivers it when the watch wakes, so there is nothing to queue, merge or store. A run
+  keeps the settings it started with.
+- **Run goals (`RunGoals`, WP-156).** The coach sets a pace range, a cadence range or both,
+  only when asked, through the `runGoals` tool -- the first tool that changes anything. A
+  pace's unit is read from the user's own words where the figures are theirs
+  (`RunGoalsRequest`), not left to the model. It
+  changes no health data, and the Coach tab shows the goals above the conversation, with a
+  Clear button. The watch draws each as a track under its figure. The goals are saved as
+  metadata on the run, where the coach's workout tools read them back.
 - **A route is an extra (WP-161).** A run's GPS fixes go into a route builder of
   their own, attached once the workout is saved, and the iPhone's activity detail draws
   the map. HealthKit suggests the workout builder's own route builder, but a failure there

@@ -7,10 +7,12 @@
 // `private`s).
 
 import CoachKit
+import CoreModel
 import Foundation
 import FoundationModels
 import SyncKit
 import Testing
+@testable import HealthLoom
 
 /// Empty health data: every read returns nothing, so refreshes complete
 /// instantly without touching HealthKit.
@@ -260,4 +262,12 @@ enum EphemeralDefaultsJanitor {
 
 enum EphemeralDefaultsError: Error {
     case noSuite
+}
+
+extension RunGoalsStore {
+    /// Goals nothing else reads, kept only as long as the test.
+    static func ephemeral() -> RunGoalsStore {
+        let defaults = (try? EphemeralDefaults(prefix: "runGoals"))?.defaults
+        return RunGoalsStore(defaults: defaults ?? .standard, isWiping: { false })
+    }
 }

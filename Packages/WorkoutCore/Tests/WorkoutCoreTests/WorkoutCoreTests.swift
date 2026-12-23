@@ -72,6 +72,7 @@ private final class FakeRecorder: WorkoutRecorder {
     var saveFailure: WorkoutFailure?
     private(set) var requests: [String] = []
     private(set) var savedEnd: Date?
+    private(set) var startedWith: RunGoals?
     private let stream: AsyncStream<WorkoutEvent>
     private let continuation: AsyncStream<WorkoutEvent>.Continuation
 
@@ -82,8 +83,9 @@ private final class FakeRecorder: WorkoutRecorder {
     func report(_ event: WorkoutEvent) { continuation.yield(event) }
     func endStream() { continuation.finish() }
 
-    func start(_ sport: WorkoutSport) async throws(WorkoutFailure) -> AsyncStream<WorkoutEvent> {
+    func start(_ sport: WorkoutSport, goals: RunGoals?) async throws(WorkoutFailure) -> AsyncStream<WorkoutEvent> {
         requests.append("start")
+        startedWith = goals
         if let startFailure { throw startFailure }
         return stream
     }
@@ -107,11 +109,12 @@ private final class FakeRecorder: WorkoutRecorder {
 // The limit turns a workout that never ends into a failure, not a hung job.
 @Suite(.timeLimit(.minutes(1))) struct WorkoutModelTests {
     private let recorder = FakeRecorder()
+    private let goals = RunGoals(pace: .init(320, 340), cadence: .init(165, 175))
     private let model: WorkoutModel
 
     init() {
         let recorder = recorder
-        model = WorkoutModel(units: .metric) { recorder }
+        model = WorkoutModel(settings: WatchSettings(units: .metric, goals: goals)) { recorder }
     }
 
     /// Lets the model take in everything reported so far.
@@ -192,7 +195,7 @@ private final class FakeRecorder: WorkoutRecorder {
         await finish(run)
         #expect(recorder.requests == ["start", "stop"])
         #expect(recorder.savedEnd == t0 + 90)
-        #expect(model.phase == .finished(recorder.summary))
+        #expect(model.phase == .finished(recorder.summary, .metric))
         model.done()
         #expect(model.phase == .choosing)
     }
@@ -204,7 +207,7 @@ private final class FakeRecorder: WorkoutRecorder {
         recorder.report(.stopped(at: t0 + 40))
         await finish(run)
         #expect(recorder.savedEnd == t0 + 40)
-        #expect(model.phase == .finished(recorder.summary))
+        #expect(model.phase == .finished(recorder.summary, .metric))
     }
 
     // catches: a stream that ends with no stop leaving the workout unsaved.
@@ -212,7 +215,36 @@ private final class FakeRecorder: WorkoutRecorder {
         let run = await startRun()
         recorder.endStream()
         await finish(run)
-        #expect(model.phase == .finished(recorder.summary))
+        #expect(model.phase == .finished(recorder.summary, .metric))
+    }
+
+    // catches: goals or units changed on the iPhone mid-run moving the target
+    // under the runner, or a run saved with goals it wasn't run against.
+    @Test func aRunKeepsTheSettingsItStartedWith() async {
+        let run = Task { await model.run(.running) }
+        await settle { model.phase == .starting(.running) }
+        model.receive(WatchSettings(units: .imperial, goals: nil))
+        recorder.report(.running(at: t0))
+        recorder.report(.reading(.heartRate(141), at: t0 + 5))
+        await settle { live?.heartRate(at: t0 + 6) == 141 }
+        #expect(live?.goals == goals)
+        #expect(live?.units == .metric)
+        #expect(recorder.startedWith == goals)
+        model.end()
+        await finish(run)
+        #expect(model.phase == .finished(recorder.summary, .metric))
+        #expect(model.settings.goals == nil)
+    }
+
+    // catches: a run's goals shown, and saved, with a strength session.
+    @Test func onlyARunHasGoals() async {
+        let session = Task { await model.run(.strength) }
+        recorder.report(.running(at: t0))
+        await settle { live != nil }
+        #expect(live?.goals == nil)
+        #expect(recorder.startedWith == nil)
+        model.end()
+        await finish(session)
     }
 
     // catches: a second tap starting a second workout over the first.
@@ -246,7 +278,7 @@ private final class FakeRecorder: WorkoutRecorder {
     @Test func splitsFollowTheUnit() async {
         for (units, number) in [(UnitPreferences.metric, 2), (.imperial, 1)] {
             let recorder = FakeRecorder()
-            let model = WorkoutModel(units: units) { recorder }
+            let model = WorkoutModel(settings: WatchSettings(units: units, goals: nil)) { recorder }
             let run = Task { await model.run(.running) }
             recorder.report(.running(at: t0))
             recorder.report(.reading(.distance(1000), at: t0 + 300))

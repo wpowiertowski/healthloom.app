@@ -15,21 +15,29 @@ public final class WorkoutModel {
         case starting(WorkoutSport)
         case active(LiveWorkout)
         case saving(WorkoutSport)
-        case finished(WorkoutSummary)
+        /// With the units the workout was in.
+        case finished(WorkoutSummary, UnitPreferences)
         case failed(WorkoutFailure)
     }
 
     public private(set) var phase: Phase = .choosing
 
-    /// The units figures are shown in; a split is one of its distances.
-    public let units: UnitPreferences
+    /// What the iPhone last sent. A run keeps what it started with: goals
+    /// that changed under a runner, or splits that changed length, would
+    /// make its figures mean two things.
+    public private(set) var settings: WatchSettings
     private let makeRecorder: () -> any WorkoutRecorder
     @ObservationIgnored private var recorder: (any WorkoutRecorder)?
 
     /// `makeRecorder` is called once per workout.
-    public init(units: UnitPreferences, makeRecorder: @escaping () -> any WorkoutRecorder) {
-        self.units = units
+    public init(settings: WatchSettings, makeRecorder: @escaping () -> any WorkoutRecorder) {
+        self.settings = settings
         self.makeRecorder = makeRecorder
+    }
+
+    /// Takes what the iPhone sent, for the next workout.
+    public func receive(_ settings: WatchSettings) {
+        self.settings = settings
     }
 
     /// Records one workout; returns once it is saved or has failed. No effect
@@ -38,11 +46,14 @@ public final class WorkoutModel {
     public func run(_ sport: WorkoutSport) async {
         guard phase == .choosing else { return }
         phase = .starting(sport)
+        let settings = settings
+        // Only a run has goals.
+        let goals = sport == .running ? settings.goals : nil
         let recorder = makeRecorder()
         self.recorder = recorder
         defer { self.recorder = nil }
         do throws(WorkoutFailure) {
-            let events = try await recorder.start(sport)
+            let events = try await recorder.start(sport, goals: goals)
             // If the stream ends without a stop, save what was recorded.
             var end: Date?
             for await event in events {
@@ -50,7 +61,7 @@ public final class WorkoutModel {
                     end = date
                     break
                 }
-                apply(event, sport: sport)
+                apply(event, sport: sport, units: settings.units, goals: goals)
             }
             // Over before it was running: there is no workout to save.
             if case .starting = phase {
@@ -58,7 +69,7 @@ public final class WorkoutModel {
                 throw .couldNotStart
             }
             phase = .saving(sport)
-            phase = .finished(try await recorder.save(endedAt: end ?? .now))
+            phase = .finished(try await recorder.save(endedAt: end ?? .now), settings.units)
         } catch {
             phase = .failed(error)
         }
@@ -90,10 +101,10 @@ public final class WorkoutModel {
         }
     }
 
-    private func apply(_ event: WorkoutEvent, sport: WorkoutSport) {
+    private func apply(_ event: WorkoutEvent, sport: WorkoutSport, units: UnitPreferences, goals: RunGoals?) {
         switch (event, phase) {
         case (.running(let date), .starting):
-            phase = .active(LiveWorkout(sport: sport, startedAt: date, splitLength: units.distance.meters))
+            phase = .active(LiveWorkout(sport: sport, startedAt: date, units: units, goals: goals))
         case (.running(let date), .active(var live)):
             live.resume(at: date)
             phase = .active(live)

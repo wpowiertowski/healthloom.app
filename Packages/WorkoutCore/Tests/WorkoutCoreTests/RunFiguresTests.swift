@@ -138,8 +138,8 @@ private let us = Locale(identifier: "en_US")
 }
 
 @Suite struct LiveRunTests {
-    private func run(splitLength: Double = 1000) -> LiveWorkout {
-        LiveWorkout(sport: .running, startedAt: t0, splitLength: splitLength)
+    private func run(goals: RunGoals? = nil) -> LiveWorkout {
+        LiveWorkout(sport: .running, startedAt: t0, units: .metric, goals: goals)
     }
 
     // catches: the last pace staying on the screen after the runner stops.
@@ -150,6 +150,22 @@ private let us = Locale(identifier: "en_US")
         #expect(live.speed.value(at: t0 + 25) == 3.5)
         #expect(live.speed.value(at: t0 + 32) == 4)
         #expect(live.speed.value(at: t0 + 34) == nil)
+    }
+
+    // catches: the pace marker running the wrong way (speed for pace), or a
+    // marker left on the track once the runner stands still.
+    @Test func goalMarkers() {
+        var live = run(goals: RunGoals(pace: .init(320, 340), cadence: .init(165, 175)))
+        #expect(live.pacePosition(at: t0) == nil)
+        live.take(.speed(1000.0 / 330), at: t0 + 1)
+        live.take(.cadence(160), at: t0 + 1)
+        #expect(live.pacePosition(at: t0 + 2).map { ($0 * 100).rounded() } == 50)
+        #expect(live.cadencePosition(at: t0 + 2).map { $0 < 1.0 / 3 } == true)
+        #expect(live.pacePosition(at: t0 + 20) == nil)
+        live.take(.speed(1000.0 / 300), at: t0 + 30)
+        #expect(live.pacePosition(at: t0 + 31).map { $0 < 1.0 / 3 } == true)
+        live.take(.speed(0.1), at: t0 + 60)
+        #expect(live.pacePosition(at: t0 + 61) == nil)
     }
 
     // catches: every reading of a long run kept in memory and copied with
@@ -269,6 +285,21 @@ private let us = Locale(identifier: "en_US")
         (-1.0, false), (0, true), (99, true), (150, false), (200, true), (299, true), (301, false),
     ]) func aFixIsJudgedByItsOwnTime(offset: TimeInterval, belongs: Bool) {
         #expect(RoutePoint(date: t0 + offset, horizontalAccuracy: 5).belongs(to: periods) == belongs)
+    }
+
+    // catches: fixes from a pause that arrive after the resume, or from before
+    // the start, let into a run still under way; or a stop dated before its
+    // start crashing.
+    @Test func aRunUnderWayLeavesOutItsPauses() {
+        var periods = RunningPeriods()
+        periods.run(from: t0)
+        #expect(!RoutePoint(date: t0 - 1, horizontalAccuracy: 5).belongs(to: periods))
+        periods.stop(at: t0 + 100)
+        periods.run(from: t0 + 200)
+        #expect(!RoutePoint(date: t0 + 150, horizontalAccuracy: 5).belongs(to: periods))
+        #expect(RoutePoint(date: t0 + 99, horizontalAccuracy: 5).belongs(to: periods))
+        periods.stop(at: t0 + 190)
+        #expect(!RoutePoint(date: t0 + 195, horizontalAccuracy: 5).belongs(to: periods))
     }
 
     // catches: a route that zigzags on fixes good to a kilometre.

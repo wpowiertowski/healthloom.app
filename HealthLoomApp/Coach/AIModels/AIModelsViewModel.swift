@@ -45,7 +45,8 @@ struct TierConsentCopy: Sendable, Equatable {
     /// the copy changes what it says leaves the device. 3 (WP-107): the
     /// comparison tool's averages across workouts joined the list. 4
     /// (WP-108): those averages moved into the workout list's entry.
-    static let version = 4
+    /// 5 (WP-156): the run goals joined the list.
+    static let version = 5
 
     /// What a cloud tier receives, for every cloud tier: messages; the
     /// coach profile -- what the user entered and the summaries

@@ -5,12 +5,14 @@
 // `WorkoutModel` never assumes a request took effect, because the wearer can
 // also pause with the watch's buttons and the system can stop a workout.
 
+import CoreModel
 import Foundation
 
 public protocol WorkoutRecorder: AnyObject {
-    /// Asks for Apple Health access if needed (and, for a run, location),
-    /// starts the workout, and returns its reports. The stream ends after `.stopped`.
-    func start(_ sport: WorkoutSport) async throws(WorkoutFailure) -> AsyncStream<WorkoutEvent>
+    /// Asks for Apple Health access if needed (for a run, location and motion
+    /// too), starts the workout, and returns its reports. The stream ends after `.stopped`.
+    /// `goals` are saved with the workout.
+    func start(_ sport: WorkoutSport, goals: RunGoals?) async throws(WorkoutFailure) -> AsyncStream<WorkoutEvent>
     func pause()
     func resume()
     /// Stops the workout; `.stopped` follows on the stream.

@@ -1,0 +1,49 @@
+// RunGoalsStoreTests.swift (WP-156)
+
+import CoreModel
+import Foundation
+import Testing
+@testable import HealthLoom
+
+@MainActor
+@Suite struct RunGoalsStoreTests {
+    private final class Wipe { var hasStarted = false }
+
+    // catches: goals gone after a relaunch, or cleared goals coming back.
+    @Test func goalsOutliveTheApp() throws {
+        let ephemeral = try EphemeralDefaults(prefix: "runGoals")
+        func store() -> RunGoalsStore { RunGoalsStore(defaults: ephemeral.defaults, isWiping: { false }) }
+        let goals = RunGoals(pace: .init(320, 340), cadence: nil)
+        store().set(goals)
+        #expect(store().goals == goals)
+        store().set(nil)
+        #expect(store().goals == nil)
+    }
+
+    // catches: a reply that outlives "Disconnect & wipe" writing goals back,
+    // or the wipe unable to clear them.
+    @Test func aWipeClearsGoalsForGood() throws {
+        let ephemeral = try EphemeralDefaults(prefix: "runGoals")
+        let wipe = Wipe()
+        let store = RunGoalsStore(defaults: ephemeral.defaults, isWiping: { wipe.hasStarted })
+        let goals = RunGoals(pace: nil, cadence: .init(165, 175))
+        store.set(goals)
+        wipe.hasStarted = true
+        store.set(nil)
+        store.set(goals)
+        #expect(store.goals == nil)
+        #expect(RunGoalsStore(defaults: ephemeral.defaults).goals == nil)
+    }
+
+    // catches: a linked run losing its goals between HealthKit's workout and
+    // the entry the coach and the Activities tab read.
+    @Test func anActivityCarriesItsWorkoutsGoals() {
+        let goals = RunGoals(pace: nil, cadence: .init(165, 175))
+        let workout = WorkoutSummary(
+            uuid: UUID(), activityName: "Run", family: .onFoot, start: .now - 900, end: .now, sourceName: "HealthLoom",
+            externalID: nil, isAppleWatch: true, runGoals: goals, isWalk: false
+        )
+        let entries = ActivityConsolidator.consolidate(workouts: [workout], supplements: [], foldsByCoverage: true)
+        #expect(entries.map(\.runGoals) == [goals])
+    }
+}
