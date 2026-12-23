@@ -26,12 +26,12 @@ struct CoachWorkoutTextTests {
 
     static func entry(
         _ id: String, _ title: String = "Run", start: Date = start, minutes: Double = 15,
-        source: String = ActivitySource.appleWatch.label, distance: Double? = nil
+        source: String = ActivitySource.appleWatch.label, distance: Double? = nil, goals: RunGoals? = nil
     ) -> ActivityEntry {
         ActivityEntry(
             id: id, kind: .unlinkedFitbitSession, title: title, start: start,
             end: start.addingTimeInterval(minutes * 60), sourceLabel: source, supplement: nil,
-            family: .onFoot, distanceMeters: distance
+            family: .onFoot, distanceMeters: distance, runGoals: goals
         )
     }
 
@@ -64,6 +64,23 @@ struct CoachWorkoutTextTests {
     }
 
     static func daysAgo(_ days: Double) -> Date { start.addingTimeInterval(-days * 86_400) }
+
+    // catches (WP-156): the coach unable to say how a run went against its
+    // goals, or naming goals for a run that had none.
+    @Test func aRunNamesTheGoalsItWasRunAgainst() {
+        let line = "Goals you set for it: pace 5:20\u{2013}5:40 /km, cadence 165\u{2013}175 steps/min."
+        let goals = RunGoals(pace: .init(320, 340), cadence: .init(165, 175))
+        #expect(Self.detail(Self.entry("a", goals: goals), []).contains(line))
+        #expect(!Self.detail(Self.entry("a"), []).contains("Goals"))
+        func typed(_ entry: ActivityEntry) -> String {
+            CoachWorkoutText.typedList(
+                [.init(number: 1, entry: entry, series: [])], type: "Run", total: 1, units: .metric, needsReadAccess: false,
+                calendar: Self.calendar, locale: Self.locale
+            )
+        }
+        #expect(typed(Self.entry("a", goals: goals)).contains(line))
+        #expect(!typed(Self.entry("a")).contains("Goals"))
+    }
 
     // catches: a number resolving to the workout after (or before) the one
     // listed, or lines missing the figures and source the Activities tab

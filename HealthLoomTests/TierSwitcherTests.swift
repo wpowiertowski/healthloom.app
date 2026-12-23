@@ -159,7 +159,9 @@ struct TierSwitcherTests {
             availability: FixedCoachAvailabilityChecker(availability: availability),
             tierSettings: settings,
             tierCatalog: catalog,
-            workouts: .noWorkouts
+            workouts: .noWorkouts,
+            runGoals: .ephemeral(),
+            units: { .metric }
         ))
         return TierSwitcherFixture(viewModel: viewModel, settings: settings, gates: gates, log: log, ephemeral: ephemeral)
     }
@@ -390,7 +392,9 @@ struct TierSwitcherTests {
             availability: FixedCoachAvailabilityChecker(availability: .available),
             tierSettings: settings,
             tierCatalog: catalog,
-            workouts: .noWorkouts
+            workouts: .noWorkouts,
+            runGoals: .ephemeral(),
+            units: { .metric }
         ))
         settings.recordConsent(for: .privateCloudCompute)
         gates.setConsent(true, for: .privateCloudCompute)
@@ -484,7 +488,9 @@ struct TierSwitcherTests {
             availability: FixedCoachAvailabilityChecker(availability: .available),
             tierSettings: settings,
             tierCatalog: catalog,
-            workouts: .noWorkouts
+            workouts: .noWorkouts,
+            runGoals: .ephemeral(),
+            units: { .metric }
         ))
         enable(.privateCloudCompute, settings: settings, gates: gates)
         #expect(viewModel.selectTier(.privateCloudCompute) == true)

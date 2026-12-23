@@ -1376,6 +1376,7 @@ per pose, and a Duo destination in CI once the runner has the runtime.
 - Privacy manifest and Health usage strings for the watch.
 
 #### WP-156 · The coach sets goals and reads them back (CoachKit)
+*Running goals are built (2026-12-22, `progress.md`); the strength read-back comes with WP-158.*
 What WP-157 and WP-158 need from the coach, which it can't do today — WP-77 reads a
 workout's figures and series, never its metadata or events:
 - A structured goal for a run (pace and cadence) generated on iPhone, carried by the
@@ -1432,9 +1433,9 @@ during runs".
 2. Runtimes: when to install, and when to bump the runner image. (WP-147, WP-155)
 3. ~~Which watch models?~~ **Decided:** the owner wears an Ultra 2 (49 mm), so that size
    is checked first. The minimum is watchOS 27, matching the iPhone app. (WP-155)
-4. Running goals: the shape (a pace range? a cadence target?), whether the coach sets
-   them for each run when asked or in the morning insight, and what happens off target —
-   only the display, or a haptic too. (WP-156, WP-157)
+4. ~~Running goals.~~ **Built as proposed to the owner:** ranges for pace and cadence, set or
+   cleared only by asking the coach; off target only the display changes. Open: a haptic,
+   and goals from the morning insight. (WP-156, WP-157)
 5. Swimming: is the target distance typed in before each swim, or set by the coach like
    the running goals? (WP-159)
 6. The *(proposal)* items: undo on the strength counters, Water Lock, WP-160.

@@ -3,7 +3,7 @@
 // WP-25 (implementation-plan.md): the Coach tab's conversation owner. One
 // `CoachSessionFactory` conversation session per view-model lifetime
 // (WP-22: the transcript is the memory), tools registered from
-// `CoachTools.all(store:workouts:activity:)` (WP-24, WP-77, WP-78), instructions from the effective prompt
+// `CoachTools.all(store:workouts:goals:activity:)` (WP-24, WP-77, WP-78), instructions from the effective prompt
 // (user base + safety suffix, D10), per-turn context assembled + snapshotted
 // for `.chat` (WP-20) with the snapshot ID linked on the assistant turn --
 // the "What did the coach see?" expander reads it back via
@@ -18,6 +18,7 @@
 import CoachKit
 import CoreModel
 import Foundation
+import FoundationModels
 import Observation
 import OSLog
 import SwiftData
@@ -55,6 +56,11 @@ final class CoachChatViewModel {
         /// The workout tools' reads (WP-77): HealthKit and the Activities
         /// view live in the app, so the app hands them to CoachKit.
         var workouts: CoachWorkoutQueries
+        /// WP-156: what the coach's tool sets and the tab shows above the
+        /// conversation.
+        var runGoals: RunGoalsStore
+        /// The unit paces are in, as the workout tools list them.
+        var units: @MainActor () -> UnitPreferences
 
         /// Explicit init (round-10 item 1 toolchain note, same as
         /// `WipeCoordinator.Dependencies`): this toolchain's memberwise
@@ -71,7 +77,9 @@ final class CoachChatViewModel {
             availability: any CoachAvailabilityChecking,
             tierSettings: TierSettingsStore,
             tierCatalog: ModelCatalog,
-            workouts: CoachWorkoutQueries
+            workouts: CoachWorkoutQueries,
+            runGoals: RunGoalsStore,
+            units: @escaping @MainActor () -> UnitPreferences
         ) {
             self.container = container
             self.store = store
@@ -83,14 +91,16 @@ final class CoachChatViewModel {
             self.tierSettings = tierSettings
             self.tierCatalog = tierCatalog
             self.workouts = workouts
+            self.runGoals = runGoals
+            self.units = units
         }
     }
 
     /// Tool-set identity for the chat session (WP-22 `toolSetID` contract:
     /// a new tool set must bust the cached conversation session). Bump when
     /// the registered tools change -- nothing enforces this at compile
-    /// time, so review the bump whenever `CoachTools.all(store:workouts:activity:)` changes.
-    static let chatToolSetID = "wp108-chat-v5"
+    /// time, so review the bump whenever `CoachTools.all(store:workouts:goals:activity:)` changes.
+    static let chatToolSetID = "wp156-chat-v6"
 
     /// Newest turns kept in memory. The read is newest-first with a
     /// display-order reverse (WP-25 review #1): growth past the cap drops
@@ -402,7 +412,7 @@ final class CoachChatViewModel {
                 let turn = try await orchestrator.stream(
                     to: trimmed,
                     tier: servingTier,
-                    tools: CoachTools.all(store: deps.store, workouts: deps.workouts, activity: toolActivityReporter),
+                    tools: tools,
                     toolSetID: Self.chatToolSetID
                 )
                 switch turn {
@@ -641,11 +651,39 @@ final class CoachChatViewModel {
         }
     }
 
+    /// The one tool set both paths to the model use.
+    private var tools: [any Tool] {
+        CoachTools.all(
+            store: deps.store,
+            workouts: deps.workouts,
+            goals: coachRunGoals,
+            activity: toolActivityReporter
+        )
+    }
+
+    /// The goals as the coach's tool reads and writes them.
+    var coachRunGoals: CoachRunGoals {
+        CoachRunGoals(
+            read: { [runGoals = deps.runGoals] in runGoals.goals },
+            write: { [runGoals = deps.runGoals] in runGoals.set($0) },
+            unit: { [units = deps.units] in units().distance },
+            recentMessages: { [weak self] in
+                // A few, for "8:35 per mile", "shall I set it?", "yes".
+                (self?.turns ?? []).reversed().lazy.filter { $0.role == "user" }.prefix(4).map(\.content)
+            }
+        )
+    }
+
+    /// The coach's goals for the next run, in the user's units; empty with none.
+    var runGoalsText: [String] { deps.runGoals.goals?.parts(unit: deps.units().distance) ?? [] }
+
+    func clearRunGoals() { deps.runGoals.set(nil) }
+
     private func chatSession(instructions: String, tier: ModelTier) -> any CoachSession {
         deps.factory.makeSession(
             for: .conversation,
             instructions: instructions,
-            tools: CoachTools.all(store: deps.store, workouts: deps.workouts, activity: toolActivityReporter),
+            tools: tools,
             toolSetID: Self.chatToolSetID,
             tier: tier
         )

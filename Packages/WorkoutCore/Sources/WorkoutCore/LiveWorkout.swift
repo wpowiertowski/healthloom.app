@@ -4,6 +4,7 @@
 // Every figure is optional, because a sensor may not have reported yet or
 // may not exist on this watch; the screen shows a dash, never a zero.
 
+import CoreModel
 import Foundation
 
 nonisolated public struct LiveWorkout: Equatable, Sendable {
@@ -18,6 +19,9 @@ nonisolated public struct LiveWorkout: Equatable, Sendable {
     }
 
     public let sport: WorkoutSport
+    /// The units its figures and splits are in.
+    public let units: UnitPreferences
+    public let goals: RunGoals?
     public private(set) var clock: WorkoutClock
     private var latestHeartRate: DatedValue?
     public private(set) var averageHeartRate: Double?
@@ -36,10 +40,12 @@ nonisolated public struct LiveWorkout: Equatable, Sendable {
     /// Nil until the barometer has reported.
     private var climb: ClimbTracker?
 
-    init(sport: WorkoutSport, startedAt start: Date, splitLength: Double) {
+    init(sport: WorkoutSport, startedAt start: Date, units: UnitPreferences, goals: RunGoals? = nil) {
         self.sport = sport
+        self.units = units
+        self.goals = goals
         clock = WorkoutClock(startedAt: start)
-        splits = SplitTracker(length: splitLength)
+        splits = SplitTracker(length: units.distance.meters)
     }
 
     /// Metres climbed so far.
@@ -61,6 +67,19 @@ nonisolated public struct LiveWorkout: Equatable, Sendable {
     /// report: against the time now, it would slow down between reports.
     public var averageSpeed: Double? {
         WorkoutPace.averageSpeed(distance: distance, duration: distanceElapsed)
+    }
+
+    /// Where the current pace falls on its goal's track, 0 (fast) to 1
+    /// (slow), the middle third being the goal; nil without a goal or a pace.
+    public func pacePosition(at date: Date) -> Double? {
+        guard let band = goals?.pace, let speed = speed.value(at: date), speed >= WorkoutFormat.slowestSpeed else { return nil }
+        return band.position(of: 1000 / speed)
+    }
+
+    /// The same for cadence, 0 (low) to 1 (high).
+    public func cadencePosition(at date: Date) -> Double? {
+        guard let band = goals?.cadence, let cadence = cadence.value(at: date) else { return nil }
+        return band.position(of: cadence)
     }
 
     /// Time in the current split.

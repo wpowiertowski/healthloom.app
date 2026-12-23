@@ -47,7 +47,9 @@ private func makeCoachViewModel(
     session: any CoachSession,
     availability: CoachAvailability = .available,
     container: ModelContainer? = nil,
-    claudeEnabled: Bool = false
+    claudeEnabled: Bool = false,
+    runGoals: RunGoalsStore = .ephemeral(),
+    units: UnitPreferences = .metric
 ) throws -> CoachChatFixture {
     let container = try container ?? CoreModel.makeContainer(inMemory: true)
     // Round-3 item 12: the holder rides in the fixture (same
@@ -85,7 +87,9 @@ private func makeCoachViewModel(
             hasKey: { gates.hasKey($0) },
             liveTiers: [.onDevice, .claude]
         ),
-        workouts: .noWorkouts
+        workouts: .noWorkouts,
+        runGoals: runGoals,
+        units: { units }
     ))
     return CoachChatFixture(viewModel: viewModel, ephemeral: ephemeral)
 }
@@ -105,6 +109,32 @@ struct CoachChatViewModelTests {
         // The warm-up Task races the assertion; poll, don't assume.
         try await waitForCondition({ probe.prewarmCount > 0 })
         #expect(probe.prewarmCount == 1)
+    }
+
+    // catches (WP-156): the coach's goals stored but not shown, set in
+    // kilometres for someone who runs in miles, or a Clear that doesn't.
+    @Test func theCoachsGoalsShowAndClear() async throws {
+        let store = RunGoalsStore.ephemeral()
+        let coachFixture = try makeCoachViewModel(session: TestCoachSession(), runGoals: store, units: .imperial)
+        let viewModel = coachFixture.viewModel
+        #expect(viewModel.runGoalsText.isEmpty)
+        let tool = RunGoalsTool(goals: viewModel.coachRunGoals)
+        _ = try await tool.call(arguments: .init(action: "set", paceRange: "8:35-9:07"))
+        #expect(viewModel.runGoalsText == ["pace 8:35\u{2013}9:07 /mi"])
+        #expect(store.goals?.pace?.lower.rounded() == 320)
+        // The unit in the user's own message reaches the tool.
+        #expect(viewModel.send("make it 5:20 to 5:40 per km") == true)
+        try await waitForCondition({ !viewModel.isResponding })
+        _ = try await tool.call(arguments: .init(action: "set", paceRange: "5:20-5:40"))
+        #expect(store.goals?.pace == RunGoals.Band(320, 340))
+        // And the newest one first: it corrects the one before.
+        #expect(viewModel.send("sorry, per mile") == true)
+        try await waitForCondition({ !viewModel.isResponding })
+        #expect(viewModel.coachRunGoals.recentMessages() == ["sorry, per mile", "make it 5:20 to 5:40 per km"])
+        viewModel.clearRunGoals()
+        #expect(store.goals == nil)
+        #expect(viewModel.runGoalsText.isEmpty)
+        #expect(try await tool.call(arguments: .init(action: "read")) == "No run goals are set.")
     }
 
     @Test("send streams the reply and links its context snapshot")

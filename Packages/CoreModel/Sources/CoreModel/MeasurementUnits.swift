@@ -8,7 +8,7 @@
 
 import Foundation
 
-nonisolated public enum WeightUnit: String, CaseIterable, Sendable {
+nonisolated public enum WeightUnit: String, CaseIterable, Codable, Sendable {
     case kilograms
     case pounds
 
@@ -20,7 +20,7 @@ nonisolated public enum WeightUnit: String, CaseIterable, Sendable {
     }
 }
 
-nonisolated public enum DistanceUnit: String, CaseIterable, Sendable {
+nonisolated public enum DistanceUnit: String, CaseIterable, Codable, Sendable {
     case kilometers
     case miles
 
@@ -36,7 +36,7 @@ nonisolated public enum DistanceUnit: String, CaseIterable, Sendable {
 }
 
 /// Pool lengths: swims count metres or yards, whatever the road unit.
-nonisolated public enum PoolDistanceUnit: String, CaseIterable, Sendable {
+nonisolated public enum PoolDistanceUnit: String, CaseIterable, Codable, Sendable {
     case meters
     case yards
 
@@ -45,7 +45,7 @@ nonisolated public enum PoolDistanceUnit: String, CaseIterable, Sendable {
     public var symbol: String { self == .meters ? "m" : "yd" }
 }
 
-nonisolated public enum EnergyUnit: String, CaseIterable, Sendable {
+nonisolated public enum EnergyUnit: String, CaseIterable, Codable, Sendable {
     case kilocalories
     case kilojoules
 
@@ -59,7 +59,7 @@ nonisolated public enum EnergyUnit: String, CaseIterable, Sendable {
 
 /// Running form's short lengths: stride in metres or feet, vertical
 /// oscillation in centimetres or inches -- one choice for both.
-nonisolated public enum BodyLengthUnit: String, CaseIterable, Sendable {
+nonisolated public enum BodyLengthUnit: String, CaseIterable, Codable, Sendable {
     case metric
     case imperial
 
@@ -71,7 +71,7 @@ nonisolated public enum BodyLengthUnit: String, CaseIterable, Sendable {
 }
 
 /// One unit per kind of measurement.
-nonisolated public struct UnitPreferences: Equatable, Sendable {
+nonisolated public struct UnitPreferences: Codable, Equatable, Sendable {
     public var weight: WeightUnit
     public var distance: DistanceUnit
     public var pool: PoolDistanceUnit

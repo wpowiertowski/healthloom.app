@@ -31,4 +31,23 @@ struct CoachSnapshotTests {
             SnapshotAssert.assert(subject, named: "activity-\(configName)", colorScheme: scheme, sizeCategory: size)
         }
     }
+
+    // catches (WP-156): goals cut off, or the Clear button pushed out, at
+    // large text sizes.
+    @Test("run goals panel across appearance and content size")
+    @MainActor
+    func runGoalsPanel() {
+        let configs: [(String, ColorScheme, ContentSizeCategory)] = [
+            ("light-XL", .light, .extraLarge),
+            ("dark-XL", .dark, .extraLarge),
+            ("light-AXXXL", .light, .accessibilityExtraExtraExtraLarge),
+        ]
+        let subject = RunGoalsPanel(goals: ["pace 5:20\u{2013}5:40 /km", "cadence 165\u{2013}175 steps/min"]) {}
+            .frame(width: 360)
+            .padding()
+            .background(Theme.canvas)
+        for (configName, scheme, size) in configs {
+            SnapshotAssert.assert(subject, named: "runGoals-\(configName)", colorScheme: scheme, sizeCategory: size)
+        }
+    }
 }

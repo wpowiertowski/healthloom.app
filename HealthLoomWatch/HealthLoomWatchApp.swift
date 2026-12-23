@@ -11,10 +11,19 @@ import WorkoutCore
 
 @main
 struct HealthLoomWatchApp: App {
-    /// The region's units: the ones chosen on the iPhone don't reach the
-    /// watch until WP-156 brings its connection to the phone.
-    @State private var model = WorkoutModel(units: .regionDefault(for: .autoupdatingCurrent)) {
-        HealthKitWorkoutRecorder()
+    @State private var model: WorkoutModel
+    private let phone: PhoneLink
+
+    init() {
+        // The region's units and no goals, until the iPhone has said.
+        let model = WorkoutModel(
+            settings: WatchSettings(units: .regionDefault(for: .autoupdatingCurrent), goals: nil)
+        ) {
+            HealthKitWorkoutRecorder()
+        }
+        _model = State(initialValue: model)
+        phone = PhoneLink { model.receive($0) }
+        phone.start()
     }
 
     var body: some Scene {

@@ -301,6 +301,10 @@ final class AppEnvironment {
     /// app root hands its preferences to every view (`\.unitPreferences`);
     /// the coach's workout answers read them at call time.
     let unitSettings: UnitSettings
+    /// WP-156: the coach's run goals, and the link that sends them and the
+    /// units to the watch.
+    let runGoals: RunGoalsStore
+    let watchLink: WatchLink
     /// WP-81: the Data tab's last known numbers, shown at launch while the
     /// fresh ones load. Memory-only under `-UITest*`, so no launch inherits
     /// another's.
@@ -369,6 +373,13 @@ final class AppEnvironment {
         self.healthKitAuth = HealthKitAuth()
         let unitSettings = UnitSettings()
         self.unitSettings = unitSettings
+        // A UI test gets goals of its own, so no launch inherits another's.
+        let runGoals = RunGoalsStore(
+            defaults: launchConfiguration.isUITest ? UserDefaults(suiteName: "uitest.\(UUID().uuidString)") ?? .standard : .standard
+        )
+        self.runGoals = runGoals
+        self.watchLink = WatchLink { WatchSettings(units: unitSettings.preferences, goals: runGoals.goals) }
+        if !launchConfiguration.isUITest { watchLink.start() }
         self.dataTabValues = DataTabValues(defaults: launchConfiguration.isUITest ? nil : .standard)
 
         let authManager = GoogleAuthManager(
@@ -643,7 +654,9 @@ final class AppEnvironment {
             tierCatalog: modelCatalog,
             workouts: CoachWorkoutReader(
                 healthKitAuth: healthKitAuth, modelContainer: container, units: { [unitSettings] in unitSettings.preferences }
-            ).queries
+            ).queries,
+            runGoals: runGoals,
+            units: { [unitSettings] in unitSettings.preferences }
         ))
 
         // WP-34: notification seam + shared morning-insight runner. The

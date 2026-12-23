@@ -1,13 +1,14 @@
 // CoachTools.swift
 //
 // WP-24 (implementation-plan.md): the coach's tool set in one place.
-// `all(store:workouts:activity:)` builds the live tools for registration on session
+// `all(store:workouts:goals:activity:)` builds the live tools for registration on session
 // creation (`LanguageModelSession(model:tools:instructions:)` via
 // `CoachSessionFactory` -- WP-25 wires this into the chat UI). The steps,
 // sleep and vitals tools answer from a `KnowledgeStore` summary (WP-19 step
 // 4); the two workout tools answer from the app's per-workout reads (WP-77,
 // `CoachWorkoutQueries`). All of it is user-visible text, exclusion-gated
-// before answering (D7/D8).
+// before answering (D7/D8). `runGoals` (WP-156) reads no health data: it
+// holds what the model itself set.
 //
 // Consistency note for WP-25: tools refuse per *topic* (any covered key
 // excluded silences the whole answer) while `ContextAssembler` filters per
@@ -22,16 +23,16 @@ import FoundationModels
 /// Namespace for building the coach tool set.
 @MainActor
 public enum CoachTools {
-    /// All five live tools for one store: steps, sleep, the workout list
+    /// All six live tools for one store: steps, sleep, the workout list
     /// (one type's with measurement averages, WP-108) and one workout in
     /// detail (WP-77) -- both read by the app through `workouts` -- and
-    /// vitals. Pass the result as `tools:` when creating the
+    /// vitals, plus the run goals for the watch (WP-156). Pass the result as `tools:` when creating the
     /// session -- WP-25 does this for chat conversations; one-shot insight
     /// sessions (WP-23) stay tool-free unless a later WP says otherwise.
     ///
     /// Each tool reports to `activity` while it runs (WP-78), under the
     /// label the chat's typing indicator shows.
-    public static func all(store: KnowledgeStore, workouts: CoachWorkoutQueries, activity: CoachToolActivity) -> [any Tool] {
+    public static func all(store: KnowledgeStore, workouts: CoachWorkoutQueries, goals: CoachRunGoals, activity: CoachToolActivity) -> [any Tool] {
         [
             ReportingTool(GetStepsTool.live(store: store), activity: activity) { _ in "Checking your steps" },
             ReportingTool(GetRecentSleepTool.live(store: store), activity: activity) { _ in "Reviewing your sleep" },
@@ -45,6 +46,9 @@ public enum CoachTools {
                 return "Reading \(workout)" + (nonBlank(arguments.measurement).map { " (\($0.lowercased()))" } ?? "")
             },
             ReportingTool(GetVitalsTool.live(store: store), activity: activity) { _ in "Checking your heart rate and HRV" },
+            ReportingTool(RunGoalsTool(goals: goals), activity: activity) { arguments in
+                arguments.onlyReads ? "Checking your run goals" : "Updating your run goals"
+            },
         ]
     }
 
@@ -58,6 +62,7 @@ public enum CoachTools {
         ("getWorkouts", "your workout list (for one type of workout, each one's measurement averages such as heart rate, pace and cadence)"),
         ("getWorkoutDetail", "workout details such as heart rate, pace and distance"),
         ("getVitals", "resting heart rate and heart rate variability"),
+        ("runGoals", "the run goals you set with the coach"),
     ]
 
     /// Single template for every tool's exclusion refusal, so a new

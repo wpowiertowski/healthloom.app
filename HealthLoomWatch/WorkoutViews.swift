@@ -27,8 +27,8 @@ struct WorkoutRootView: View {
                 LiveWorkoutView(live: live, model: model)
             case .saving(let sport):
                 WorkoutProgress(status: "Saving").watchTitle(sport.title)
-            case .finished(let summary):
-                WorkoutSummaryView(summary: summary, units: model.units, done: model.done)
+            case .finished(let summary, let units):
+                WorkoutSummaryView(summary: summary, units: units, done: model.done)
                     .watchTitle("\(summary.sport.title) saved")
             case .failed(let failure):
                 WorkoutFailureView(failure: failure, done: model.done).watchTitle("Workout")
@@ -98,8 +98,8 @@ private struct LiveWorkoutView: View {
         TimelineView(.everySecond) { context in
             Group {
                 switch live.sport {
-                case .running: RunFigures(live: live, units: model.units, date: context.date)
-                case .strength: StrengthFigures(live: live, units: model.units, date: context.date)
+                case .running: RunFigures(live: live, date: context.date)
+                case .strength: StrengthFigures(live: live, date: context.date)
                 }
             }
             .foregroundStyle(Theme.ink)
@@ -164,8 +164,9 @@ private struct RunTimeTitle: View {
 /// both small rows drops the last; text too large even for that scrolls.
 private struct RunFigures: View {
     let live: LiveWorkout
-    let units: UnitPreferences
     let date: Date
+
+    private var units: UnitPreferences { live.units }
 
     var body: some View {
         ViewThatFits(in: .vertical) {
@@ -194,15 +195,26 @@ private struct RunFigures: View {
                 Hairline()
                 GridRow {
                     Figure(
-                        label: "Pace", value: pace(live.speed.value(at: date)), unit: "/\(units.distance.symbol)",
-                        size: Theme.Step.value
+                        label: "Pace", goal: live.goals?.paceRange(unit: units.distance),
+                        value: pace(live.speed.value(at: date)), unit: "/\(units.distance.symbol)", size: Theme.Step.value
                     )
                     Figure(
-                        label: "Cadence", value: WorkoutFormat.whole(live.cadence.value(at: date)), unit: "spm",
+                        label: live.goals?.cadence == nil ? "Cadence" : "Cad", spokenLabel: "Cadence",
+                        goal: live.goals?.cadenceRange(),
+                        value: WorkoutFormat.whole(live.cadence.value(at: date)), unit: "spm",
                         spokenUnit: "steps per minute", size: Theme.Step.value
                     )
                 }
-                Hairline()
+                // The goals' tracks take the hairline's place: with them the
+                // screen still holds every figure.
+                if let goals = live.goals {
+                    GridRow {
+                        GoalTrack(isShown: goals.pace != nil, position: live.pacePosition(at: date))
+                        GoalTrack(isShown: goals.cadence != nil, position: live.cadencePosition(at: date))
+                    }
+                } else {
+                    Hairline()
+                }
             }
             Grid(alignment: .leadingFirstTextBaseline, horizontalSpacing: 4, verticalSpacing: 2) {
                 GridRow {
@@ -258,8 +270,9 @@ private struct RunFigures: View {
 
 private struct StrengthFigures: View {
     let live: LiveWorkout
-    let units: UnitPreferences
     let date: Date
+
+    private var units: UnitPreferences { live.units }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
@@ -409,6 +422,8 @@ private struct Figure: View {
     let label: String
     /// What VoiceOver says for a label shortened to fit.
     var spokenLabel: String?
+    /// The range the coach set for it, beside the label.
+    var goal: String?
     let value: String
     var unit: String?
     /// What VoiceOver says for a unit that is a symbol on screen.
@@ -417,7 +432,19 @@ private struct Figure: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: -1) {
-            SectionLabel(label)
+            if let goal {
+                // A small watch has no room for both; the unit beside the
+                // figure still says which it is.
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: 4) {
+                        SectionLabel(label)
+                        GoalRange(goal)
+                    }
+                    GoalRange(goal)
+                }
+            } else {
+                SectionLabel(label)
+            }
             HStack(alignment: .firstTextBaseline, spacing: 2) {
                 Text(value)
                     .font(Theme.font(size, .medium, relativeTo: .title3))
@@ -439,7 +466,48 @@ private struct Figure: View {
 
     private var spokenValue: String {
         guard value != WorkoutFormat.noReading else { return "No reading" }
-        return [value, spokenUnit ?? unit].compactMap(\.self).joined(separator: " ")
+        let reading = [value, spokenUnit ?? unit].compactMap(\.self).joined(separator: " ")
+        return goal.map { "\(reading), goal \($0)" } ?? reading
+    }
+}
+
+/// The range the coach set, beside or in place of a figure's label.
+private struct GoalRange: View {
+    let range: String
+    init(_ range: String) { self.range = range }
+
+    var body: some View {
+        Text(range)
+            .font(Theme.mono(Theme.Step.micro, .medium, relativeTo: .caption2))
+            .foregroundStyle(Theme.accent)
+            .lineLimit(1)
+    }
+}
+
+/// Where a figure is against its goal: the goal is the light middle third,
+/// the rust mark is now. Pace runs fast to slow, cadence low to high, as the
+/// range beside the label reads.
+private struct GoalTrack: View {
+    let isShown: Bool
+    /// 0...1; nil with no reading, when the track stands empty.
+    let position: Double?
+
+    var body: some View {
+        GeometryReader { proxy in
+            if isShown {
+                Rectangle().fill(Theme.border)
+                Rectangle().fill(Theme.Field.slate.color)
+                    .frame(width: proxy.size.width / 3)
+                    .offset(x: proxy.size.width / 3)
+                if let position {
+                    Rectangle().fill(Theme.accent)
+                        .frame(width: 4)
+                        .offset(x: (proxy.size.width - 4) * position)
+                }
+            }
+        }
+        .frame(height: 5)
+        .accessibilityHidden(true)
     }
 }
 
