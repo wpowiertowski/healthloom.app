@@ -37,13 +37,15 @@ import UIKit
 enum SnapshotAssert {
     /// Renders `view` at a fixed 390pt width under the given appearance
     /// and compares against the checked-in reference
-    /// `__Snapshots/<TestFileName>/<name>.png` next to the caller.
+    /// `__Snapshots/<TestFileName>/<name>.png` next to the caller. A subject
+    /// whose whole point is a detail of few pixels passes a lower limit.
     @MainActor
     static func assert(
         _ view: some View,
         named name: String,
         colorScheme: ColorScheme,
         sizeCategory: ContentSizeCategory,
+        maxDifferingPixels: Int = maxDifferingPixels,
         file: StaticString = #filePath
     ) {
         let configured = AnyView(view
@@ -59,7 +61,7 @@ enum SnapshotAssert {
             return
         }
         let url = referenceURL(name: name, callerFile: file)
-        recordOrCompare(data: data, name: name, url: url)
+        recordOrCompare(data: data, name: name, url: url, maxDifferingPixels: maxDifferingPixels)
     }
 
     /// Window-hosted variant (third-party F-A): `ImageRenderer` renders
@@ -69,12 +71,14 @@ enum SnapshotAssert {
     /// real pixels; sizing comes from `sizeThatFits` so full scroll
     /// content (taller than any screen at AXXXL) is captured, not just
     /// the viewport. Compare/record semantics identical to `assert`.
+    /// `scrolledToEnd` scrolls the subject's scroll view first.
     @MainActor
     static func assertHosted(
         _ view: some View,
         named name: String,
         colorScheme: ColorScheme,
         sizeCategory: ContentSizeCategory,
+        scrolledToEnd: Bool = false,
         file: StaticString = #filePath
     ) {
         let configured = AnyView(view
@@ -92,6 +96,16 @@ enum SnapshotAssert {
         let target = hosting.view.sizeThatFits(CGSize(width: 390, height: CGFloat.greatestFiniteMagnitude))
         hosting.view.frame = CGRect(origin: .zero, size: target)
         hosting.view.layoutIfNeeded()
+        if scrolledToEnd {
+            guard let scroll = scrollView(in: hosting.view),
+                  scroll.contentSize.height > scroll.bounds.height
+            else {
+                Issue.record("Snapshot '\(name)': nothing to scroll")
+                return
+            }
+            scroll.contentOffset.y = scroll.contentSize.height - scroll.bounds.height + scroll.adjustedContentInset.bottom
+            hosting.view.layoutIfNeeded()
+        }
         let format = UIGraphicsImageRendererFormat()
         format.scale = 2 // match `assert`'s explicit scale (CI picks its own device)
         // 8-bit SDR: the default `.automatic` range follows the display
@@ -109,9 +123,16 @@ enum SnapshotAssert {
         recordOrCompare(data: data, name: name, url: url)
     }
 
+    @MainActor
+    private static func scrollView(in view: UIView) -> UIScrollView? {
+        (view as? UIScrollView) ?? view.subviews.lazy.compactMap { scrollView(in: $0) }.first
+    }
+
     /// Shared record-or-compare tail for both render paths.
     @MainActor
-    private static func recordOrCompare(data: Data, name: String, url: URL) {
+    private static func recordOrCompare(
+        data: Data, name: String, url: URL, maxDifferingPixels: Int = maxDifferingPixels
+    ) {
         if ProcessInfo.processInfo.environment["SNAPSHOT_RECORD"] == "1" {
             do {
                 try FileManager.default.createDirectory(
@@ -134,7 +155,7 @@ enum SnapshotAssert {
         if reference == data {
             return
         }
-        switch matchesPixelwise(reference: reference, candidate: data) {
+        switch matchesPixelwise(reference: reference, candidate: data, maxDifferingPixels: maxDifferingPixels) {
         case .match:
             return
         case .decodeFailure(let side):
@@ -171,7 +192,9 @@ enum SnapshotAssert {
     /// would let large subjects absorb real changes.
     static let maxDifferingPixels = 256
 
-    static func matchesPixelwise(reference: Data, candidate: Data) -> PixelMatch {
+    static func matchesPixelwise(
+        reference: Data, candidate: Data, maxDifferingPixels: Int = maxDifferingPixels
+    ) -> PixelMatch {
         guard let ref = rgbaPixels(reference) else { return .decodeFailure(side: "reference") }
         guard let cand = rgbaPixels(candidate) else { return .decodeFailure(side: "candidate") }
         guard ref.width == cand.width, ref.height == cand.height else {

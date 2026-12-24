@@ -361,6 +361,8 @@ struct SignalIndex: View {
 struct TodayMetricRowView: View {
     let metric: TodayMetricDisplay
     var editing = false
+    /// The panel's last row, whose bottom edge runs into its corners.
+    var isLast = false
     var onRemove: (() -> Void)?
 
     var body: some View {
@@ -450,6 +452,8 @@ struct TodayMetricRowView: View {
                     }
                 }
                 .frame(height: 2)
+                // The corners would cut both ends off.
+                .padding(.horizontal, isLast ? 16 : 0)
                 .accessibilityHidden(true)
             }
         }
@@ -481,15 +485,14 @@ struct InstrumentPanel: View {
                     if metric.id != metrics.first?.id {
                         Rectangle().fill(Theme.border).frame(height: 1)
                     }
-                    TodayMetricRowView(metric: metric, editing: editing) {
+                    TodayMetricRowView(metric: metric, editing: editing, isLast: metric.id == metrics.last?.id) {
                         onRemove?(metric.kind)
                     }
                 }
             }
             .reorderable()
         }
-        .background(Rectangle().fill(Theme.surface))
-        .overlay(Rectangle().stroke(editing ? Theme.accent : Theme.border))
+        .themedBox(fill: Theme.surface, stroke: editing ? Theme.accent : Theme.border)
         .reorderContainer(for: TodayMetricDisplay.self, isEnabled: editing) { difference in
             onMove?(difference)
         }
@@ -611,8 +614,7 @@ struct CoachPanel: View {
             }
         }
         .padding(16)
-        .background(Rectangle().fill(Theme.accentTint))
-        .overlay(Rectangle().stroke(Theme.border))
+        .themedBox(fill: Theme.accentTint)
         .accessibilityElement(children: .combine)
         .accessibilityIdentifier("today.coachPanel")
     }

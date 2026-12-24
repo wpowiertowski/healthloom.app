@@ -187,7 +187,7 @@ private struct ActivityRouteMap: View {
         }
         .mapStyle(.standard(elevation: .flat, pointsOfInterest: .excludingAll))
         .frame(height: 240)
-        .overlay(Rectangle().stroke(Theme.border))
+        .themedBox(fill: Theme.surface)
         .accessibilityLabel("Route map")
         .accessibilityIdentifier("activity.detail.map")
     }

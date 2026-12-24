@@ -341,18 +341,23 @@ Max Bill's concrete geometry and Apple's Liquid Glass want opposite things — m
 orthogonal, printed versus fluid, translucent, lensing. They are not blended. They are
 assigned to **different layers**, which is also Apple's own content/control model:
 
-- **Content layer is Bill.** Everything holding a number stays opaque and matte: square
-  corners, hairline rules, flat unmixed colour fields, no gradients, no translucency.
+- **Content layer is Bill.** Everything holding a number stays opaque and matte: hairline
+  rules, flat unmixed colour fields, no gradients, no translucency.
 - **Control layer is Glass.** Only the chrome — the detached tab-bar capsule, the
   round header buttons and the coach's input capsule (WP-141) — uses `.glassEffect`,
   lifting off the matte content rather than sitting in it. Nothing that holds a number is ever translucent.
-- **Buttons are content.** A screen's or sheet's call to action is a square, full-width
+- **Buttons are content.** A screen's or sheet's call to action is a full-width
   bar: solid rust for the primary, the panel's surface and hairline for the secondary
   beside it; an action that is a whole panel row has an `accentDeep` label. A small text
   control at the end of a row that shows something else (Edit, Sync Now, Withdraw, Delete
   key, Enter key) stays an accent text button. One definition each, with the sheets'
-  frame, in `Shared/ThemedButtons.swift` (WP-143). On the watch the bars are shaped
-  as its case is (D19).
+  frame, in `Shared/ThemedButtons.swift` (WP-143).
+- **Boxes and bars have Apple's corners (WP-163, owner; square until then).** Panels,
+  callouts, badges, fields and bars share one shape, `FittedCorners`: the continuous curve
+  at 16 pt, or on a small box the largest whose whole curve fits. A panel cut off by a
+  sheet's pinned buttons closes there with its corners, as it scrolls (`ThemedPanelBox`);
+  one that runs under the floating tab bar doesn't. Rules and bars of data stay
+  square-ended. The watch uses the same shape with its case's radius (D19).
 
 The split is load-bearing, not stylistic: refraction only reads as refraction when there
 is precise geometry behind it to bend, and a blurred soft surface shows nothing.
@@ -501,7 +506,7 @@ are also held ≥ 2.2:1 apart. The table lives on `Theme.Field`, the one definit
 
 The same pass (WP-46) brings the rest of the mockup's detailing: uppercase, tracked
 metric-row captions at the micro step; a `border` track under the steps progress fill;
-square mono badges (`ThemedBadge`, also on Data); and on Activities a summary line
+mono badges (`ThemedBadge`, also on Data); and on Activities a summary line
 (sessions, total time, days covered), date rules with a count, and badges for what each
 workout actually recorded — distance, average heart rate, pool or open water — read
 from the workout's own statistics and metadata, never shown as zero when absent. The
@@ -577,7 +582,7 @@ a run) goes over WatchConnectivity (WP-156).
   clock's line. Where a large watch's own text size is a little too tall for all the rows,
   the text goes down that one step first, to the smaller watches' own size and never below
   it; a watch too small for that drops the last row, and text too large for either scrolls.
-- **Buttons are shaped as the case is (WP-162, owner).** `CaseShape` gives a button the
+- **Buttons are shaped as the case is (WP-162, owner).** `FittedCorners` gives a button the
   largest corner whose whole continuous curve fits it, so sides ease into corners as the
   case's do instead of ending in half circles. It is never rounder than the case's own
   radius less the screen margin, which the system gives (`containerCornerInsets`): on a

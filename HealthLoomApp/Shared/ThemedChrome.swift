@@ -18,9 +18,8 @@
 // (`Design/healthloom-final-yachtclub.html`, `Design/HealthLoomTodayView-
 // YachtClub.swift`) as already interpreted by `Today/TodayComponents.swift`:
 // 22 pt gutters and a 12 pt top inset, `Theme.gray` hairline under the
-// header, uppercase tracked section labels (`TODAY`/`COACH`), square
-// `Theme.surface` panels (D16 -- WP-46 dropped the Yacht club 4 pt radius)
-// stroked in `Theme.border` with hairline
+// header, uppercase tracked section labels (`TODAY`/`COACH`),
+// `Theme.surface` panels (rounded, WP-163) stroked in `Theme.border` with hairline
 // `Theme.border` row separators (`InstrumentPanel`), the 2 pt rust attention
 // bar for rows needing attention (`TodayMetricRowView`'s `isPriority`), the
 // rust-tint callout panel (`CoachPanel`), 6 pt status dots (`TodayHeader`).
@@ -265,7 +264,7 @@ struct ThemedSectionHeader: View {
     }
 }
 
-/// `InstrumentPanel`'s surface panel: square (D16's content layer), `Theme.border` stroke,
+/// `InstrumentPanel`'s surface panel: `ThemedBox`'s corners and hairline,
 /// hairline-separated rows. Callers lay rows out in a `VStack(spacing: 0)`
 /// and put `ThemedRowDivider()` between them.
 struct ThemedPanel<Content: View>: View {
@@ -273,8 +272,7 @@ struct ThemedPanel<Content: View>: View {
 
     var body: some View {
         VStack(spacing: 0) { content }
-            .background(Rectangle().fill(Theme.surface))
-            .overlay(Rectangle().stroke(Theme.border))
+            .modifier(ThemedPanelBox())
     }
 }
 
@@ -304,8 +302,7 @@ struct ThemedCallout: View {
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(16)
-        .background(Rectangle().fill(Theme.accentTint))
-        .overlay(Rectangle().stroke(Theme.border))
+        .themedBox(fill: Theme.accentTint)
         .accessibilityElement(children: .combine)
         .accessibilityIdentifier(accessibilityIdentifier ?? "")
     }
@@ -339,8 +336,8 @@ struct ThemedBadge: View {
 
     var body: some View {
         // WP-46: the locked mockup's `.badge` -- an instrument reading, so
-        // mono silkscreen (uppercase, tracked, micro step) in a square
-        // hairline box; D16's content layer has no rounded corners.
+        // mono silkscreen (uppercase, tracked, micro step) in a
+        // hairline box.
         // `SilkscreenText` keeps the spoken label as written ("Not in Apple
         // Health"), which `DashboardUITests` asserts.
         SilkscreenText(text)
@@ -349,8 +346,10 @@ struct ThemedBadge: View {
             .foregroundStyle(style == .accent ? Theme.accentDeep : Theme.secondary)
             .padding(.horizontal, 7)
             .padding(.vertical, 4)
-            .background(Rectangle().fill(style == .accent ? Theme.accentTint : Color.clear))
-            .overlay(Rectangle().stroke(style == .accent ? Theme.accent : Theme.border))
+            .themedBox(
+                fill: style == .accent ? Theme.accentTint : .clear,
+                stroke: style == .accent ? Theme.accent : Theme.border
+            )
             .accessibilityIdentifier(accessibilityIdentifier ?? "")
     }
 }

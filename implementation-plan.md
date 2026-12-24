@@ -1249,7 +1249,7 @@ working notes). Landed as one native GitHub stack, bottom first:
 - **WP-96 — Lows and nits (F9, F11, N1–N4).** Background modes match use; portrait only;
   icon-picker stale-name fix; version 1.0.0.
 
-## iPhone Duo and Apple Watch (WP-147 – WP-162) — draft plan
+## iPhone Duo and Apple Watch (WP-147 – WP-163) — draft plan
 
 WP-146 is this plan. Two additions, the Duo first (owner, 2026-12-20). The owner has no
 Duo, so every Duo check runs in Simulator, driven by the agent. Watch work is checked in
@@ -1437,8 +1437,12 @@ during runs".
 #### WP-162 · Buttons shaped as the watch case is
 Asked for by the owner (2026-12-23): "round up the corners on all buttons - apply the same
 rounding that apple does on their products so that it matches the rounding on the watch
-case". Watch app only; the iPhone's buttons stay square (D16) unless the owner says
-otherwise.
+case". Watch app only; the iPhone followed in WP-163.
+
+#### WP-163 · Rounded boxes and buttons on the iPhone
+The owner chose rounded buttons and panels from three options (2026-12-23), and asked to
+"make sure to also round the bottom of the boxes": a panel longer than its sheet closes
+with its own corners above the buttons. Changes D16, whose content layer was square.
 
 ### Open questions (decide before the affected WP)
 1. D18: glass capsule kept and made pose-aware, or system `TabView`? (WP-148)
@@ -1519,7 +1523,7 @@ P5  WP-52..   Real-device fixes and polish (progress.md):
       WP-96   App Store lows and nits
 P6  WP-146       Plan: iPhone Duo + Apple Watch ...... draft, open questions
 P6  WP-147..154  iPhone Duo ......................... size classes, poses, fold
-P7  WP-155..162  Apple Watch companion .............. running, strength, swimming
+P7  WP-155..163  Apple Watch companion .............. running, strength, swimming
 ```
 
 Day-one priorities: **Google OAuth verification** (P-1.4), the **PCC entitlement

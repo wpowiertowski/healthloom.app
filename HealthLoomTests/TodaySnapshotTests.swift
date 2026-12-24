@@ -64,6 +64,13 @@ private enum TodaySnapshotSubject {
         ])
     }
 
+    static var stepsLastPanel: some View {
+        InstrumentPanel(metrics: [
+            TodayMetricDisplay(kind: .hrv, sub: "Latest · 06:12", value: "42", unit: "ms", progress: nil, units: .imperial),
+            TodayMetricDisplay(kind: .steps, sub: "100% of 10,000 goal", value: "10,000", unit: nil, progress: 1, units: .imperial),
+        ])
+    }
+
     static var coachInsight: some View {
         CoachPanel(content: .insight("Resting heart rate is down 4 bpm this week."))
     }
@@ -109,6 +116,20 @@ struct TodaySnapshotTests {
                 )
             }
         }
+    }
+
+    // catches: the panel's corners cutting the ends off the steps progress
+    // when Steps is its last row (WP-163).
+    @Test("steps progress in the last row clears the corners")
+    func stepsLast() {
+        SnapshotAssert.assert(
+            TodaySnapshotSubject.stepsLastPanel.padding().background(Theme.canvas),
+            named: "stepsLastPanel-light-XL",
+            colorScheme: .light,
+            sizeCategory: .extraLarge,
+            // The bar is 2 pt high: its cut-off ends are well under the usual limit.
+            maxDifferingPixels: 24
+        )
     }
 }
 
