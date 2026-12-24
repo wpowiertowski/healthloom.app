@@ -23,8 +23,7 @@
 // (`TodayHeader`), `Theme.gray` hairline rules under the header, uppercase
 // 11 pt tracked section labels (`TODAY`/`COACH`), rounded `Theme.surface`
 // panels (D16; corners as in `ThemedBox`, WP-163) stroked in `Theme.border`
-// (`InstrumentPanel`/`CoachPanel`), the
-// 2 pt rust attention bar (`TodayMetricRowView`'s `isPriority`), and
+// (`InstrumentPanel`/`CoachPanel`), and
 // Helvetica via `Theme.font(_:_:relativeTo:)` so Dynamic Type still scales
 // (D12 deviation (a)). Left alignment throughout matches the mockup, which
 // is left-aligned everywhere and never centers body copy.

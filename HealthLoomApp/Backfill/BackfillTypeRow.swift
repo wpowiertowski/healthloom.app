@@ -22,7 +22,7 @@ struct BackfillTypeRow: View {
     let status: BackfillTypeStatus
 
     // WP-33 follow-on (Shared/ThemedChrome.swift): Yacht club presentation --
-    // rust/gray status dot instead of the green/red SF Symbol, plus the 2 pt
+    // rust/gray status dot instead of the green/red SF Symbol, plus the
     // rust attention bar on errored rows. Copy and identifiers unchanged.
     var body: some View {
         ZStack(alignment: .leading) {
@@ -90,7 +90,7 @@ struct BackfillTypeRow: View {
     }
 
     /// Rust once the walk is complete, gray while it is still running or
-    /// errored -- an errored row is additionally marked by the 2 pt bar and
+    /// errored -- an errored row is additionally marked by the bar and
     /// `Theme.accentDeep` error text, never by dot color alone. See
     /// ThemedChrome.swift's "Status colors".
     private var statusDotColor: Color {

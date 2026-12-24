@@ -84,10 +84,6 @@ enum TodayMetricKind: String, CaseIterable, Identifiable, Codable, Sendable {
         case .activeEnergy: return "Active energy"
         }
     }
-
-    /// The mockup marks Heart with the rust priority bar; kept as a fixed
-    /// per-kind attribute (the design shows exactly one priority row).
-    var isPriority: Bool { self == .heart }
 }
 
 /// One raw reading from HealthKit -- value in the kind's canonical unit
@@ -123,7 +119,6 @@ struct TodayMetricDisplay: Identifiable, Equatable {
 
     var id: TodayMetricKind { kind }
     var name: String { kind.displayName }
-    var isPriority: Bool { kind.isPriority }
 
     /// VoiceOver line for the whole row (D12 deviation (c): "all rows get
     /// VoiceOver labels" -- e.g. "Heart, 62 beats per minute, latest

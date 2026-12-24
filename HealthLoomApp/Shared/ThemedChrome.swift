@@ -20,8 +20,9 @@
 // 22 pt gutters and a 12 pt top inset, `Theme.gray` hairline under the
 // header, uppercase tracked section labels (`TODAY`/`COACH`),
 // `Theme.surface` panels (rounded, WP-163) stroked in `Theme.border` with hairline
-// `Theme.border` row separators (`InstrumentPanel`), the 2 pt rust attention
-// bar for rows needing attention (`TodayMetricRowView`'s `isPriority`), the
+// `Theme.border` row separators (`InstrumentPanel`), the rust attention
+// bar on failed rows (`ThemedAttentionBar`; the mockup's was on Today's Heart
+// row, where it said nothing, WP-163), the
 // rust-tint callout panel (`CoachPanel`), 6 pt status dots (`TodayHeader`).
 //
 // WP-40 / D16 retypes all of it: sizes come from `Theme.Step`'s 1.25 ladder,
@@ -34,7 +35,7 @@
 // its only functional color (Theme.swift) -- so the system status colors
 // these screens used are re-mapped rather than kept: OK/fresh -> a rust dot
 // (as `TodayHeader` already does for sync freshness), idle/never -> a
-// `Theme.gray` dot, and *error* -> the 2 pt rust bar plus `Theme.accentDeep`
+// `Theme.gray` dot, and *error* -> the rust bar plus `Theme.accentDeep`
 // text, which is how the design already marks a row that wants attention.
 // Badge strings are unchanged -- `DashboardUITests` asserts on their exact
 // labels ("Not in Apple Health", "Clinical · excluded from AI").
@@ -271,7 +272,10 @@ struct ThemedPanel<Content: View>: View {
     @ViewBuilder var content: Content
 
     var body: some View {
-        VStack(spacing: 0) { content }
+        // A row that doesn't fill the width starts where the others do, and
+        // doesn't make its panel narrower than the rest.
+        VStack(alignment: .leading, spacing: 0) { content }
+            .frame(maxWidth: .infinity, alignment: .leading)
             .modifier(ThemedPanelBox())
     }
 }
@@ -355,7 +359,7 @@ struct ThemedBadge: View {
 }
 
 /// Error text in `Theme.accentDeep`. Rows that use this should also show the
-/// 2 pt rust bar (`ThemedAttentionBar`) so the state is not carried by color
+/// rust bar (`ThemedAttentionBar`) so the state is not carried by color
 /// alone -- an accessibility requirement the previous red text didn't meet
 /// either, and one WP-37's audit should confirm.
 struct ThemedErrorText: View {
@@ -372,10 +376,13 @@ struct ThemedErrorText: View {
     }
 }
 
-/// `TodayMetricRowView`'s `isPriority` bar, as a reusable leading marker.
+/// Marks a failed row, beside its text. It stands in the row's margin, clear
+/// of the panel's rounded corners, which would cut it at the panel's edge.
 struct ThemedAttentionBar: View {
     var body: some View {
-        Rectangle().fill(Theme.accent).frame(width: 2).frame(maxHeight: .infinity)
+        Capsule().fill(Theme.accent).frame(width: 3).frame(maxHeight: .infinity)
+            .padding(.vertical, 13)
+            .padding(.leading, 6)
             .accessibilityHidden(true)
     }
 }

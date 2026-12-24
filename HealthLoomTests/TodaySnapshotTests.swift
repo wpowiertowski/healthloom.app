@@ -7,7 +7,7 @@
 //
 // What is snapshotted: the Yacht-club panels with fixed inputs (scored +
 // first-score + pending heroes, the four-row instrument panel incl.
-// priority bar, progress bar and an empty row, coach insight +
+// a progress bar and an empty row, coach insight +
 // placeholder) — NOT the full `TodayView`, whose greeting date line
 // renders the live date and would fail the day after recording. Panel
 // geometry, tokens, and Dynamic Type scaling are exactly what these

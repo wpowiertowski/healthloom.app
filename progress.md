@@ -10751,6 +10751,13 @@ also round the bottom of the boxes" where the consent sheet's box ran under its 
 - **A box that is cut off closes there.** In a sheet with pinned buttons, a panel longer
   than the screen ends at the scroll view's edge with rounded corners, and opens up as it
   scrolls. The buttons now stand below the scroll view instead of over it.
+- **The bar beside Heart is gone** (owner asked what it was for). It came with the first
+  mockup and was always there, whatever the reading, while the same bar on the Data tab,
+  backfill and the sync log marks a failure. Those keep it (`ThemedAttentionBar`), moved in
+  from the edge, where the corners would have cut it.
+- **Rows start at the left.** `ThemedPanel` centred any row that didn't fill its width: Data
+  rows at large text, and the status lines on AI Models at every size. It is also always as
+  wide as its screen; the You tab's empty box wasn't.
 - **Not changed:** rules, progress and chart bars, and panels under the floating tab bar.
 - **After an independent review:** the steps progress is inset when Steps is Today's last
   row, where the corners cut its ends off; tests pin that, and the consent sheet scrolled
