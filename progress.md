@@ -10694,3 +10694,11 @@ reps and sets".
   - Tests pin a pause not counting as rest, reps counted before a set is taken back, and
     the metadata key. `ActivitiesProvider`'s one line that reads the metadata has no test:
     HealthKit gives tests no way to make a finished workout that isn't deprecated.
+- **Sets and exercises, not reps and sets** (owner, 2026-12-24: they count reps in their
+  head, tap after each set, and tap the other counter when moving from bench press to
+  squats). The first counter is Sets; the second shows which exercise it is, from 1, and
+  starts the sets at zero. The timer runs from the last set and doesn't stop, since the
+  watch can't tell when the next one begins. Saved as "4,3" under
+  `app.healthloom.strength.sets`; an exercise without sets is left out. This replaces what
+  the notes above say about reps. The consent sheet says "exercises and sets"; its version
+  stays 6, which hasn't shipped.

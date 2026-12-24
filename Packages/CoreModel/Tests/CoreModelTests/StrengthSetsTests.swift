@@ -6,26 +6,26 @@ import Testing
 
 @Suite struct StrengthSetsTests {
     // catches: sets lost or reordered between the watch saving them and the
-    // iPhone reading them, or a broken value read as fewer sets.
+    // iPhone reading them, or a broken value read as fewer exercises.
     @Test func surviveTheWorkout() throws {
-        for reps in [[8, 8, 6], [12], [0, 0]] {
-            let sets = try #require(StrengthSets(reps: reps))
+        for sets in [[4, 3, 5], [12]] {
+            let sets = try #require(StrengthSets(sets: sets))
             #expect(StrengthSets(workoutMetadata: sets.workoutMetadata) == sets)
         }
         // The key and form in workouts already saved: changing either loses them.
-        #expect(StrengthSets(reps: [8, 8, 6])?.workoutMetadata == ["app.healthloom.strength.reps": "8,8,6"])
-        for text in ["", "8,,6", "8,x", "8,-1"] {
-            #expect(StrengthSets(workoutMetadata: ["app.healthloom.strength.reps": text]) == nil)
+        #expect(StrengthSets(sets: [4, 3])?.workoutMetadata == ["app.healthloom.strength.sets": "4,3"])
+        for text in ["", "4,,3", "4,x", "4,-1", "4,0"] {
+            #expect(StrengthSets(workoutMetadata: ["app.healthloom.strength.sets": text]) == nil)
         }
         #expect(StrengthSets(workoutMetadata: nil) == nil)
-        #expect(StrengthSets(reps: []) == nil)
+        #expect(StrengthSets(sets: []) == nil)
     }
 
-    // catches: "0, 0 reps" for someone who only counts sets.
+    // catches: exercises and sets mixed up in what the iPhone and coach say.
     @Test func wording() {
-        #expect(StrengthSets(reps: [8, 8, 6])?.summary == "3 (8, 8, 6 reps)")
-        #expect(StrengthSets(reps: [1])?.summary == "1 (1 rep)")
-        #expect(StrengthSets(reps: [0, 0])?.summary == "2")
-        #expect(StrengthSets(reps: [8, 8, 6])?.totalReps == 22)
+        #expect(StrengthSets(sets: [4, 3])?.summary == "2 (4, 3 sets)")
+        #expect(StrengthSets(sets: [1])?.summary == "1 (1 set)")
+        #expect(StrengthSets(sets: [4, 3])?.exercises == 2)
+        #expect(StrengthSets(sets: [4, 3])?.totalSets == 7)
     }
 }

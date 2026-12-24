@@ -69,7 +69,7 @@ Local Swift packages, dependency-ordered (each depends only on packages above it
 | `GoogleHealthClient` | OAuth (PKCE) + typed REST client for `health.googleapis.com/v4/`. | `actor GoogleAuthManager`, `GoogleHealthClient`, `GoogleDataPoint` |
 | `SyncKit` | Pull → map → resolve conflicts → write pipeline + scheduling. | `TypeMapper`, `WatchCoverageIndex`, `ConflictResolver`, `HealthKitWriter`, `actor SyncEngine`, `BackfillCoordinator`, `SyncScheduler` |
 | `CoachKit` | Model catalog over the `LanguageModel` protocol, prompt/knowledge/context layers, readiness. | `ModelCatalog`, `CoachSessionFactory`, `PromptManager`, `KnowledgeStore`, `ContextAssembler`, `ReadinessEngine`, `CoachOrchestrator` |
-| `WorkoutCore` | The watch app's workout logic: sports, phases, clock, splits, climb, goals against live figures, sets and reps, formatting (D19). No HealthKit; depends on `CoreModel` for units. | `WorkoutModel`, `WorkoutRecorder`, `WorkoutClock` |
+| `WorkoutCore` | The watch app's workout logic: sports, phases, clock, splits, climb, goals against live figures, sets and exercises, formatting (D19). No HealthKit; depends on `CoreModel` for units. | `WorkoutModel`, `WorkoutRecorder`, `WorkoutClock` |
 | Watch app target `HealthLoomWatch` | The Apple Watch companion's screens, its HealthKit recorder, route recorder and motion sensors (D19). Embedded in `HealthLoom`. | `WorkoutRootView`, `HealthKitWorkoutRecorder`, `RouteRecorder`, `MotionSensors`, `PhoneLink` |
 | App target `HealthLoom` | SwiftUI screens, app lifecycle, DI wiring, BGTask registration. | `TodayView`, `ActivitiesView`, `CoachView`, `YouView`, `SettingsView`, onboarding |
 
@@ -607,7 +607,8 @@ a run) goes over WatchConnectivity (WP-156).
   holds up the run: with no permission, no signal or a failure, the run is recorded
   without one. The watch app declares the
   `location` background mode, so fixes keep coming with the wrist down.
-- **Sets and reps (WP-158)** are counted by tapping (`SetLog`) and saved as metadata on the
+- **Sets and exercises (WP-158)** are counted by tapping (`SetLog`); the wearer counts reps
+  in their head. They are saved as metadata on the
   workout (`StrengthSets`), because HealthKit has no field for them. The Activities detail
   and the coach read them; Apple's Fitness app doesn't show them.
 - **Least access.** It writes workouts and their routes (the live builder attaches the

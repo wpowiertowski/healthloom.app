@@ -59,8 +59,8 @@ public enum CoachTools {
     public static let healthDataSent: [(tool: String, data: String)] = [
         ("getSteps", "daily steps"),
         ("getRecentSleep", "sleep times and stages"),
-        ("getWorkouts", "your workout list (for one type of workout, each one's measurement averages such as heart rate, pace and cadence, and its sets and reps)"),
-        ("getWorkoutDetail", "workout details such as heart rate, pace, distance, sets and reps"),
+        ("getWorkouts", "your workout list, with exercises and sets (for one type of workout, each one's measurement averages such as heart rate, pace and cadence)"),
+        ("getWorkoutDetail", "workout details such as heart rate, pace, distance, exercises and sets"),
         ("getVitals", "resting heart rate and heart rate variability"),
         ("runGoals", "the run goals you set with the coach"),
     ]

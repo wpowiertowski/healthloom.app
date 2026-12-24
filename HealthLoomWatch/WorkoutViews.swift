@@ -293,25 +293,28 @@ private struct StrengthFigures: View {
                         label: "Heart", spokenLabel: "Heart rate", value: WorkoutFormat.whole(live.heartRate(at: date)),
                         unit: live.heartRateZone(at: date).map { "Z\($0)" }, spokenUnit: "beats per minute"
                     )
-                    Figure(label: "Rest", value: live.rest(at: date).map { WorkoutFormat.elapsed($0) } ?? WorkoutFormat.noReading)
+                    Figure(
+                        label: "Since set", spokenLabel: "Time since the last set",
+                        value: live.sinceLastSet(at: date).map { WorkoutFormat.elapsed($0) } ?? WorkoutFormat.noReading
+                    )
                 }
             }
             HStack(spacing: 6) {
                 CounterButton(
-                    label: "Reps", count: live.setLog?.reps ?? 0, kind: .primary,
-                    add: model.countRep, takeBack: model.uncountRep
-                )
-                .accessibilityIdentifier("strength.reps")
-                CounterButton(
-                    label: "Sets", count: live.setLog?.setCount ?? 0, kind: .secondary,
-                    add: { model.finishSet() }, takeBack: model.reopenSet
+                    label: "Sets", count: live.setLog?.setCount ?? 0, kind: .primary,
+                    hint: "Adds one", add: { model.countSet() }, takeBack: model.uncountSet
                 )
                 .accessibilityIdentifier("strength.sets")
+                CounterButton(
+                    label: "Exercise", count: live.setLog?.exercise ?? 1, first: 1, kind: .secondary,
+                    hint: "Starts the next, its sets at zero", add: model.nextExercise, takeBack: model.previousExercise
+                )
+                .accessibilityIdentifier("strength.exercise")
             }
             if withTotals {
                 Grid(alignment: .leadingFirstTextBaseline, horizontalSpacing: 4) {
                     GridRow {
-                        small("Total reps", "\(live.setLog?.totalReps ?? 0)")
+                        small("Total sets", "\(live.setLog?.totalSets ?? 0)")
                         small("Avg HR", WorkoutFormat.whole(live.averageHeartRate))
                         small(units.energy.symbol, WorkoutFormat.whole(live.activeEnergy.map(units.energy.value)))
                     }
@@ -329,7 +332,10 @@ private struct StrengthFigures: View {
 private struct CounterButton: View {
     let label: String
     let count: Int
+    /// Where it starts, and can't be taken back from.
+    var first = 0
     let kind: WatchBarButton.Kind
+    let hint: String
     let add: () -> Void
     let takeBack: () -> Void
 
@@ -346,6 +352,8 @@ private struct CounterButton: View {
                 .minimumScaleFactor(0.5)
             SilkscreenText(label)
                 .font(Theme.mono(Theme.Step.caption, .medium, relativeTo: .caption))
+                .lineLimit(1)
+                .minimumScaleFactor(0.7)
         }
         .foregroundStyle(kind == .primary ? Color.black : Theme.ink)
         .frame(maxWidth: .infinity, minHeight: 76, maxHeight: .infinity)
@@ -360,7 +368,7 @@ private struct CounterButton: View {
         }
         .onLongPressGesture(minimumDuration: 0.5) {
             // Nothing to take back must not feel as if something was.
-            guard count > 0 else { return }
+            guard count > first else { return }
             takeBack()
             WKInterfaceDevice.current().play(.directionDown)
         } onPressingChanged: { isPressed = $0 }
@@ -369,7 +377,7 @@ private struct CounterButton: View {
         .accessibilityLabel(label)
         .accessibilityValue("\(count)")
         .accessibilityAddTraits(.isButton)
-        .accessibilityHint("Adds one")
+        .accessibilityHint(hint)
         .accessibilityAction { add() }
         .accessibilityAction(named: "Take one back") { takeBack() }
     }
@@ -398,10 +406,8 @@ private struct WorkoutSummaryView: View {
                         )
                     }
                     if let sets = summary.sets {
-                        Figure(label: "Sets", value: "\(sets.reps.count)", size: Theme.Step.lead)
-                        if sets.totalReps > 0 {
-                            Figure(label: "Reps", value: "\(sets.totalReps)", size: Theme.Step.lead)
-                        }
+                        Figure(label: "Exercises", value: "\(sets.exercises)", size: Theme.Step.lead)
+                        Figure(label: "Sets", value: "\(sets.totalSets)", size: Theme.Step.lead)
                     }
                     if let heartRate = summary.averageHeartRate {
                         Figure(label: "Avg heart", value: WorkoutFormat.whole(heartRate), unit: "bpm", size: Theme.Step.lead)

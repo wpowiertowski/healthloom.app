@@ -66,7 +66,7 @@ nonisolated public struct WorkoutSummary: Equatable, Sendable {
     public let activeEnergy: Double?
     /// Metres; nil when the watch recorded none, as for strength.
     public let distance: Double?
-    /// Sets and reps of a strength session; nil with none counted.
+    /// Sets of each exercise of a strength session; nil with none counted.
     public let sets: StrengthSets?
 
     /// Metres per second; nil when the workout was too short to say.

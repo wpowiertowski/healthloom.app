@@ -22,7 +22,7 @@ nonisolated public struct LiveWorkout: Equatable, Sendable {
     /// The units its figures and splits are in.
     public let units: UnitPreferences
     public let goals: RunGoals?
-    /// Sets and reps; nil for a sport that has none.
+    /// Sets and exercises; nil for a sport that has none.
     public internal(set) var setLog: SetLog?
     public private(set) var clock: WorkoutClock
     private var latestHeartRate: DatedValue?
@@ -85,9 +85,9 @@ nonisolated public struct LiveWorkout: Equatable, Sendable {
         return band.position(of: cadence)
     }
 
-    /// Time since the last set; nil when not resting.
-    public func rest(at date: Date) -> TimeInterval? {
-        setLog?.rest(at: clock.elapsed(at: date))
+    /// Time since the last set; nil before the first.
+    public func sinceLastSet(at date: Date) -> TimeInterval? {
+        setLog?.sinceLastSet(at: clock.elapsed(at: date))
     }
 
     /// Time in the current split.

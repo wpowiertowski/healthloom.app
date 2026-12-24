@@ -94,15 +94,15 @@ public final class WorkoutModel {
         recorder?.stop()
     }
 
-    // MARK: - Strength: sets and reps, counted by tapping
+    // MARK: - Strength: sets and exercises, counted by tapping
 
-    public func countRep() { log { $0.countRep() } }
-    public func uncountRep() { log { $0.uncountRep() } }
-    public func reopenSet() { log { $0.reopenSet() } }
-    public func finishSet(at date: Date = .now) {
+    public func countSet(at date: Date = .now) {
         guard case .active(let live) = phase else { return }
-        log { $0.finishSet(at: live.clock.elapsed(at: date)) }
+        log { $0.countSet(at: live.clock.elapsed(at: date)) }
     }
+    public func uncountSet() { log { $0.uncountSet() } }
+    public func nextExercise() { log { $0.nextExercise() } }
+    public func previousExercise() { log { $0.previousExercise() } }
 
     private func log(_ change: (inout SetLog) -> Void) {
         guard case .active(var live) = phase, var setLog = live.setLog else { return }

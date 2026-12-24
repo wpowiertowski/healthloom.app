@@ -69,10 +69,10 @@ struct CoachWorkoutTextTests {
     // tab's figures and from what the coach reads, or shown for other workouts.
     @Test func aStrengthSessionNamesItsSets() {
         var entry = Self.entry("a", "Strength Training")
-        #expect(!entry.figures(units: .metric).contains { $0.label == "Sets" })
-        entry.strengthSets = StrengthSets(reps: [8, 8, 6])
-        #expect(entry.figures(units: .metric).contains(ActivityFigure(label: "Sets", value: "3 (8, 8, 6 reps)")))
-        #expect(Self.detail(entry, []).contains("Sets 3 (8, 8, 6 reps)"))
+        #expect(!entry.figures(units: .metric).contains { $0.label == "Exercises" })
+        entry.strengthSets = StrengthSets(sets: [4, 3])
+        #expect(entry.figures(units: .metric).contains(ActivityFigure(label: "Exercises", value: "2 (4, 3 sets)")))
+        #expect(Self.detail(entry, []).contains("Exercises 2 (4, 3 sets)"))
     }
 
     // catches (WP-156): the coach unable to say how a run went against its
