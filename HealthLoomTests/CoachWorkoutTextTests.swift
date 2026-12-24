@@ -75,6 +75,21 @@ struct CoachWorkoutTextTests {
         #expect(Self.detail(entry, []).contains("Exercises 2 (4, 3 sets)"))
     }
 
+    // catches (WP-164): top speed missing from what the tab shows and the
+    // coach reads, or in metres per second; the distance in a pool's metres.
+    @Test func aKiteSessionNamesItsTopSpeed() {
+        let entry = ActivityEntry(
+            id: "a", kind: .unlinkedFitbitSession, title: "Kite / Foil", start: Self.start, end: Self.start + 3600,
+            sourceLabel: "HealthLoom", supplement: nil,
+            family: .surfing, distanceMeters: 12_400, topSpeed: 10
+        )
+        #expect(entry.badges(units: .metric).contains("12.4 km"))
+        #expect(entry.figures(units: .metric).contains(ActivityFigure(label: "Distance", value: "12.4 km")))
+        #expect(entry.figures(units: .metric).contains(ActivityFigure(label: "Top speed", value: "36.0 km/h")))
+        #expect(entry.figures(units: .imperial).contains(ActivityFigure(label: "Top speed", value: "22.4 mph")))
+        #expect(Self.detail(entry, []).contains("Top speed 36.0 km/h"))
+    }
+
     // catches (WP-156): the coach unable to say how a run went against its
     // goals, or naming goals for a run that had none.
     @Test func aRunNamesTheGoalsItWasRunAgainst() {

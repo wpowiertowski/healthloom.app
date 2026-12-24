@@ -26,6 +26,8 @@ nonisolated public struct LiveWorkout: Equatable, Sendable {
     public internal(set) var setLog: SetLog?
     /// Laps and the way to the target; nil out of the pool.
     public private(set) var swim: SwimProgress?
+    /// Distance and speed from GPS; nil for a sport that doesn't use them.
+    public private(set) var track: GPSTrack?
     private var strokes: Double?
     /// Strokes by the last wall: those since belong to a lap not yet counted.
     private var strokesAtWall: Double?
@@ -56,6 +58,7 @@ nonisolated public struct LiveWorkout: Equatable, Sendable {
         case .running: break
         case .strength: setLog = SetLog()
         case .poolSwim(let swim): self.swim = SwimProgress(swim)
+        case .kiteFoil: track = GPSTrack()
         }
         clock = WorkoutClock(startedAt: start)
         splits = SplitTracker(length: units.distance.meters)
@@ -148,6 +151,15 @@ nonisolated public struct LiveWorkout: Equatable, Sendable {
             swim?.update(walls: laps.map { clock.elapsed(at: $0.end) }, lastLap: last.duration)
             strokesAtWall = strokes
             lastWall = last.end
+        case .fix(let fix):
+            guard var track else { return }
+            track.add(fix) { [clock] since in
+                // Less workout time than time between them: a pause.
+                clock.elapsed(at: fix.date) - clock.elapsed(at: since) < fix.date.timeIntervalSince(since) - 0.01
+            }
+            self.track = track
+            distance = track.distance
+            distanceElapsed = clock.elapsed(at: fix.date)
         case .altitude(let value):
             // The barometer keeps reporting through a pause.
             guard !clock.isPaused else { return }

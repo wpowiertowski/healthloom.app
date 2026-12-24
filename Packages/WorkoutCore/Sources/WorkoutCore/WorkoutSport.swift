@@ -6,6 +6,8 @@ nonisolated public enum WorkoutSport: String, CaseIterable, Identifiable, Sendab
     case running
     case strength
     case poolSwimming
+    /// Kite and foil surfing.
+    case kiteFoil
 
     public var id: Self { self }
 
@@ -14,6 +16,15 @@ nonisolated public enum WorkoutSport: String, CaseIterable, Identifiable, Sendab
         case .running: "Run"
         case .strength: "Strength"
         case .poolSwimming: "Swim"
+        case .kiteFoil: "Kite / Foil"
+        }
+    }
+
+    /// Whether the screen gets wet, and needs Water Lock.
+    public var isInWater: Bool {
+        switch self {
+        case .poolSwimming, .kiteFoil: true
+        case .running, .strength: false
         }
     }
 }

@@ -44,7 +44,7 @@ final class HealthKitWorkoutRecorder: WorkoutRecorder {
         self.events = events
         let periods = SharedRunningPeriods()
         relay = WorkoutEventRelay(continuation: continuation, periods: periods)
-        route = RouteRecorder(periods: periods)
+        route = RouteRecorder(periods: periods, continuation: continuation)
         motion = MotionSensors(continuation: continuation)
     }
 
@@ -60,10 +60,8 @@ final class HealthKitWorkoutRecorder: WorkoutRecorder {
         }
         // Before the clock starts: on a first run the questions would
         // otherwise cover it, one after the other.
-        if plan == .running {
-            await route.requestAccess()
-            await motion.requestAccess()
-        }
+        if plan.usesGPS { await route.requestAccess() }
+        if plan == .running { await motion.requestAccess() }
 
         let configuration = plan.configuration
         let session: HKWorkoutSession
@@ -100,13 +98,8 @@ final class HealthKitWorkoutRecorder: WorkoutRecorder {
             throw .couldNotStart
         }
         recording = Recording(plan: plan, session: session, builder: builder)
-        if plan == .running {
-            motion.start(at: start)
-            // Refused in Health, a route would fail with every fix.
-            if store.authorizationStatus(for: HKSeriesType.workoutRoute()) == .sharingAuthorized {
-                route.start(store: store)
-            }
-        }
+        if plan == .running { motion.start(at: start) }
+        if plan.usesGPS { route.start(plan, store: store) }
         if let goals {
             // Not waited for: the run is under way, and its goals are extra.
             Task {
@@ -137,7 +130,7 @@ final class HealthKitWorkoutRecorder: WorkoutRecorder {
         builder.discardWorkout()
     }
 
-    func save(endedAt end: Date, sets: StrengthSets?) async throws(WorkoutFailure) -> WorkoutSummary {
+    func save(endedAt end: Date, sets: StrengthSets?, gps: GPSFigures?) async throws(WorkoutFailure) -> WorkoutSummary {
         guard let recording else { throw .notSaved }
         self.recording = nil
         motion.stop()
@@ -147,6 +140,7 @@ final class HealthKitWorkoutRecorder: WorkoutRecorder {
         let builder = recording.builder
         route.stop()
         var savedSets: StrengthSets?
+        var savedGPS: GPSFigures?
         do {
             try await builder.endCollection(at: end)
             if let sets {
@@ -158,6 +152,14 @@ final class HealthKitWorkoutRecorder: WorkoutRecorder {
                     savedSets = sets
                 } catch {
                     Self.log.error("sets not saved with the workout: \(error, privacy: .private)")
+                }
+            }
+            if let gps {
+                do {
+                    try await builder.addMetadata(gps.workoutMetadata)
+                    savedGPS = gps
+                } catch {
+                    Self.log.error("distance not saved with the workout: \(error, privacy: .private)")
                 }
             }
             if let workout = try await builder.finishWorkout() {
@@ -181,6 +183,8 @@ final class HealthKitWorkoutRecorder: WorkoutRecorder {
                 .sumQuantity()?.doubleValue(for: .meter())
         case .strength:
             distance = nil
+        case .kiteFoil:
+            distance = savedGPS?.distance
         case .poolSwim(let swim):
             // Laps swum before the end: later ones, reported while HealthKit
             // finishes, aren't saved with the workout. The distance and pace
@@ -198,6 +202,7 @@ final class HealthKitWorkoutRecorder: WorkoutRecorder {
                 .sumQuantity()?.doubleValue(for: .kilocalorie()),
             distance: distance,
             sets: savedSets,
+            topSpeed: savedGPS?.topSpeed,
             swim: progress
         )
     }
@@ -315,6 +320,9 @@ private extension WorkoutPlan {
             configuration.locationType = .indoor
             configuration.swimmingLocationType = .pool
             configuration.lapLength = HKQuantity(unit: .meter(), doubleValue: swim.poolLength)
+        case .kiteFoil:
+            configuration.activityType = .surfingSports
+            configuration.locationType = .outdoor
         }
         return configuration
     }

@@ -41,10 +41,11 @@ import Testing
         let goals = RunGoals(pace: nil, cadence: .init(165, 175))
         let workout = WorkoutSummary(
             uuid: UUID(), activityName: "Run", family: .onFoot, start: .now - 900, end: .now, sourceName: "HealthLoom",
-            externalID: nil, isAppleWatch: true, runGoals: goals, strengthSets: StrengthSets(sets: [4, 3]), isWalk: false
+            externalID: nil, isAppleWatch: true, runGoals: goals, strengthSets: StrengthSets(sets: [4, 3]), topSpeed: 12, isWalk: false
         )
         let entries = ActivityConsolidator.consolidate(workouts: [workout], supplements: [], foldsByCoverage: true)
         #expect(entries.map(\.runGoals) == [goals])
         #expect(entries.map(\.strengthSets) == [StrengthSets(sets: [4, 3])])
+        #expect(entries.map(\.topSpeed) == [12])
     }
 }

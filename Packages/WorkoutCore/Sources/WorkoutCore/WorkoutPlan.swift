@@ -9,12 +9,22 @@ nonisolated public enum WorkoutPlan: Equatable, Sendable {
     case running
     case strength
     case poolSwim(PoolSwim)
+    case kiteFoil
 
     public var sport: WorkoutSport {
         switch self {
         case .running: .running
         case .strength: .strength
         case .poolSwim: .poolSwimming
+        case .kiteFoil: .kiteFoil
+        }
+    }
+
+    /// Whether it takes place outdoors, and is followed by GPS.
+    public var usesGPS: Bool {
+        switch self {
+        case .running, .kiteFoil: true
+        case .strength, .poolSwim: false
         }
     }
 }

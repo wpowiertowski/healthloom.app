@@ -21,6 +21,10 @@ nonisolated public enum WorkoutType {
     /// "Ride" (`ActivitiesProvider`), and a model may say "bike" or "jog".
     static let synonyms: [String: String] = [
         "cycl": "ride", "cycle": "ride", "bik": "ride", "bike": "ride", "jogg": "run", "jog": "run", "hik": "hike",
+        // One HealthKit type; the tab titles it "Kite / Foil" or "Surfing" (WP-164).
+        "kit": "surf", "kite": "surf", "foil": "surf", "wing": "surf",
+        "kitesurf": "surf", "kiteboard": "surf", "kitefoil": "surf", "windsurf": "surf", "windfoil": "surf",
+        "wingfoil": "surf", "wingsurf": "surf", "hydrofoil": "surf",
     ]
 
     /// A type that names a kind of workout, as given, or nil for one that

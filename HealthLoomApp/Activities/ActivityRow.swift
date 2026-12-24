@@ -112,7 +112,7 @@ struct ActivityRow: View {
     static func field(_ family: ActivityFamily) -> Theme.Field {
         switch family {
         case .onFoot: return .rust
-        case .water: return .slate
+        case .water, .surfing: return .slate
         case .endurance: return .ochre
         case .training: return .sky
         }

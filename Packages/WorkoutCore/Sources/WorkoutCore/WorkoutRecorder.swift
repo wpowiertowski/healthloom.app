@@ -9,16 +9,17 @@ import CoreModel
 import Foundation
 
 public protocol WorkoutRecorder: AnyObject {
-    /// Asks for Apple Health access if needed (for a run, location and motion
-    /// too), starts the workout, and returns its reports. The stream ends after `.stopped`.
+    /// Asks for Apple Health access if needed (for a sport followed by GPS,
+    /// location too, and for a run, motion), starts the workout, and returns its reports. The stream ends after `.stopped`.
     /// `goals` are saved with the workout.
     func start(_ plan: WorkoutPlan, goals: RunGoals?) async throws(WorkoutFailure) -> AsyncStream<WorkoutEvent>
     func pause()
     func resume()
     /// Stops the workout; `.stopped` follows on the stream.
     func stop()
-    /// Saves the stopped workout to Apple Health, with its sets if it has any.
-    func save(endedAt end: Date, sets: StrengthSets?) async throws(WorkoutFailure) -> WorkoutSummary
+    /// Saves the stopped workout to Apple Health, with its sets or its GPS
+    /// figures if it has any.
+    func save(endedAt end: Date, sets: StrengthSets?, gps: GPSFigures?) async throws(WorkoutFailure) -> WorkoutSummary
     /// Ends the session and saves nothing: the workout never got going.
     func discard()
 }
@@ -58,6 +59,8 @@ nonisolated public enum WorkoutReading: Equatable, Sendable {
     case strokes(Double)
     /// Every pool length so far, in order.
     case laps([SwimLap])
+    /// Where the wearer is and how fast they move.
+    case fix(GPSFix)
 }
 
 /// One length of the pool.
@@ -84,6 +87,8 @@ nonisolated public struct WorkoutSummary: Equatable, Sendable {
     public let distance: Double?
     /// Sets of each exercise of a strength session; nil with none counted.
     public let sets: StrengthSets?
+    /// Metres per second, from GPS; nil for a sport it isn't measured in.
+    public let topSpeed: Double?
     /// The pool swim, whose laps, distance and pace are these; nil otherwise.
     public let swim: SwimProgress?
 
@@ -95,7 +100,7 @@ nonisolated public struct WorkoutSummary: Equatable, Sendable {
 
     public init(
         sport: WorkoutSport, duration: TimeInterval, averageHeartRate: Double?, activeEnergy: Double?, distance: Double?,
-        sets: StrengthSets? = nil, swim: SwimProgress? = nil
+        sets: StrengthSets? = nil, topSpeed: Double? = nil, swim: SwimProgress? = nil
     ) {
         self.sport = sport
         self.duration = duration
@@ -103,6 +108,7 @@ nonisolated public struct WorkoutSummary: Equatable, Sendable {
         self.activeEnergy = activeEnergy
         self.distance = swim?.distance ?? distance
         self.sets = sets
+        self.topSpeed = topSpeed
         self.swim = swim
     }
 }

@@ -237,6 +237,7 @@ nonisolated public final class HealthKitReadStore: HealthReadStore, Sendable {
         case .cycling: return "Cycling"
         case .swimming: return "Swimming"
         case .hiking: return "Hiking"
+        case .surfingSports: return "Surfing"
         case .traditionalStrengthTraining: return "Strength Training"
         case .yoga: return "Yoga"
         case .elliptical: return "Elliptical"

@@ -44,6 +44,12 @@ nonisolated public enum WorkoutFormat {
         return elapsed((unit.meters / speed).rounded(), locale: locale)
     }
 
+    /// Speed in the user's unit, "24.3".
+    public static func speed(metersPerSecond speed: Double?, unit: DistanceUnit, locale: Locale = .current) -> String {
+        guard let speed else { return noReading }
+        return number(speed * 3600 / unit.meters, fractionDigits: 1, locale: locale)
+    }
+
     /// Time per 100 metres or yards, "1:52".
     public static func swimPace(metersPerSecond speed: Double?, unit: PoolDistanceUnit, locale: Locale = .current) -> String {
         guard let speed, speed > 0 else { return noReading }

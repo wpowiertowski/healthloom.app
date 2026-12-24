@@ -504,9 +504,11 @@ struct ActivityDetailingTests {
     }
 
     // catches: two activity families sharing a field, so kinds can't be told
-    // apart down the list.
+    // apart down the list. The two on water share one (D16.8): they are
+    // separate families only for their units (WP-164).
     @Test func everyFamilyHasItsOwnField() {
-        let fields = ActivityFamily.allCases.map(ActivityRow.field)
-        #expect(Set(fields).count == ActivityFamily.allCases.count)
+        #expect(ActivityRow.field(.surfing) == ActivityRow.field(.water))
+        let others = ActivityFamily.allCases.filter { $0 != .surfing }
+        #expect(Set(others.map(ActivityRow.field)).count == others.count)
     }
 }

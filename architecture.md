@@ -69,7 +69,7 @@ Local Swift packages, dependency-ordered (each depends only on packages above it
 | `GoogleHealthClient` | OAuth (PKCE) + typed REST client for `health.googleapis.com/v4/`. | `actor GoogleAuthManager`, `GoogleHealthClient`, `GoogleDataPoint` |
 | `SyncKit` | Pull → map → resolve conflicts → write pipeline + scheduling. | `TypeMapper`, `WatchCoverageIndex`, `ConflictResolver`, `HealthKitWriter`, `actor SyncEngine`, `BackfillCoordinator`, `SyncScheduler` |
 | `CoachKit` | Model catalog over the `LanguageModel` protocol, prompt/knowledge/context layers, readiness. | `ModelCatalog`, `CoachSessionFactory`, `PromptManager`, `KnowledgeStore`, `ContextAssembler`, `ReadinessEngine`, `CoachOrchestrator` |
-| `WorkoutCore` | The watch app's workout logic: sports, phases, clock, splits, climb, goals against live figures, sets and exercises, pool swims, formatting (D19). No HealthKit; depends on `CoreModel` for units. | `WorkoutModel`, `WorkoutRecorder`, `WorkoutClock` |
+| `WorkoutCore` | The watch app's workout logic: sports, phases, clock, splits, climb, goals against live figures, sets and exercises, pool swims, distance and speed from GPS, formatting (D19). No HealthKit; depends on `CoreModel` for units. | `WorkoutModel`, `WorkoutRecorder`, `WorkoutClock` |
 | Watch app target `HealthLoomWatch` | The Apple Watch companion's screens, its HealthKit recorder, route recorder and motion sensors (D19). Embedded in `HealthLoom`. | `WorkoutRootView`, `HealthKitWorkoutRecorder`, `RouteRecorder`, `MotionSensors`, `PhoneLink` |
 | App target `HealthLoom` | SwiftUI screens, app lifecycle, DI wiring, BGTask registration. | `TodayView`, `ActivitiesView`, `CoachView`, `YouView`, `SettingsView`, onboarding |
 
@@ -496,7 +496,7 @@ and sky — the locked mockup's flat, unmixed Konkrete Kunst fields — only eve
 thing from another, and always beside a label that names it, so colour is never the only
 carrier (WCAG 1.4.1). Two uses: each readiness signal's bar (Sleep slate, HRV rust,
 Resting HR ochre, Prior load sky — the mockup's assignment), and each activity family's
-duration field on Activities (on foot rust, water slate, endurance ochre, training sky).
+duration field on Activities (on foot rust, swimming and surfing slate, endurance ochre, training sky).
 
 Values keep the mockup's hues but not all of its lightness: a filled bar's length is
 information, so each field clears 3:1 against the `border` track it fills (WCAG 1.4.11)
@@ -624,11 +624,21 @@ a run) goes over WatchConnectivity (WP-156).
   never disagree, live or in the summary. A swim ends at a wall, so the finish is the first
   one at or past the target; it moves back while the next wall is late. Water Lock goes on at
   the start; the Digital Crown unlocks it.
+- **Kiting and foiling are measured by GPS (WP-164).** HealthKit records them as surfing
+  sports, a type without a distance, so `GPSTrack` works it out from the fixes that also
+  make the route. A step counts once it is longer than the fix is uncertain. While the
+  receiver's speed says the rider floats nothing counts, since a position wanders by more
+  than its accuracy says. A pause and an impossible fix are left out. Speed is the receiver's own,
+  over three seconds; without one it comes from the positions. A top speed has to last
+  three fixes and is only ever the receiver's. Distance and top speed are saved as metadata
+  on the workout (`GPSFigures`), where the Activities tab and the coach read them; Apple's
+  Fitness app doesn't show them.
 - **The sport picker has its own navigation stack.** A setup screen pushed on a shared one
   would stay on top of the workout it started.
 - **Least access.** It writes workouts and their routes (the live builder attaches the
   watch's own readings) and reads what it shows. A run also asks for motion access, for
-  cadence and climb, and for location while in use, for the route. HealthLoom sends the
+  cadence and climb, and for location while in use, for the route; kiting and foiling ask
+  for location too, for the route, distance and speed. HealthLoom sends the
   route nowhere, and the coach never reads routes.
 - **To confirm on a device:** whether Settings → delete (`HKSource.default()`, the iPhone
   app's source) also removes workouts the watch app saved.

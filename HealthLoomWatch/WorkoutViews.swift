@@ -81,6 +81,7 @@ private struct SportPicker: View {
         case .running: start(.running)
         case .strength: start(.strength)
         case .poolSwimming: isSettingUpSwim = true
+        case .kiteFoil: start(.kiteFoil)
         }
     }
 }
@@ -125,9 +126,9 @@ private struct LiveWorkoutView: View {
         // are where Apple's Workout app has them.
         .tabViewStyle(.page(indexDisplayMode: .never))
         // A wet screen taps itself. Water Lock leaves it readable, and the
-        // Digital Crown unlocks it. Once, as the swim starts: on the figures'
+        // Digital Crown unlocks it. Once, as the workout starts: on the figures'
         // page it would lock again after every look at the controls.
-        .onAppear { if live.sport == .poolSwimming { WKInterfaceDevice.current().enableWaterLock() } }
+        .onAppear { if live.sport.isInWater { WKInterfaceDevice.current().enableWaterLock() } }
         .toolbar {
             ToolbarItem(placement: .topBarLeading) {
                 TimeTitle(clock: live.clock)
@@ -143,6 +144,7 @@ private struct LiveWorkoutView: View {
                 case .running: RunFigures(live: live, date: context.date)
                 case .strength: StrengthFigures(live: live, model: model, date: context.date)
                 case .poolSwimming: SwimFigures(live: live, date: context.date)
+                case .kiteFoil: KiteFigures(live: live, date: context.date)
                 }
             }
             .foregroundStyle(Theme.ink)
@@ -385,6 +387,54 @@ private struct SwimFigures: View {
     }
 }
 
+/// Kite and foil surfing (WP-164). What the owner asked for is large, for a
+/// glance with a hand on the bar; the small row fits every watch.
+private struct KiteFigures: View {
+    let live: LiveWorkout
+    let date: Date
+
+    private var units: UnitPreferences { live.units }
+
+    var body: some View {
+        FittingRows { figures(smallRows: $0) }
+    }
+
+    private func figures(smallRows: Int) -> some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Grid(alignment: .leadingFirstTextBaseline, horizontalSpacing: 8, verticalSpacing: 1) {
+                GridRow {
+                    Figure(label: "Speed", speed: live.track?.speed.value(at: date), unit: units.distance, size: Theme.Step.hero)
+                }
+                .gridCellColumns(2)
+                Hairline()
+                GridRow {
+                    Figure(
+                        label: "Distance", value: WorkoutFormat.distance(meters: live.distance, unit: units.distance),
+                        unit: units.distance.symbol, spokenUnit: units.distance.spokenName
+                    )
+                    Figure(heartRateOf: live, at: date)
+                }
+                GridRow {
+                    Figure(
+                        label: "Energy", spokenLabel: "Active energy",
+                        value: WorkoutFormat.whole(live.activeEnergy.map(units.energy.value)),
+                        unit: units.energy.symbol, spokenUnit: units.energy.spokenName
+                    )
+                    Figure(label: "Top speed", speed: live.track?.topSpeed, unit: units.distance)
+                }
+            }
+            if smallRows > 1 {
+                Grid(alignment: .leadingFirstTextBaseline, horizontalSpacing: 8) {
+                    GridRow {
+                        Figure(label: "Avg speed", spokenLabel: "Average speed", speed: live.averageSpeed, unit: units.distance, size: Theme.Step.body)
+                        small("Avg HR", "Average heart rate", WorkoutFormat.whole(live.averageHeartRate))
+                    }
+                }
+            }
+        }
+    }
+}
+
 /// The way to the swim's target.
 private struct SwimTrack: View {
     let fraction: Double
@@ -533,11 +583,18 @@ private struct WorkoutSummaryView: View {
                             label: "Distance", value: WorkoutFormat.distance(meters: distance, unit: units.distance),
                             unit: units.distance.symbol, size: Theme.Step.lead
                         )
-                        Figure(
-                            label: "Avg pace",
-                            value: WorkoutFormat.pace(metersPerSecond: summary.averageSpeed, unit: units.distance),
-                            unit: "/\(units.distance.symbol)", size: Theme.Step.lead
-                        )
+                        if summary.sport == .kiteFoil {
+                            Figure(label: "Avg speed", speed: summary.averageSpeed, unit: units.distance, size: Theme.Step.lead)
+                            if let topSpeed = summary.topSpeed {
+                                Figure(label: "Top speed", speed: topSpeed, unit: units.distance, size: Theme.Step.lead)
+                            }
+                        } else {
+                            Figure(
+                                label: "Avg pace",
+                                value: WorkoutFormat.pace(metersPerSecond: summary.averageSpeed, unit: units.distance),
+                                unit: "/\(units.distance.symbol)", size: Theme.Step.lead
+                            )
+                        }
                     }
                     if let sets = summary.sets {
                         Figure(label: "Exercises", value: "\(sets.exercises)", size: Theme.Step.lead)
@@ -657,6 +714,13 @@ private func small(
 }
 
 private extension Figure {
+    init(label: String, spokenLabel: String? = nil, speed: Double?, unit: DistanceUnit, size: CGFloat = Theme.Step.value) {
+        self.init(
+            label: label, spokenLabel: spokenLabel, value: WorkoutFormat.speed(metersPerSecond: speed, unit: unit),
+            unit: unit.speedSymbol, spokenUnit: "\(unit.spokenName) per hour", size: size
+        )
+    }
+
     /// The heart rate with its zone.
     init(heartRateOf live: LiveWorkout, at date: Date, size: CGFloat = Theme.Step.value) {
         let zone = live.heartRateZone(at: date)
