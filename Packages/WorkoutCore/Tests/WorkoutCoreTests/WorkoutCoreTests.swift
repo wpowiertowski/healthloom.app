@@ -59,6 +59,13 @@ private let us = Locale(identifier: "en_US")
         #expect(WorkoutFormat.elapsed(seconds, locale: us) == expected)
     }
 
+    // catches: VoiceOver reading a missing figure as "dash dash kilometers".
+    @Test func aMissingReadingIsSpokenInWords() {
+        #expect(WorkoutFormat.spoken(WorkoutFormat.noReading, unit: "kilometers") == "No reading")
+        #expect(WorkoutFormat.spoken("5.00", unit: "kilometers") == "5.00 kilometers")
+        #expect(WorkoutFormat.spoken("12:34", unit: nil) == "12:34")
+    }
+
     // catches: "0" shown as a heart rate before the first reading.
     @Test func noReadingYetIsADash() {
         #expect(WorkoutFormat.whole(nil, locale: us) == "--")

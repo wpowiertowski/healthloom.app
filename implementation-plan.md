@@ -1452,8 +1452,9 @@ with its own corners above the buttons. Changes D16, whose content layer was squ
 distance and speed (from gps track), heart rate and calories".
 - A surfing-sports workout with its route. HealthKit has no distance for it, so distance and
   speed are worked out on the watch (`GPSTrack`) and saved as metadata.
+- Time and distance are the prominent figures, and speed is in the unit that goes with the
+  distance setting (owner, 2026-12-24).
 - Also shown, for density: top speed, average speed, average heart rate.
-- Open: knots as a speed unit.
 
 ### Open questions (decide before the affected WP)
 1. D18: glass capsule kept and made pose-aware, or system `TabView`? (WP-148)

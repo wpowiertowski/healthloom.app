@@ -579,9 +579,11 @@ a run) goes over WatchConnectivity (WP-156).
 - **One design system (D16).** The watch compiles the iPhone app's `Theme` and
   `SilkscreenText`. It has no light appearance, so tokens take their dark value, on black.
   Screens are dense (owner): a run shows thirteen figures (WP-157), its time on the
-  clock's line. Where a large watch's own text size is a little too tall for all the rows,
-  the text goes down that one step first, to the smaller watches' own size and never below
-  it; a watch too small for that drops the last row, and text too large for either scrolls.
+  clock's line (kiting has its time among the figures, large). Where a large watch's own
+  text size is a little too tall for all the rows, the text goes down that one step first,
+  to the smaller watches' own size and never below it; a watch too small for that drops
+  the last row (kiting's time and distance shrink instead), and text too large for either
+  scrolls.
 - **Buttons are shaped as the case is (WP-162, owner).** `FittedCorners` gives a button the
   largest corner whose whole continuous curve fits it, so sides ease into corners as the
   case's do instead of ending in half circles. It is never rounder than the case's own

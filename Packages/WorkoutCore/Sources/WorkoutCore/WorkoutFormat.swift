@@ -70,6 +70,12 @@ nonisolated public enum WorkoutFormat {
     /// Shown where there is no reading.
     public static let noReading = "--"
 
+    /// What VoiceOver says for a figure: words for the dash, and no unit then.
+    public static func spoken(_ value: String, unit: String?) -> String {
+        guard value != noReading else { return "No reading" }
+        return [value, unit].compactMap(\.self).joined(separator: " ")
+    }
+
     private static func number(_ value: Double, fractionDigits: Int, locale: Locale) -> String {
         value.formatted(.number.precision(.fractionLength(fractionDigits)).locale(locale))
     }

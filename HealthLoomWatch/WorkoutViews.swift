@@ -131,7 +131,12 @@ private struct LiveWorkoutView: View {
         .onAppear { if live.sport.isInWater { WKInterfaceDevice.current().enableWaterLock() } }
         .toolbar {
             ToolbarItem(placement: .topBarLeading) {
-                TimeTitle(clock: live.clock)
+                // Kiting has its time among the figures, large.
+                if live.sport == .kiteFoil, page == .figures {
+                    WatchTitle(live.sport.title)
+                } else {
+                    TimeTitle(clock: live.clock)
+                }
             }
         }
     }
@@ -387,51 +392,105 @@ private struct SwimFigures: View {
     }
 }
 
-/// Kite and foil surfing (WP-164). What the owner asked for is large, for a
-/// glance with a hand on the bar; the small row fits every watch.
+/// Kite and foil surfing (WP-164). Time and distance are the prominent ones
+/// (owner), each on a line of its own, without a label: neither can be taken
+/// for anything else. They shrink before any other figure goes.
 private struct KiteFigures: View {
     let live: LiveWorkout
     let date: Date
 
+    /// Between `Theme.Step.hero` and `.display`, which is too tall for two
+    /// lines: the largest that leaves room for the rest on an Ultra 2, and on
+    /// a 42 mm watch.
+    private static let largest: CGFloat = 38
+    private static let large: CGFloat = 33
+
+    @Environment(\.dynamicTypeSize) private var typeSize
+
     private var units: UnitPreferences { live.units }
 
     var body: some View {
-        FittingRows { figures(smallRows: $0) }
+        ViewThatFits(in: .vertical) {
+            figures(prominent: Self.largest)
+            figures(prominent: Self.large)
+            if typeSize <= .xLarge { figures(prominent: Self.large).dynamicTypeSize(.large) }
+            figures(prominent: Theme.Step.hero)
+            ScrollView { figures(prominent: Theme.Step.hero) }
+        }
     }
 
-    private func figures(smallRows: Int) -> some View {
+    private func figures(prominent size: CGFloat) -> some View {
         VStack(alignment: .leading, spacing: 2) {
-            Grid(alignment: .leadingFirstTextBaseline, horizontalSpacing: 8, verticalSpacing: 1) {
+            ProminentFigure(
+                label: live.clock.isPaused ? "Time, paused" : "Time",
+                value: WorkoutFormat.elapsed(live.clock.elapsed(at: date)), symbol: live.clock.isPaused ? "pause.fill" : nil, size: size
+            )
+            .accessibilityIdentifier("live.time")
+            ProminentFigure(
+                label: "Distance", value: WorkoutFormat.distance(meters: live.distance, unit: units.distance),
+                unit: units.distance.symbol, spokenUnit: units.distance.spokenName, size: size
+            )
+            Hairline()
+            Grid(alignment: .leadingFirstTextBaseline, horizontalSpacing: 8) {
                 GridRow {
-                    Figure(label: "Speed", speed: live.track?.speed.value(at: date), unit: units.distance, size: Theme.Step.hero)
-                }
-                .gridCellColumns(2)
-                Hairline()
-                GridRow {
-                    Figure(
-                        label: "Distance", value: WorkoutFormat.distance(meters: live.distance, unit: units.distance),
-                        unit: units.distance.symbol, spokenUnit: units.distance.spokenName
-                    )
+                    Figure(label: "Speed", speed: live.track?.speed.value(at: date), unit: units.distance)
                     Figure(heartRateOf: live, at: date)
                 }
-                GridRow {
-                    Figure(
-                        label: "Energy", spokenLabel: "Active energy",
-                        value: WorkoutFormat.whole(live.activeEnergy.map(units.energy.value)),
-                        unit: units.energy.symbol, spokenUnit: units.energy.spokenName
-                    )
-                    Figure(label: "Top speed", speed: live.track?.topSpeed, unit: units.distance)
-                }
             }
-            if smallRows > 1 {
-                Grid(alignment: .leadingFirstTextBaseline, horizontalSpacing: 8) {
-                    GridRow {
-                        Figure(label: "Avg speed", spokenLabel: "Average speed", speed: live.averageSpeed, unit: units.distance, size: Theme.Step.body)
-                        small("Avg HR", "Average heart rate", WorkoutFormat.whole(live.averageHeartRate))
-                    }
+            Grid(alignment: .leadingFirstTextBaseline, horizontalSpacing: 4) {
+                GridRow {
+                    small(
+                        units.energy.symbol, "Active energy", WorkoutFormat.whole(live.activeEnergy.map(units.energy.value)),
+                        spokenUnit: units.energy.spokenName
+                    )
+                    smallSpeed("Top", "Top speed", live.track?.topSpeed)
+                    smallSpeed("Avg", "Average speed", live.averageSpeed)
+                    small("Avg HR", "Average heart rate", WorkoutFormat.whole(live.averageHeartRate))
                 }
             }
         }
+    }
+
+    /// In the unit the current speed names.
+    private func smallSpeed(_ label: String, _ spokenLabel: String, _ speed: Double?) -> Figure {
+        small(
+            label, spokenLabel, WorkoutFormat.speed(metersPerSecond: speed, unit: units.distance),
+            spokenUnit: "\(units.distance.spokenName) per hour"
+        )
+    }
+}
+
+/// A figure large enough to need no label on screen.
+private struct ProminentFigure: View {
+    /// What VoiceOver calls it.
+    let label: String
+    let value: String
+    var unit: String?
+    var spokenUnit: String?
+    /// Beside the value; `label` says what it means.
+    var symbol: String?
+    let size: CGFloat
+
+    var body: some View {
+        HStack(alignment: .firstTextBaseline, spacing: 4) {
+            Text(value)
+                .font(Theme.font(size, .medium, relativeTo: .largeTitle))
+                .monospacedDigit()
+            if let unit {
+                Text(unit)
+                    .font(Theme.mono(Theme.Step.caption, relativeTo: .caption))
+                    .foregroundStyle(Theme.secondary)
+            }
+            if let symbol {
+                Image(systemName: symbol)
+                    .font(Theme.font(Theme.Step.lead, relativeTo: .caption))
+            }
+        }
+        .lineLimit(1)
+        .minimumScaleFactor(0.6)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(label)
+        .accessibilityValue(WorkoutFormat.spoken(value, unit: spokenUnit))
     }
 }
 
@@ -781,8 +840,8 @@ private struct Figure: View {
     }
 
     private var spokenValue: String {
-        guard value != WorkoutFormat.noReading else { return "No reading" }
-        let reading = [value, spokenUnit ?? unit].compactMap(\.self).joined(separator: " ")
+        let reading = WorkoutFormat.spoken(value, unit: spokenUnit ?? unit)
+        guard value != WorkoutFormat.noReading else { return reading }
         return goal.map { "\(reading), goal \($0)" } ?? reading
     }
 }

@@ -10774,9 +10774,10 @@ also round the bottom of the boxes" where the consent sheet's box ran under its 
 The owner's spec: "a kite-/foil-surfing exercise ... should display time, distance and speed
 (from gps track), heart rate and calories".
 
-- **On the watch:** speed is largest, then distance, heart rate, energy and top speed, which
-  fit a 40 mm watch; average speed and heart rate below them on an Ultra 2. Water Lock goes
-  on at the start.
+- **On the watch:** time and distance are the prominent ones (owner), a line each, without
+  labels; then speed and heart rate; then energy, top and average speed, average heart rate.
+  All of it fits a 40 mm watch. Units are those chosen in the iPhone app's settings (owner:
+  no knots). Water Lock goes on at the start.
 - **HealthKit** has one type for surfing sports and no distance for it, so `GPSTrack` works
   distance and speed out from the GPS fixes, which now go to the screen as well as to the
   route. They do so even if Health won't take the route.
