@@ -10738,3 +10738,33 @@ based on current average".
   WP-157) and strength lost its last row. `FittingRows` takes the text down that one step
   before dropping a row, never below the smaller watches' own size.
 - **Not covered:** whether a real watch counts laps rightly in a real pool (test-plan §7).
+
+## WP-163 — Rounded boxes and buttons on the iPhone
+
+The owner chose rounded buttons and panels from three options, then asked to "make sure to
+also round the bottom of the boxes" where the consent sheet's box ran under its buttons.
+
+- **One shape.** `FittedCorners` (from WP-162's `CaseShape`, now shared with the watch):
+  Apple's continuous curve at 16 pt, or on a small box the largest whose whole curve fits.
+  `themedBox` draws fill, hairline and corners for panels, callouts, badges and the
+  secondary bar, which each drew their own square; the text fields use the same shape.
+- **A box that is cut off closes there.** In a sheet with pinned buttons, a panel longer
+  than the screen ends at the scroll view's edge with rounded corners, and opens up as it
+  scrolls. The buttons now stand below the scroll view instead of over it.
+- **The bar beside Heart is gone** (owner asked what it was for). It came with the first
+  mockup and was always there, whatever the reading, while the same bar on the Data tab,
+  backfill and the sync log marks a failure. Those keep it (`ThemedAttentionBar`), moved in
+  from the edge, where the corners would have cut it.
+- **Rows start at the left.** `ThemedPanel` centred any row that didn't fill its width: Data
+  rows at large text, and the status lines on AI Models at every size. It is also always as
+  wide as its screen; the You tab's empty box wasn't.
+- **Not changed:** rules, progress and chart bars, and panels under the floating tab bar.
+- **After an independent review:** the steps progress is inset when Steps is Today's last
+  row, where the corners cut its ends off; tests pin that, and the consent sheet scrolled
+  to its end.
+- **Checked** in the running app: the consent sheet at rest and scrolled to its end, and a
+  route's map, whose Legal link clears the corner.
+- **Not checked:** dragging a row on Today to reorder it. A scripted drag doesn't lift a
+  row, with this change or without it, so it needs a finger (test-plan §7).
+- **WP-159 follow-ups:** "None" shrinks instead of being cut off at large text on a 40 mm
+  watch, and the real-pool check covers Water Lock after Pause and strokes per lap.

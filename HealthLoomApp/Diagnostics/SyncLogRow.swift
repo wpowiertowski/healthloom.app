@@ -21,7 +21,7 @@ struct SyncLogRow: View {
     let entry: SyncLogEntry
 
     // WP-33 follow-on (Shared/ThemedChrome.swift): Yacht club presentation --
-    // rust/gray status dot instead of the green/red SF Symbol, plus the 2 pt
+    // rust/gray status dot instead of the green/red SF Symbol, plus the
     // rust attention bar on errored rows. Copy and identifiers unchanged.
     var body: some View {
         ZStack(alignment: .leading) {

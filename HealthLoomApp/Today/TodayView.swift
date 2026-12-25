@@ -181,8 +181,7 @@ struct TodayView: View {
                             .accessibilityIdentifier("today.add.\(kind.rawValue)")
                         }
                     }
-                    .background(Rectangle().fill(Theme.surface))
-                    .overlay(Rectangle().stroke(Theme.border))
+                    .themedBox(fill: Theme.surface)
                 }
 
                 if syncStatus.freshness == .never {

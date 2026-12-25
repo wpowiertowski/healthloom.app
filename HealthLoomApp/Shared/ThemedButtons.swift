@@ -15,9 +15,8 @@
 // - `ThemedSheet`: a sheet in the app's own chrome -- the themed header,
 //   scrolling content, and its buttons kept at the bottom.
 //
-// Both bars are square, as the panels are (D16's content layer is
-// orthogonal; WP-46 took the 4 pt radius off the panels and this takes it
-// off the buttons). Glass stays on the control layer: the tab bar, the
+// Both bars have the panels' corners (`FittedCorners.box`, WP-163, owner;
+// square before that). Glass stays on the control layer: the tab bar, the
 // header buttons and the coach's input.
 //
 // The primary label's colour pairing was derived for onboarding: rust is
@@ -86,7 +85,7 @@ struct ThemedPrimaryButton: View {
             .foregroundStyle(isActive ? Theme.canvas : Theme.secondary)
             .frame(maxWidth: .infinity)
             .padding(.vertical, barVerticalPadding)
-            .background(Rectangle().fill(isActive ? Theme.accent : Theme.gray))
+            .background(isActive ? Theme.accent : Theme.gray, in: FittedCorners.box)
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
@@ -124,8 +123,7 @@ struct ThemedSecondaryButton: View {
                 .foregroundStyle(isEnabled ? Theme.ink : Theme.secondary)
                 .frame(maxWidth: .infinity)
                 .padding(.vertical, barVerticalPadding)
-                .background(Rectangle().fill(Theme.surface))
-                .overlay(Rectangle().stroke(Theme.border))
+                .themedBox(fill: Theme.surface)
                 .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
@@ -204,6 +202,24 @@ struct ThemedSheet<Content: View, Actions: View>: View {
     }
 
     var body: some View {
+        // The buttons stand below the scroll view, not over it, so its edge
+        // is where a panel is cut off and can close (WP-163).
+        VStack(spacing: 0) {
+            scrollingContent
+            if pinsActions {
+                actionStack
+                    .padding(.horizontal, Theme.Inset.screenGutter)
+                    .padding(.top, 12)
+                    .padding(.bottom, 8)
+            }
+        }
+        .background(Theme.canvas.ignoresSafeArea())
+        .presentationBackground(Theme.canvas)
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier(accessibilityIdentifier)
+    }
+
+    private var scrollingContent: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 0) {
                 ThemedHeader(title: title, topPadding: 24) { EmptyView() }
@@ -219,19 +235,7 @@ struct ThemedSheet<Content: View, Actions: View>: View {
             .padding(.bottom, 20)
         }
         .scrollBounceBehavior(.basedOnSize)
-        .safeAreaInset(edge: .bottom, spacing: 0) {
-            if pinsActions {
-                actionStack
-                    .padding(.horizontal, Theme.Inset.screenGutter)
-                    .padding(.top, 12)
-                    .padding(.bottom, 8)
-                    .background(Theme.canvas)
-            }
-        }
-        .background(Theme.canvas.ignoresSafeArea())
-        .presentationBackground(Theme.canvas)
-        .accessibilityElement(children: .contain)
-        .accessibilityIdentifier(accessibilityIdentifier)
+        .environment(\.closesPanelsAtScrollEdge, pinsActions)
     }
 
     private var actionStack: some View {
@@ -286,11 +290,11 @@ struct ThemedFieldBackground: ViewModifier {
             // Behind the field, so a tap on its text view stays the text
             // view's (a background is hit-tested after the foreground).
             .background {
-                Rectangle().fill(Theme.surface)
+                FittedCorners.box.fill(Theme.surface)
                     .contentShape(Rectangle())
                     .onTapGesture { isFocused = true }
             }
-            .overlay(Rectangle().stroke(Theme.border).allowsHitTesting(false))
+            .overlay(FittedCorners.box.stroke(Theme.border).allowsHitTesting(false))
     }
 }
 

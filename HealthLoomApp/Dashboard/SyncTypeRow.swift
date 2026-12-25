@@ -45,7 +45,7 @@ struct SyncTypeRow: View {
 
     // WP-33 follow-on (Shared/ThemedChrome.swift): Yacht club presentation --
     // `TodayMetricRowView`'s geometry, a rust/gray status dot instead of the
-    // green/red SF Symbol, and the 2 pt rust attention bar on errored rows.
+    // green/red SF Symbol, and the rust attention bar on errored rows.
     // Copy, structure and every accessibility identifier are unchanged.
     var body: some View {
         ZStack(alignment: .leading) {
@@ -106,7 +106,7 @@ struct SyncTypeRow: View {
 
     /// Rust for a healthy row, gray otherwise -- `TodayHeader`'s own
     /// freshness-dot vocabulary. An errored row is additionally marked by the
-    /// 2 pt bar and `Theme.accentDeep` error text, so the state is never
+    /// bar and `Theme.accentDeep` error text, so the state is never
     /// carried by dot color alone. See ThemedChrome.swift's "Status colors".
     private var statusDotColor: Color {
         state?.lastStatus == SyncStatus.ok.rawValue ? Theme.accent : Theme.gray

@@ -18,11 +18,11 @@
 // (`Design/healthloom-final-yachtclub.html`, `Design/HealthLoomTodayView-
 // YachtClub.swift`) as already interpreted by `Today/TodayComponents.swift`:
 // 22 pt gutters and a 12 pt top inset, `Theme.gray` hairline under the
-// header, uppercase tracked section labels (`TODAY`/`COACH`), square
-// `Theme.surface` panels (D16 -- WP-46 dropped the Yacht club 4 pt radius)
-// stroked in `Theme.border` with hairline
-// `Theme.border` row separators (`InstrumentPanel`), the 2 pt rust attention
-// bar for rows needing attention (`TodayMetricRowView`'s `isPriority`), the
+// header, uppercase tracked section labels (`TODAY`/`COACH`),
+// `Theme.surface` panels (rounded, WP-163) stroked in `Theme.border` with hairline
+// `Theme.border` row separators (`InstrumentPanel`), the rust attention
+// bar on failed rows (`ThemedAttentionBar`; the mockup's was on Today's Heart
+// row, where it said nothing, WP-163), the
 // rust-tint callout panel (`CoachPanel`), 6 pt status dots (`TodayHeader`).
 //
 // WP-40 / D16 retypes all of it: sizes come from `Theme.Step`'s 1.25 ladder,
@@ -35,7 +35,7 @@
 // its only functional color (Theme.swift) -- so the system status colors
 // these screens used are re-mapped rather than kept: OK/fresh -> a rust dot
 // (as `TodayHeader` already does for sync freshness), idle/never -> a
-// `Theme.gray` dot, and *error* -> the 2 pt rust bar plus `Theme.accentDeep`
+// `Theme.gray` dot, and *error* -> the rust bar plus `Theme.accentDeep`
 // text, which is how the design already marks a row that wants attention.
 // Badge strings are unchanged -- `DashboardUITests` asserts on their exact
 // labels ("Not in Apple Health", "Clinical · excluded from AI").
@@ -265,16 +265,18 @@ struct ThemedSectionHeader: View {
     }
 }
 
-/// `InstrumentPanel`'s surface panel: square (D16's content layer), `Theme.border` stroke,
+/// `InstrumentPanel`'s surface panel: `ThemedBox`'s corners and hairline,
 /// hairline-separated rows. Callers lay rows out in a `VStack(spacing: 0)`
 /// and put `ThemedRowDivider()` between them.
 struct ThemedPanel<Content: View>: View {
     @ViewBuilder var content: Content
 
     var body: some View {
-        VStack(spacing: 0) { content }
-            .background(Rectangle().fill(Theme.surface))
-            .overlay(Rectangle().stroke(Theme.border))
+        // A row that doesn't fill the width starts where the others do, and
+        // doesn't make its panel narrower than the rest.
+        VStack(alignment: .leading, spacing: 0) { content }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .modifier(ThemedPanelBox())
     }
 }
 
@@ -304,8 +306,7 @@ struct ThemedCallout: View {
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(16)
-        .background(Rectangle().fill(Theme.accentTint))
-        .overlay(Rectangle().stroke(Theme.border))
+        .themedBox(fill: Theme.accentTint)
         .accessibilityElement(children: .combine)
         .accessibilityIdentifier(accessibilityIdentifier ?? "")
     }
@@ -339,8 +340,8 @@ struct ThemedBadge: View {
 
     var body: some View {
         // WP-46: the locked mockup's `.badge` -- an instrument reading, so
-        // mono silkscreen (uppercase, tracked, micro step) in a square
-        // hairline box; D16's content layer has no rounded corners.
+        // mono silkscreen (uppercase, tracked, micro step) in a
+        // hairline box.
         // `SilkscreenText` keeps the spoken label as written ("Not in Apple
         // Health"), which `DashboardUITests` asserts.
         SilkscreenText(text)
@@ -349,14 +350,16 @@ struct ThemedBadge: View {
             .foregroundStyle(style == .accent ? Theme.accentDeep : Theme.secondary)
             .padding(.horizontal, 7)
             .padding(.vertical, 4)
-            .background(Rectangle().fill(style == .accent ? Theme.accentTint : Color.clear))
-            .overlay(Rectangle().stroke(style == .accent ? Theme.accent : Theme.border))
+            .themedBox(
+                fill: style == .accent ? Theme.accentTint : .clear,
+                stroke: style == .accent ? Theme.accent : Theme.border
+            )
             .accessibilityIdentifier(accessibilityIdentifier ?? "")
     }
 }
 
 /// Error text in `Theme.accentDeep`. Rows that use this should also show the
-/// 2 pt rust bar (`ThemedAttentionBar`) so the state is not carried by color
+/// rust bar (`ThemedAttentionBar`) so the state is not carried by color
 /// alone -- an accessibility requirement the previous red text didn't meet
 /// either, and one WP-37's audit should confirm.
 struct ThemedErrorText: View {
@@ -373,10 +376,13 @@ struct ThemedErrorText: View {
     }
 }
 
-/// `TodayMetricRowView`'s `isPriority` bar, as a reusable leading marker.
+/// Marks a failed row, beside its text. It stands in the row's margin, clear
+/// of the panel's rounded corners, which would cut it at the panel's edge.
 struct ThemedAttentionBar: View {
     var body: some View {
-        Rectangle().fill(Theme.accent).frame(width: 2).frame(maxHeight: .infinity)
+        Capsule().fill(Theme.accent).frame(width: 3).frame(maxHeight: .infinity)
+            .padding(.vertical, 13)
+            .padding(.leading, 6)
             .accessibilityHidden(true)
     }
 }

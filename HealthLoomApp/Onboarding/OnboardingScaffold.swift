@@ -21,10 +21,9 @@
 // `Today/TodayComponents.swift`: 22 pt horizontal gutters and a 12 pt top
 // inset (`TodayView`), the rust-square + "healthloom" brand mark
 // (`TodayHeader`), `Theme.gray` hairline rules under the header, uppercase
-// 11 pt tracked section labels (`TODAY`/`COACH`), square `Theme.surface`
-// panels (D16; WP-46 dropped the 4 pt radius) stroked in `Theme.border`
-// (`InstrumentPanel`/`CoachPanel`), the
-// 2 pt rust attention bar (`TodayMetricRowView`'s `isPriority`), and
+// 11 pt tracked section labels (`TODAY`/`COACH`), rounded `Theme.surface`
+// panels (D16; corners as in `ThemedBox`, WP-163) stroked in `Theme.border`
+// (`InstrumentPanel`/`CoachPanel`), and
 // Helvetica via `Theme.font(_:_:relativeTo:)` so Dynamic Type still scales
 // (D12 deviation (a)). Left alignment throughout matches the mockup, which
 // is left-aligned everywhere and never centers body copy.
@@ -223,8 +222,7 @@ struct OnboardingErrorPanel: View {
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(16)
-        .background(Rectangle().fill(Theme.accentTint))
-        .overlay(Rectangle().stroke(Theme.border))
+        .themedBox(fill: Theme.accentTint)
         .accessibilityElement(children: .combine)
         .accessibilityIdentifier(accessibilityIdentifier)
     }

@@ -44,7 +44,7 @@ struct SwimSetup: View {
                 }
                 .accessibilityIdentifier("swim.pool")
                 wheel("Target", selection: target) {
-                    Text("None").tag(0.0)
+                    Text("None").minimumScaleFactor(0.6).tag(0.0)
                     ForEach(PoolSwim.targets, id: \.self) { option($0) }
                 }
                 .accessibilityIdentifier("swim.target")

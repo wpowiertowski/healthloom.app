@@ -274,6 +274,7 @@ targets:
       # The one definition of the design tokens, shared with the iPhone app.
       - path: HealthLoomApp/Today/Theme.swift
       - path: HealthLoomApp/Shared/SilkscreenText.swift
+      - path: HealthLoomApp/Shared/FittedCorners.swift
       - path: HealthLoomApp/Resources/Fonts
       # Same icon: the .icon bundle already carries the watch's circle.
       - path: HealthLoomApp/AppIcons/AppIcon.icon

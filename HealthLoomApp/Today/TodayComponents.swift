@@ -361,82 +361,79 @@ struct SignalIndex: View {
 struct TodayMetricRowView: View {
     let metric: TodayMetricDisplay
     var editing = false
+    /// The panel's last row, whose bottom edge runs into its corners.
+    var isLast = false
     var onRemove: (() -> Void)?
 
     var body: some View {
-        ZStack(alignment: .leading) {
-            if metric.isPriority {
-                Rectangle().fill(Theme.accent).frame(width: 2).frame(maxHeight: .infinity)
-            }
-            HStack(alignment: .top) {
-                if editing, let onRemove {
-                    // Explicit remove affordance: deterministic for the UI
-                    // test, one obvious VoiceOver action. Drag-reorder
-                    // handles come from the panel's reorderable-content.
-                    Button(action: onRemove) {
-                        Image(systemName: "minus.circle")
-                            .font(.system(size: 16, weight: .light))
-                            .foregroundStyle(Theme.accent)
-                            // 44pt touch target: the glyph alone is too
-                            // small to tap (and to audit cleanly).
-                            .padding(14)
-                            .contentShape(Rectangle())
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityLabel("Remove \(metric.name)")
-                    .accessibilityIdentifier("today.remove.\(metric.kind.rawValue)")
+        HStack(alignment: .top) {
+            if editing, let onRemove {
+                // Explicit remove affordance: deterministic for the UI
+                // test, one obvious VoiceOver action. Drag-reorder
+                // handles come from the panel's reorderable-content.
+                Button(action: onRemove) {
+                    Image(systemName: "minus.circle")
+                        .font(.system(size: 16, weight: .light))
+                        .foregroundStyle(Theme.accent)
+                        // 44pt touch target: the glyph alone is too
+                        // small to tap (and to audit cleanly).
+                        .padding(14)
+                        .contentShape(Rectangle())
                 }
-                // WP-37 Dynamic-Type audit: name+value share the top line
-                // while the sub spans full width below. At AX sizes the
-                // old side-by-side columns squeezed subs into "…"
-                // (information loss); full-width subs wrap instead — rows
-                // grow taller, text never clips.
-                VStack(alignment: .leading, spacing: 3) {
-                    // Center-aligned (not firstTextBaseline): baseline
-                    // stacks truncate overlong text instead of wrapping it.
-                    HStack(alignment: .center) {
-                        Text(metric.name)
-                            .font(Theme.font(Theme.Step.body, .medium, relativeTo: .subheadline))
-                            .foregroundStyle(Theme.ink)
-                            // Ideal height (all lines): HStack compression
-                            // truncates instead of wrapping without it.
-                            .fixedSize(horizontal: false, vertical: true)
-                        Spacer()
-                        // Numbers never compress or wrap (a clipped value
-                        // is data loss); the name wraps instead — readable
-                        // at any size.
-                        HStack(alignment: .firstTextBaseline, spacing: 3) {
-                            Text(metric.value ?? "\u{2014}")
-                                .font(Theme.font(Theme.Step.value, .regular, relativeTo: .title3))
-                                .foregroundStyle(metric.value == nil ? Theme.tertiary : Theme.ink)
-                                .monospacedDigit()
-                            if let unit = metric.unit {
-                                // D16.3: a unit is read off an instrument,
-                                // not spoken — mono, like the sub below.
-                                Text(unit)
-                                    .font(Theme.mono(Theme.Step.micro, .regular, relativeTo: .caption))
-                                    .foregroundStyle(Theme.tertiary)
-                            }
-                        }
-                        .fixedSize(horizontal: true, vertical: false)
-                    }
-                    // Metadata, not prose ("Latest · 10:26", "33% of
-                    // 10,000 goal") — mono silkscreen, as the locked mockup
-                    // sets it: uppercase, tracked, one step down (micro).
-                    // WP-40 kept these sentence case at the caption step for
-                    // fear long subs would shout; the smaller step is what
-                    // keeps them quiet, and the owner asked for the mockup's
-                    // detailing (WP-46). `SilkscreenText`, not `.textCase`,
-                    // so it is still spoken as written.
-                    SilkscreenText(metric.sub)
-                        .font(Theme.mono(Theme.Step.micro, .regular, relativeTo: .caption2))
-                        .tracking(0.5)
-                        .foregroundStyle(Theme.tertiary)
+                .buttonStyle(.plain)
+                .accessibilityLabel("Remove \(metric.name)")
+                .accessibilityIdentifier("today.remove.\(metric.kind.rawValue)")
+            }
+            // WP-37 Dynamic-Type audit: name+value share the top line
+            // while the sub spans full width below. At AX sizes the
+            // old side-by-side columns squeezed subs into "…"
+            // (information loss); full-width subs wrap instead — rows
+            // grow taller, text never clips.
+            VStack(alignment: .leading, spacing: 3) {
+                // Center-aligned (not firstTextBaseline): baseline
+                // stacks truncate overlong text instead of wrapping it.
+                HStack(alignment: .center) {
+                    Text(metric.name)
+                        .font(Theme.font(Theme.Step.body, .medium, relativeTo: .subheadline))
+                        .foregroundStyle(Theme.ink)
+                        // Ideal height (all lines): HStack compression
+                        // truncates instead of wrapping without it.
                         .fixedSize(horizontal: false, vertical: true)
+                    Spacer()
+                    // Numbers never compress or wrap (a clipped value
+                    // is data loss); the name wraps instead — readable
+                    // at any size.
+                    HStack(alignment: .firstTextBaseline, spacing: 3) {
+                        Text(metric.value ?? "\u{2014}")
+                            .font(Theme.font(Theme.Step.value, .regular, relativeTo: .title3))
+                            .foregroundStyle(metric.value == nil ? Theme.tertiary : Theme.ink)
+                            .monospacedDigit()
+                        if let unit = metric.unit {
+                            // D16.3: a unit is read off an instrument,
+                            // not spoken — mono, like the sub below.
+                            Text(unit)
+                                .font(Theme.mono(Theme.Step.micro, .regular, relativeTo: .caption))
+                                .foregroundStyle(Theme.tertiary)
+                        }
+                    }
+                    .fixedSize(horizontal: true, vertical: false)
                 }
+                // Metadata, not prose ("Latest · 10:26", "33% of
+                // 10,000 goal") — mono silkscreen, as the locked mockup
+                // sets it: uppercase, tracked, one step down (micro).
+                // WP-40 kept these sentence case at the caption step for
+                // fear long subs would shout; the smaller step is what
+                // keeps them quiet, and the owner asked for the mockup's
+                // detailing (WP-46). `SilkscreenText`, not `.textCase`,
+                // so it is still spoken as written.
+                SilkscreenText(metric.sub)
+                    .font(Theme.mono(Theme.Step.micro, .regular, relativeTo: .caption2))
+                    .tracking(0.5)
+                    .foregroundStyle(Theme.tertiary)
+                    .fixedSize(horizontal: false, vertical: true)
             }
-            .padding(.horizontal, 16).padding(.vertical, 14)
         }
+        .padding(.horizontal, 16).padding(.vertical, 14)
         .overlay(alignment: .bottom) {
             if let progress = metric.progress {
                 // Flat field on a full-bleed `border` track (the mockup's
@@ -450,6 +447,8 @@ struct TodayMetricRowView: View {
                     }
                 }
                 .frame(height: 2)
+                // The corners would cut both ends off.
+                .padding(.horizontal, isLast ? 16 : 0)
                 .accessibilityHidden(true)
             }
         }
@@ -481,15 +480,14 @@ struct InstrumentPanel: View {
                     if metric.id != metrics.first?.id {
                         Rectangle().fill(Theme.border).frame(height: 1)
                     }
-                    TodayMetricRowView(metric: metric, editing: editing) {
+                    TodayMetricRowView(metric: metric, editing: editing, isLast: metric.id == metrics.last?.id) {
                         onRemove?(metric.kind)
                     }
                 }
             }
             .reorderable()
         }
-        .background(Rectangle().fill(Theme.surface))
-        .overlay(Rectangle().stroke(editing ? Theme.accent : Theme.border))
+        .themedBox(fill: Theme.surface, stroke: editing ? Theme.accent : Theme.border)
         .reorderContainer(for: TodayMetricDisplay.self, isEnabled: editing) { difference in
             onMove?(difference)
         }
@@ -611,8 +609,7 @@ struct CoachPanel: View {
             }
         }
         .padding(16)
-        .background(Rectangle().fill(Theme.accentTint))
-        .overlay(Rectangle().stroke(Theme.border))
+        .themedBox(fill: Theme.accentTint)
         .accessibilityElement(children: .combine)
         .accessibilityIdentifier("today.coachPanel")
     }

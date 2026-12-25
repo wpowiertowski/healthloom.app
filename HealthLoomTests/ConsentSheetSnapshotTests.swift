@@ -40,6 +40,18 @@ struct ConsentSheetSnapshotTests {
         )
     }
 
+    // catches: the panel still cut where it was before scrolling (WP-163).
+    @Test("an AI tier's consent, scrolled to its end: the panel is whole")
+    func tierConsentScrolled() {
+        SnapshotAssert.assertHosted(
+            TierConsentSheet(tier: .privateCloudCompute, onAccept: {}, onDecline: {}).frame(height: 844),
+            named: "tierConsentScrolled-light-XL",
+            colorScheme: .light,
+            sizeCategory: .extraExtraLarge,
+            scrolledToEnd: true
+        )
+    }
+
     @Test("the Google disclosure: Agree after the text")
     func googleDisclosure() {
         assertSheet(
