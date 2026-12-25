@@ -10800,3 +10800,18 @@ The owner's spec: "a kite-/foil-surfing exercise ... should display time, distan
 - **Not checked:** the simulator reports no speed of its own, so the current speed there came
   from positions and top speed stayed empty. Both need a real watch, as does the energy a
   real session burns.
+
+## WP-165 — The coach's facts on one box
+
+The owner, on the TestFlight build with WP-163: the You tab "is incorrectly rounding corners
+of a group of boxes". Each fact was a panel of its own with no gap between them, which read
+as one box while panels were square. They are rows of one panel now (`ProfileFactsPanel`),
+as every other list already was.
+
+- **Why it was missed:** WP-163's look at the You tab had a profile without facts. The new
+  picture test has three, and the tab was looked at with the `-UITestYouTab` facts.
+- **Along with it** (independent review): a fact's badge goes under its date
+  where both don't fit beside the switch, instead of being cut off; the run goals on the
+  Coach tab and the temporary-data notice no longer sit against the header's line.
+- **Checked for the same thing elsewhere:** no other list puts panels in a loop without a
+  header or a gap between them, and Settings was looked at from top to bottom.

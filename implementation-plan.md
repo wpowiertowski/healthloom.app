@@ -926,7 +926,7 @@ full-width "Use for AI replies" toggle row below — so six facts read as twelve
 the same control label was printed six times.
 
 **Steps:**
-1. One card per fact, no internal divider. Fact text, then a single line carrying
+1. One card per fact, no internal divider (since WP-165, one row per fact on one box). Fact text, then a single line carrying
    metadata and both controls.
 2. Per-row control label removed (D16.4); stated once under the section header as
    "Switch a fact off to stop the coach using it in replies", kept as the toggle's
@@ -1249,7 +1249,7 @@ working notes). Landed as one native GitHub stack, bottom first:
 - **WP-96 — Lows and nits (F9, F11, N1–N4).** Background modes match use; portrait only;
   icon-picker stale-name fix; version 1.0.0.
 
-## iPhone Duo and Apple Watch (WP-147 – WP-164) — draft plan
+## iPhone Duo and Apple Watch (WP-147 – WP-165) — draft plan
 
 WP-146 is this plan. Two additions, the Duo first (owner, 2026-12-20). The owner has no
 Duo, so every Duo check runs in Simulator, driven by the agent. Watch work is checked in
@@ -1456,6 +1456,10 @@ distance and speed (from gps track), heart rate and calories".
   distance setting (owner, 2026-12-24).
 - Also shown, for density: top speed, average speed, average heart rate.
 
+#### WP-165 · The coach's facts on one box
+iPhone. Reported by the owner (2026-12-24) after WP-163 reached TestFlight: on the You tab
+every fact had rounded corners of its own. They are rows of one panel now.
+
 ### Open questions (decide before the affected WP)
 1. D18: glass capsule kept and made pose-aware, or system `TabView`? (WP-148)
 2. Runtimes: when to install, and when to bump the runner image. (WP-147, WP-155)
@@ -1482,7 +1486,7 @@ P2  WP-19..26  on-device coach + transparency ......... private AI
 P3  WP-27..32  PCC/Claude/Gemini tiers, consent, evals  model choice
 P4  WP-33..39  Yacht club UI, insights, wipe, launch .. polish
 P5  WP-40      Concrete Glass design system ........... Bill x Liquid Glass
-P5  WP-41      You tab density ......................... one card per fact
+P5  WP-41      You tab density ......................... one row per fact
 P5  WP-42      Name the readiness signals ............. count -> nouns
 P5  WP-43      Readiness bars show magnitude ........... presence -> subscore
 P5  WP-44      HRV on the Today panel .................. hidden when absent

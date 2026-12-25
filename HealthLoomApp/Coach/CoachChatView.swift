@@ -102,6 +102,7 @@ struct CoachChatView: View {
                 }
                 if !viewModel.runGoalsText.isEmpty {
                     RunGoalsPanel(goals: viewModel.runGoalsText) { viewModel.clearRunGoals() }
+                        .padding(.top, 12)
                         .padding(.bottom, 8)
                 }
                 CoachTurnList(viewModel: viewModel)
