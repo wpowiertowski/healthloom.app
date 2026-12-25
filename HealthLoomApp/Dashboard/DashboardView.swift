@@ -99,6 +99,7 @@ struct DashboardView: View {
             .disabled(isSyncing)
         } content: {
             ephemeralStoreWarning
+                .padding(.top, 18)
             googleConnectPanel
             freshnessHeader
                 .padding(.top, 18)
