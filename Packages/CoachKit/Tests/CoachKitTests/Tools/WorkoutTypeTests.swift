@@ -26,4 +26,14 @@ struct WorkoutTypeTests {
         #expect(WorkoutType.matches(title: "Ride", words: WorkoutType.words("Cycling") ?? []))
         #expect(!WorkoutType.matches(title: "Core Training", words: WorkoutType.words("Strength Training") ?? []))
     }
+
+    // catches (WP-164): "how was my kite session" finding nothing, or every
+    // workout.
+    @Test(arguments: ["kite", "kiting", "foil", "kite surfing", "foiling", "Kitesurfing", "surfing", "kiteboarding", "wingfoiling", "hydrofoil"])
+    func kiteAndFoilAreFound(type: String) throws {
+        let words = try #require(WorkoutType.words(type))
+        #expect(WorkoutType.matches(title: "Kite / Foil", words: words))
+        #expect(WorkoutType.matches(title: "Surfing", words: words))
+        #expect(!WorkoutType.matches(title: "Swim", words: words))
+    }
 }

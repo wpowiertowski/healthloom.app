@@ -83,7 +83,8 @@ final class ActivitiesProvider {
             // as the conflict resolver does.
             let externalID = MappedMetadata.externalID(in: workout.metadata)
             let isAppleWatch = ProductTypeWorkoutSourceClassifier().isAppleWatchWorkout(workout)
-            let kind = Self.kind(workout.workoutActivityType)
+            let gps = GPSFigures(workoutMetadata: workout.metadata)
+            let kind = Self.kind(workout.workoutActivityType, isOwn: Self.isOwn(workout))
             return WorkoutSummary(
                 uuid: workout.uuid,
                 activityName: kind.name,
@@ -93,13 +94,14 @@ final class ActivitiesProvider {
                 sourceName: workout.sourceRevision.source.name,
                 externalID: externalID,
                 isAppleWatch: isAppleWatch,
-                distanceMeters: Self.distanceMeters(workout),
+                distanceMeters: gps?.distance ?? Self.distanceMeters(workout),
                 averageHeartRate: workout.statistics(for: HKQuantityType(.heartRate))?
                     .averageQuantity()?
                     .doubleValue(for: .count().unitDivided(by: .minute())),
                 swimLocation: Self.swimLocation(workout),
                 runGoals: RunGoals(workoutMetadata: workout.metadata),
                 strengthSets: StrengthSets(workoutMetadata: workout.metadata),
+                topSpeed: gps?.topSpeed,
                 isWalk: workout.workoutActivityType == .walking
             )
         }
@@ -109,12 +111,15 @@ final class ActivitiesProvider {
     /// (TypeMapper's WP-12 table) plus a generic default -- deliberately not
     /// an exhaustive ~80-case `HKWorkoutActivityType` catalog. Name and
     /// family come from ONE switch so they can't disagree.
-    private static func kind(_ type: HKWorkoutActivityType) -> (name: String, family: ActivityFamily) {
+    private static func kind(_ type: HKWorkoutActivityType, isOwn: Bool) -> (name: String, family: ActivityFamily) {
         switch type {
         case .running: return ("Run", .onFoot)
         case .walking: return ("Walk", .onFoot)
         case .hiking: return ("Hike", .onFoot)
         case .swimming: return ("Swim", .water)
+        // HealthKit has one type for every surfing sport; HealthLoom's watch
+        // app records only these two (WP-164).
+        case .surfingSports: return (isOwn ? "Kite / Foil" : "Surfing", .surfing)
         case .cycling: return ("Ride", .endurance)
         case .rowing: return ("Rowing", .endurance)
         case .elliptical: return ("Elliptical", .endurance)
@@ -125,6 +130,12 @@ final class ActivitiesProvider {
         case .coreTraining: return ("Core Training", .training)
         default: return ("Workout", .training)
         }
+    }
+
+    /// Recorded by HealthLoom's watch app, whose bundle ID extends this app's.
+    private static func isOwn(_ workout: HKWorkout) -> Bool {
+        guard let ownID = Bundle.main.bundleIdentifier else { return false }
+        return workout.sourceRevision.source.bundleIdentifier.hasPrefix(ownID)
     }
 
     /// The workout's own recorded distance, whichever distance type it

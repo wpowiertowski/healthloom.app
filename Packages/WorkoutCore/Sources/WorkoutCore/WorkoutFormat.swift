@@ -44,6 +44,12 @@ nonisolated public enum WorkoutFormat {
         return elapsed((unit.meters / speed).rounded(), locale: locale)
     }
 
+    /// Speed in the user's unit, "24.3".
+    public static func speed(metersPerSecond speed: Double?, unit: DistanceUnit, locale: Locale = .current) -> String {
+        guard let speed else { return noReading }
+        return number(speed * 3600 / unit.meters, fractionDigits: 1, locale: locale)
+    }
+
     /// Time per 100 metres or yards, "1:52".
     public static func swimPace(metersPerSecond speed: Double?, unit: PoolDistanceUnit, locale: Locale = .current) -> String {
         guard let speed, speed > 0 else { return noReading }
@@ -63,6 +69,12 @@ nonisolated public enum WorkoutFormat {
     static let slowestSpeed = 0.5
     /// Shown where there is no reading.
     public static let noReading = "--"
+
+    /// What VoiceOver says for a figure: words for the dash, and no unit then.
+    public static func spoken(_ value: String, unit: String?) -> String {
+        guard value != noReading else { return "No reading" }
+        return [value, unit].compactMap(\.self).joined(separator: " ")
+    }
 
     private static func number(_ value: Double, fractionDigits: Int, locale: Locale) -> String {
         value.formatted(.number.precision(.fractionLength(fractionDigits)).locale(locale))

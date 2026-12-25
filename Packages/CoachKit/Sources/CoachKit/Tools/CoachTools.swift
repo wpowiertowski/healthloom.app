@@ -60,7 +60,7 @@ public enum CoachTools {
         ("getSteps", "daily steps"),
         ("getRecentSleep", "sleep times and stages"),
         ("getWorkouts", "your workout list, with exercises and sets (for one type of workout, each one's measurement averages such as heart rate, pace and cadence)"),
-        ("getWorkoutDetail", "workout details such as heart rate, pace, distance, exercises and sets"),
+        ("getWorkoutDetail", "workout details such as heart rate, pace, speed, distance, exercises and sets"),
         ("getVitals", "resting heart rate and heart rate variability"),
         ("runGoals", "the run goals you set with the coach"),
     ]

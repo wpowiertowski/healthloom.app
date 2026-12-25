@@ -1249,7 +1249,7 @@ working notes). Landed as one native GitHub stack, bottom first:
 - **WP-96 — Lows and nits (F9, F11, N1–N4).** Background modes match use; portrait only;
   icon-picker stale-name fix; version 1.0.0.
 
-## iPhone Duo and Apple Watch (WP-147 – WP-163) — draft plan
+## iPhone Duo and Apple Watch (WP-147 – WP-164) — draft plan
 
 WP-146 is this plan. Two additions, the Duo first (owner, 2026-12-20). The owner has no
 Duo, so every Duo check runs in Simulator, driven by the agent. Watch work is checked in
@@ -1347,7 +1347,8 @@ per pose, and a Duo destination in CI once the runner has the runtime.
 
 ### Track B — Apple Watch companion
 
-**Sports (owner):** running, strength training, swimming.
+**Sports (owner):** running, strength training, swimming; kite and foil surfing
+(2026-12-24).
 
 **What each workout screen shows (owner, 2026-12-20):**
 - *Running:* time, distance, pace and cadence, with pace and cadence shown against goals
@@ -1356,6 +1357,8 @@ per pose, and a Duo destination in CI once the runner has the runtime.
   tap each (the owner's words were "reps and sets"; see WP-158).
 - *Swimming (indoor pool):* time, laps, average pace per 100 m, and the predicted time
   to a set distance at the current average.
+- *Kite and foil surfing (2026-12-24):* time, distance and speed from GPS, heart rate and
+  calories.
 
 #### WP-155 · Watch target, build policy and data path (architecture D19)
 *Built first, ahead of Track A (owner, 2026-12-21). Outcome in `progress.md`.*
@@ -1444,6 +1447,15 @@ The owner chose rounded buttons and panels from three options (2026-12-23), and 
 "make sure to also round the bottom of the boxes": a panel longer than its sheet closes
 with its own corners above the buttons. Changes D16, whose content layer was square.
 
+#### WP-164 · Kite and foil surfing
+**Depends on:** WP-161. Asked for by the owner (2026-12-24): "the mode should display time,
+distance and speed (from gps track), heart rate and calories".
+- A surfing-sports workout with its route. HealthKit has no distance for it, so distance and
+  speed are worked out on the watch (`GPSTrack`) and saved as metadata.
+- Time and distance are the prominent figures, and speed is in the unit that goes with the
+  distance setting (owner, 2026-12-24).
+- Also shown, for density: top speed, average speed, average heart rate.
+
 ### Open questions (decide before the affected WP)
 1. D18: glass capsule kept and made pose-aware, or system `TabView`? (WP-148)
 2. Runtimes: when to install, and when to bump the runner image. (WP-147, WP-155)
@@ -1523,7 +1535,7 @@ P5  WP-52..   Real-device fixes and polish (progress.md):
       WP-96   App Store lows and nits
 P6  WP-146       Plan: iPhone Duo + Apple Watch ...... draft, open questions
 P6  WP-147..154  iPhone Duo ......................... size classes, poses, fold
-P7  WP-155..163  Apple Watch companion .............. running, strength, swimming
+P7  WP-155..164  Apple Watch companion .............. running, strength, swimming, kiting
 ```
 
 Day-one priorities: **Google OAuth verification** (P-1.4), the **PCC entitlement

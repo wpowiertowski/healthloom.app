@@ -99,7 +99,7 @@ private let t0 = Date(timeIntervalSinceReferenceDate: 800_000_000)
         func resume() {}
         func stop() { report(.stopped(at: t0 + 600)) }
         func discard() {}
-        func save(endedAt end: Date, sets: StrengthSets?) async throws(WorkoutFailure) -> WorkoutSummary {
+        func save(endedAt end: Date, sets: StrengthSets?, gps: GPSFigures?) async throws(WorkoutFailure) -> WorkoutSummary {
             savedSets = sets
             return WorkoutSummary(sport: .strength, duration: 600, averageHeartRate: nil, activeEnergy: nil, distance: nil, sets: sets)
         }

@@ -30,8 +30,10 @@ import SyncKit
 enum ActivityFamily: Hashable, CaseIterable {
     /// Running, walking, hiking.
     case onFoot
-    /// Swimming.
+    /// Swimming, whose distances are in pool lengths' units.
     case water
+    /// Surfing, kiting and foiling.
+    case surfing
     /// Cycling, rowing, elliptical, stair climbing -- sustained cardio.
     case endurance
     /// Strength, yoga, core, HIIT, and anything unrecognized.
@@ -131,6 +133,8 @@ struct WorkoutSummary: Identifiable, Hashable {
     var runGoals: RunGoals? = nil
     /// WP-158: the exercises and sets counted on the watch.
     var strengthSets: StrengthSets? = nil
+    /// WP-164: metres per second, from the watch's GPS.
+    var topSpeed: Double? = nil
     /// HealthKit's type is `.walking` (WP-113's short-walk rule). No
     /// default: a construction site that forgot it would silently turn the
     /// rule off (review F4).
@@ -246,6 +250,8 @@ struct ActivityEntry: Identifiable, Hashable {
     var runGoals: RunGoals? = nil
     /// WP-158: the exercises and sets of a strength session counted on the watch.
     var strengthSets: StrengthSets? = nil
+    /// WP-164: metres per second, from the watch's GPS.
+    var topSpeed: Double? = nil
 
     var duration: TimeInterval { end.timeIntervalSince(start) }
 
@@ -292,6 +298,9 @@ extension ActivityEntry {
         if let distanceMeters, distanceMeters > 0 {
             figures.append(ActivityFigure(label: "Distance", value: ActivityFormat.distance(distanceMeters, units: units, inPool: isSwim)))
         }
+        if let topSpeed {
+            figures.append(ActivityFigure(label: "Top speed", value: ActivityFormat.speed(topSpeed, units: units)))
+        }
         if let strengthSets {
             figures.append(ActivityFigure(label: "Exercises", value: strengthSets.summary))
         }
@@ -334,6 +343,12 @@ enum ActivityFormat {
             let miles = meters / units.distance.meters
             return String(format: miles < 1 ? "%.2f mi" : "%.1f mi", locale: locale, miles)
         }
+    }
+
+    /// "38.2 km/h", "23.7 mph".
+    static func speed(_ metersPerSecond: Double, units: UnitPreferences, locale: Locale = .current) -> String {
+        let value = metersPerSecond * 3600 / units.distance.meters
+        return "\(value.formatted(.number.precision(.fractionLength(1)).locale(locale))) \(units.distance.speedSymbol)"
     }
 
     /// "412 kcal", "1,724 kJ".
@@ -466,7 +481,8 @@ enum ActivityConsolidator {
                 averageHeartRate: workout.averageHeartRate,
                 swimLocation: workout.swimLocation,
                 runGoals: workout.runGoals,
-                strengthSets: workout.strengthSets
+                strengthSets: workout.strengthSets,
+                topSpeed: workout.topSpeed
             )
         }
 

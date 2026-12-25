@@ -10768,3 +10768,35 @@ also round the bottom of the boxes" where the consent sheet's box ran under its 
   row, with this change or without it, so it needs a finger (test-plan §7).
 - **WP-159 follow-ups:** "None" shrinks instead of being cut off at large text on a 40 mm
   watch, and the real-pool check covers Water Lock after Pause and strokes per lap.
+
+## WP-164 — Kite and foil surfing
+
+The owner's spec: "a kite-/foil-surfing exercise ... should display time, distance and speed
+(from gps track), heart rate and calories".
+
+- **On the watch:** time and distance are the prominent ones (owner), a line each, without
+  labels; then speed and heart rate; then energy, top and average speed, average heart rate.
+  All of it fits a 40 mm watch. Units are those chosen in the iPhone app's settings (owner:
+  no knots). Water Lock goes on at the start.
+- **HealthKit** has one type for surfing sports and no distance for it, so `GPSTrack` works
+  distance and speed out from the GPS fixes, which now go to the screen as well as to the
+  route. They do so even if Health won't take the route.
+- **What the tests pin:** the way ridden and not the straight line; floating for half an
+  hour adds nothing; slow drifting still counts; one wrong fix or a pause adds nothing; a gap is
+  bridged; a top speed lasts three fixes.
+- **Saved** as metadata (`GPSFigures`). The Activities tab names the session "Kite / Foil"
+  with its distance and top speed, and the coach finds it by "kite", "foil" or "surfing".
+  The consent sheet's list of workout details now says speed (version 7).
+- **Checked** with sessions on an Ultra 2 simulator moving at 12 m/s across San Francisco
+  Bay: distance, speed and average agreed with it, a pause wasn't counted, and Health held
+  the workout as surfing with its distance and route.
+- **Fixed after an independent review:** the iPhone showed the distance in pool metres
+  ("12,400 m"), so surfing has a family of its own; one wrong fix after a float counted
+  twice the way to it, and a wandering fix added metres while floating; "kiteboarding" and
+  "wingfoiling" found nothing; the Health permission text named only runs.
+- **Left as they are, until a real session shows they matter:** slow dragging (under 1 m/s)
+  is undercounted if the receiver's speed is noisy; after a while under water, one wrong
+  fix can add the way to it once; and in poor reception (50 m) distance reads high.
+- **Not checked:** the simulator reports no speed of its own, so the current speed there came
+  from positions and top speed stayed empty. Both need a real watch, as does the energy a
+  real session burns.

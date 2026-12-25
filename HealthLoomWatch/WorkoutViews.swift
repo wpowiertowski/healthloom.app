@@ -81,6 +81,7 @@ private struct SportPicker: View {
         case .running: start(.running)
         case .strength: start(.strength)
         case .poolSwimming: isSettingUpSwim = true
+        case .kiteFoil: start(.kiteFoil)
         }
     }
 }
@@ -125,12 +126,17 @@ private struct LiveWorkoutView: View {
         // are where Apple's Workout app has them.
         .tabViewStyle(.page(indexDisplayMode: .never))
         // A wet screen taps itself. Water Lock leaves it readable, and the
-        // Digital Crown unlocks it. Once, as the swim starts: on the figures'
+        // Digital Crown unlocks it. Once, as the workout starts: on the figures'
         // page it would lock again after every look at the controls.
-        .onAppear { if live.sport == .poolSwimming { WKInterfaceDevice.current().enableWaterLock() } }
+        .onAppear { if live.sport.isInWater { WKInterfaceDevice.current().enableWaterLock() } }
         .toolbar {
             ToolbarItem(placement: .topBarLeading) {
-                TimeTitle(clock: live.clock)
+                // Kiting has its time among the figures, large.
+                if live.sport == .kiteFoil, page == .figures {
+                    WatchTitle(live.sport.title)
+                } else {
+                    TimeTitle(clock: live.clock)
+                }
             }
         }
     }
@@ -143,6 +149,7 @@ private struct LiveWorkoutView: View {
                 case .running: RunFigures(live: live, date: context.date)
                 case .strength: StrengthFigures(live: live, model: model, date: context.date)
                 case .poolSwimming: SwimFigures(live: live, date: context.date)
+                case .kiteFoil: KiteFigures(live: live, date: context.date)
                 }
             }
             .foregroundStyle(Theme.ink)
@@ -385,6 +392,108 @@ private struct SwimFigures: View {
     }
 }
 
+/// Kite and foil surfing (WP-164). Time and distance are the prominent ones
+/// (owner), each on a line of its own, without a label: neither can be taken
+/// for anything else. They shrink before any other figure goes.
+private struct KiteFigures: View {
+    let live: LiveWorkout
+    let date: Date
+
+    /// Between `Theme.Step.hero` and `.display`, which is too tall for two
+    /// lines: the largest that leaves room for the rest on an Ultra 2, and on
+    /// a 42 mm watch.
+    private static let largest: CGFloat = 38
+    private static let large: CGFloat = 33
+
+    @Environment(\.dynamicTypeSize) private var typeSize
+
+    private var units: UnitPreferences { live.units }
+
+    var body: some View {
+        ViewThatFits(in: .vertical) {
+            figures(prominent: Self.largest)
+            figures(prominent: Self.large)
+            if typeSize <= .xLarge { figures(prominent: Self.large).dynamicTypeSize(.large) }
+            figures(prominent: Theme.Step.hero)
+            ScrollView { figures(prominent: Theme.Step.hero) }
+        }
+    }
+
+    private func figures(prominent size: CGFloat) -> some View {
+        VStack(alignment: .leading, spacing: 2) {
+            ProminentFigure(
+                label: live.clock.isPaused ? "Time, paused" : "Time",
+                value: WorkoutFormat.elapsed(live.clock.elapsed(at: date)), symbol: live.clock.isPaused ? "pause.fill" : nil, size: size
+            )
+            .accessibilityIdentifier("live.time")
+            ProminentFigure(
+                label: "Distance", value: WorkoutFormat.distance(meters: live.distance, unit: units.distance),
+                unit: units.distance.symbol, spokenUnit: units.distance.spokenName, size: size
+            )
+            Hairline()
+            Grid(alignment: .leadingFirstTextBaseline, horizontalSpacing: 8) {
+                GridRow {
+                    Figure(label: "Speed", speed: live.track?.speed.value(at: date), unit: units.distance)
+                    Figure(heartRateOf: live, at: date)
+                }
+            }
+            Grid(alignment: .leadingFirstTextBaseline, horizontalSpacing: 4) {
+                GridRow {
+                    small(
+                        units.energy.symbol, "Active energy", WorkoutFormat.whole(live.activeEnergy.map(units.energy.value)),
+                        spokenUnit: units.energy.spokenName
+                    )
+                    smallSpeed("Top", "Top speed", live.track?.topSpeed)
+                    smallSpeed("Avg", "Average speed", live.averageSpeed)
+                    small("Avg HR", "Average heart rate", WorkoutFormat.whole(live.averageHeartRate))
+                }
+            }
+        }
+    }
+
+    /// In the unit the current speed names.
+    private func smallSpeed(_ label: String, _ spokenLabel: String, _ speed: Double?) -> Figure {
+        small(
+            label, spokenLabel, WorkoutFormat.speed(metersPerSecond: speed, unit: units.distance),
+            spokenUnit: "\(units.distance.spokenName) per hour"
+        )
+    }
+}
+
+/// A figure large enough to need no label on screen.
+private struct ProminentFigure: View {
+    /// What VoiceOver calls it.
+    let label: String
+    let value: String
+    var unit: String?
+    var spokenUnit: String?
+    /// Beside the value; `label` says what it means.
+    var symbol: String?
+    let size: CGFloat
+
+    var body: some View {
+        HStack(alignment: .firstTextBaseline, spacing: 4) {
+            Text(value)
+                .font(Theme.font(size, .medium, relativeTo: .largeTitle))
+                .monospacedDigit()
+            if let unit {
+                Text(unit)
+                    .font(Theme.mono(Theme.Step.caption, relativeTo: .caption))
+                    .foregroundStyle(Theme.secondary)
+            }
+            if let symbol {
+                Image(systemName: symbol)
+                    .font(Theme.font(Theme.Step.lead, relativeTo: .caption))
+            }
+        }
+        .lineLimit(1)
+        .minimumScaleFactor(0.6)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(label)
+        .accessibilityValue(WorkoutFormat.spoken(value, unit: spokenUnit))
+    }
+}
+
 /// The way to the swim's target.
 private struct SwimTrack: View {
     let fraction: Double
@@ -533,11 +642,18 @@ private struct WorkoutSummaryView: View {
                             label: "Distance", value: WorkoutFormat.distance(meters: distance, unit: units.distance),
                             unit: units.distance.symbol, size: Theme.Step.lead
                         )
-                        Figure(
-                            label: "Avg pace",
-                            value: WorkoutFormat.pace(metersPerSecond: summary.averageSpeed, unit: units.distance),
-                            unit: "/\(units.distance.symbol)", size: Theme.Step.lead
-                        )
+                        if summary.sport == .kiteFoil {
+                            Figure(label: "Avg speed", speed: summary.averageSpeed, unit: units.distance, size: Theme.Step.lead)
+                            if let topSpeed = summary.topSpeed {
+                                Figure(label: "Top speed", speed: topSpeed, unit: units.distance, size: Theme.Step.lead)
+                            }
+                        } else {
+                            Figure(
+                                label: "Avg pace",
+                                value: WorkoutFormat.pace(metersPerSecond: summary.averageSpeed, unit: units.distance),
+                                unit: "/\(units.distance.symbol)", size: Theme.Step.lead
+                            )
+                        }
                     }
                     if let sets = summary.sets {
                         Figure(label: "Exercises", value: "\(sets.exercises)", size: Theme.Step.lead)
@@ -657,6 +773,13 @@ private func small(
 }
 
 private extension Figure {
+    init(label: String, spokenLabel: String? = nil, speed: Double?, unit: DistanceUnit, size: CGFloat = Theme.Step.value) {
+        self.init(
+            label: label, spokenLabel: spokenLabel, value: WorkoutFormat.speed(metersPerSecond: speed, unit: unit),
+            unit: unit.speedSymbol, spokenUnit: "\(unit.spokenName) per hour", size: size
+        )
+    }
+
     /// The heart rate with its zone.
     init(heartRateOf live: LiveWorkout, at date: Date, size: CGFloat = Theme.Step.value) {
         let zone = live.heartRateZone(at: date)
@@ -717,8 +840,8 @@ private struct Figure: View {
     }
 
     private var spokenValue: String {
-        guard value != WorkoutFormat.noReading else { return "No reading" }
-        let reading = [value, spokenUnit ?? unit].compactMap(\.self).joined(separator: " ")
+        let reading = WorkoutFormat.spoken(value, unit: spokenUnit ?? unit)
+        guard value != WorkoutFormat.noReading else { return reading }
         return goal.map { "\(reading), goal \($0)" } ?? reading
     }
 }
