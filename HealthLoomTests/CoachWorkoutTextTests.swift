@@ -65,6 +65,16 @@ struct CoachWorkoutTextTests {
 
     static func daysAgo(_ days: Double) -> Date { start.addingTimeInterval(-days * 86_400) }
 
+    // catches (WP-158): sets counted on the watch missing from the Activities
+    // tab's figures and from what the coach reads, or shown for other workouts.
+    @Test func aStrengthSessionNamesItsSets() {
+        var entry = Self.entry("a", "Strength Training")
+        #expect(!entry.figures(units: .metric).contains { $0.label == "Exercises" })
+        entry.strengthSets = StrengthSets(sets: [4, 3])
+        #expect(entry.figures(units: .metric).contains(ActivityFigure(label: "Exercises", value: "2 (4, 3 sets)")))
+        #expect(Self.detail(entry, []).contains("Exercises 2 (4, 3 sets)"))
+    }
+
     // catches (WP-156): the coach unable to say how a run went against its
     // goals, or naming goals for a run that had none.
     @Test func aRunNamesTheGoalsItWasRunAgainst() {

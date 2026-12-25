@@ -129,6 +129,8 @@ struct WorkoutSummary: Identifiable, Hashable {
     var swimLocation: SwimLocation? = nil
     /// WP-156: the coach's goals the watch app showed during it.
     var runGoals: RunGoals? = nil
+    /// WP-158: the exercises and sets counted on the watch.
+    var strengthSets: StrengthSets? = nil
     /// HealthKit's type is `.walking` (WP-113's short-walk rule). No
     /// default: a construction site that forgot it would silently turn the
     /// rule off (review F4).
@@ -242,6 +244,8 @@ struct ActivityEntry: Identifiable, Hashable {
     var swimLocation: SwimLocation? = nil
     /// WP-156: the coach's goals for this run, when it had any.
     var runGoals: RunGoals? = nil
+    /// WP-158: the exercises and sets of a strength session counted on the watch.
+    var strengthSets: StrengthSets? = nil
 
     var duration: TimeInterval { end.timeIntervalSince(start) }
 
@@ -287,6 +291,9 @@ extension ActivityEntry {
         var figures = [ActivityFigure(label: "Duration", value: ActivityFormat.totalDuration(duration))]
         if let distanceMeters, distanceMeters > 0 {
             figures.append(ActivityFigure(label: "Distance", value: ActivityFormat.distance(distanceMeters, units: units, inPool: isSwim)))
+        }
+        if let strengthSets {
+            figures.append(ActivityFigure(label: "Exercises", value: strengthSets.summary))
         }
         if let averageHeartRate, averageHeartRate > 0 {
             figures.append(ActivityFigure(label: "Avg heart rate", value: "\(Int(averageHeartRate.rounded())) bpm"))
@@ -458,7 +465,8 @@ enum ActivityConsolidator {
                 distanceMeters: workout.distanceMeters,
                 averageHeartRate: workout.averageHeartRate,
                 swimLocation: workout.swimLocation,
-                runGoals: workout.runGoals
+                runGoals: workout.runGoals,
+                strengthSets: workout.strengthSets
             )
         }
 

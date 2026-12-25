@@ -35,15 +35,16 @@ import Testing
         #expect(RunGoalsStore(defaults: ephemeral.defaults).goals == nil)
     }
 
-    // catches: a linked run losing its goals between HealthKit's workout and
-    // the entry the coach and the Activities tab read.
-    @Test func anActivityCarriesItsWorkoutsGoals() {
+    // catches: goals, or the sets of a strength session (WP-158), lost between
+    // HealthKit's workout and the entry the coach and the Activities tab read.
+    @Test func anActivityCarriesWhatTheWatchSaved() {
         let goals = RunGoals(pace: nil, cadence: .init(165, 175))
         let workout = WorkoutSummary(
             uuid: UUID(), activityName: "Run", family: .onFoot, start: .now - 900, end: .now, sourceName: "HealthLoom",
-            externalID: nil, isAppleWatch: true, runGoals: goals, isWalk: false
+            externalID: nil, isAppleWatch: true, runGoals: goals, strengthSets: StrengthSets(sets: [4, 3]), isWalk: false
         )
         let entries = ActivityConsolidator.consolidate(workouts: [workout], supplements: [], foldsByCoverage: true)
         #expect(entries.map(\.runGoals) == [goals])
+        #expect(entries.map(\.strengthSets) == [StrengthSets(sets: [4, 3])])
     }
 }

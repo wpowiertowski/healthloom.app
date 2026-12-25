@@ -17,8 +17,8 @@ public protocol WorkoutRecorder: AnyObject {
     func resume()
     /// Stops the workout; `.stopped` follows on the stream.
     func stop()
-    /// Saves the stopped workout to Apple Health.
-    func save(endedAt end: Date) async throws(WorkoutFailure) -> WorkoutSummary
+    /// Saves the stopped workout to Apple Health, with its sets if it has any.
+    func save(endedAt end: Date, sets: StrengthSets?) async throws(WorkoutFailure) -> WorkoutSummary
     /// Ends the session and saves nothing: the workout never got going.
     func discard()
 }
@@ -66,18 +66,24 @@ nonisolated public struct WorkoutSummary: Equatable, Sendable {
     public let activeEnergy: Double?
     /// Metres; nil when the watch recorded none, as for strength.
     public let distance: Double?
+    /// Sets of each exercise of a strength session; nil with none counted.
+    public let sets: StrengthSets?
 
     /// Metres per second; nil when the workout was too short to say.
     public var averageSpeed: Double? {
         WorkoutPace.averageSpeed(distance: distance, duration: duration)
     }
 
-    public init(sport: WorkoutSport, duration: TimeInterval, averageHeartRate: Double?, activeEnergy: Double?, distance: Double?) {
+    public init(
+        sport: WorkoutSport, duration: TimeInterval, averageHeartRate: Double?, activeEnergy: Double?, distance: Double?,
+        sets: StrengthSets? = nil
+    ) {
         self.sport = sport
         self.duration = duration
         self.averageHeartRate = averageHeartRate
         self.activeEnergy = activeEnergy
         self.distance = distance
+        self.sets = sets
     }
 }
 

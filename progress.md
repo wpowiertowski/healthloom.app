@@ -10665,3 +10665,40 @@ Asked for by the owner: rounded "so that it matches the rounding on the watch ca
 - **Never rounder than the case:** the case's radius (54 pt on an Ultra 2, 50 on 46 mm, 44 on
   42 mm, 28 on a 40 mm SE) comes from the system. It limits only tall buttons on the SE.
 - **Checked** on Ultra 2, 42 mm and 40 mm simulators.
+
+## WP-158 — Strength: reps and sets by tapping
+
+The owner's spec: "time, heart rate, and have ability to easily click (increment) current
+reps and sets".
+
+- **Two large counters.** A tap on Reps adds one. A tap on Sets finishes the set: its reps
+  are logged, the next starts at zero, and the rest timer runs until its first rep. Holding
+  either takes one back; taking back a set gives its reps back too. Each tap is felt.
+- **Around them:** time, heart rate with zone, rest, total reps, average heart rate, energy.
+  42 mm and 40 mm watches leave out the last row and keep the counters large.
+- **A set still being counted is saved.** People end after the last rep, not after a tap on
+  Sets. Sets can be counted without counting reps.
+- **Saved** as metadata on the workout (`StrengthSets`). The iPhone's activity detail shows
+  "Sets 3 (8, 8, 6 reps)", and the coach reads the same figure.
+- **`WorkoutModel.Phase.saving`** now holds the workout as it ended, so the sets reach the
+  recorder however it ended.
+- **Checked** with a real strength session on an Ultra 2 simulator: taps and holds counted
+  right, and the reps of both sets, the second never closed, were in Health's database.
+- **Review fixes** (independent review of the first commit):
+  - Rest is counted from the last finished set, so taking back a mistaken second tap on
+    Sets goes on resting instead of showing a dash.
+  - The cloud consent sheet names sets and reps, because the coach's workout tools send
+    them. `TierConsentCopy.version` is 6, so the app asks again.
+  - The summary shows sets only if they were saved with the workout.
+  - Holding a counter at 0 no longer feels like something was taken back.
+  - Tests pin a pause not counting as rest, reps counted before a set is taken back, and
+    the metadata key. `ActivitiesProvider`'s one line that reads the metadata has no test:
+    HealthKit gives tests no way to make a finished workout that isn't deprecated.
+- **Sets and exercises, not reps and sets** (owner, 2026-12-24: they count reps in their
+  head, tap after each set, and tap the other counter when moving from bench press to
+  squats). The first counter is Sets; the second shows which exercise it is, from 1, and
+  starts the sets at zero. The timer runs from the last set and doesn't stop, since the
+  watch can't tell when the next one begins. Saved as "4,3" under
+  `app.healthloom.strength.sets`; an exercise without sets is left out. This replaces what
+  the notes above say about reps. The consent sheet says "exercises and sets"; its version
+  stays 6, which hasn't shipped.

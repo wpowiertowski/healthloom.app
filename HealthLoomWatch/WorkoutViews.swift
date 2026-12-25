@@ -29,8 +29,8 @@ struct WorkoutRootView: View {
             WorkoutProgress(status: "Starting").watchTitle(sport.title)
         case .active(let live):
             LiveWorkoutView(live: live, model: model)
-        case .saving(let sport):
-            WorkoutProgress(status: "Saving").watchTitle(sport.title)
+        case .saving(let live):
+            WorkoutProgress(status: "Saving").watchTitle(live.sport.title)
         case .finished(let summary, let units):
             WorkoutSummaryView(summary: summary, units: units, done: model.done)
                 .watchTitle("\(summary.sport.title) saved")
@@ -88,10 +88,7 @@ private struct LiveWorkoutView: View {
         .tabViewStyle(.page(indexDisplayMode: .never))
         .toolbar {
             ToolbarItem(placement: .topBarLeading) {
-                switch live.sport {
-                case .running: RunTimeTitle(clock: live.clock)
-                case .strength: WatchTitle(live.clock.isPaused ? "Paused" : live.sport.title)
-                }
+                TimeTitle(clock: live.clock)
             }
         }
     }
@@ -102,7 +99,7 @@ private struct LiveWorkoutView: View {
             Group {
                 switch live.sport {
                 case .running: RunFigures(live: live, date: context.date)
-                case .strength: StrengthFigures(live: live, date: context.date)
+                case .strength: StrengthFigures(live: live, model: model, date: context.date)
                 }
             }
             .foregroundStyle(Theme.ink)
@@ -132,9 +129,9 @@ private struct LiveWorkoutView: View {
     }
 }
 
-/// A run's time, in the title's place on the clock's line: it needs no label,
-/// and the row it frees is what lets all thirteen figures fit.
-private struct RunTimeTitle: View {
+/// The workout's time, in the title's place on the clock's line: it needs no
+/// label, and the row it frees is what lets all of a run's figures fit.
+private struct TimeTitle: View {
     let clock: WorkoutClock
 
     var body: some View {
@@ -271,24 +268,118 @@ private struct RunFigures: View {
     }
 }
 
+/// Strength (WP-158): the two counters fill the screen, to be hit without
+/// looking; what there is to read sits around them. A small watch, or large
+/// text, drops the last row before the counters shrink.
 private struct StrengthFigures: View {
     let live: LiveWorkout
+    let model: WorkoutModel
     let date: Date
 
     private var units: UnitPreferences { live.units }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            Figure(label: "Time", value: WorkoutFormat.elapsed(live.clock.elapsed(at: date)), size: Theme.Step.display)
-                .accessibilityIdentifier("live.time")
-            FigureGrid {
-                Figure(label: "Heart rate", value: WorkoutFormat.whole(live.heartRate(at: date)), unit: "bpm")
-                Figure(
-                    label: "Energy", value: WorkoutFormat.whole(live.activeEnergy.map(units.energy.value)),
-                    unit: units.energy.symbol
+        ViewThatFits(in: .vertical) {
+            figures(withTotals: true)
+            figures(withTotals: false)
+        }
+    }
+
+    private func figures(withTotals: Bool) -> some View {
+        VStack(alignment: .leading, spacing: 5) {
+            Grid(alignment: .leadingFirstTextBaseline, horizontalSpacing: 8) {
+                GridRow {
+                    Figure(
+                        label: "Heart", spokenLabel: "Heart rate", value: WorkoutFormat.whole(live.heartRate(at: date)),
+                        unit: live.heartRateZone(at: date).map { "Z\($0)" }, spokenUnit: "beats per minute"
+                    )
+                    Figure(
+                        label: "Since set", spokenLabel: "Time since the last set",
+                        value: live.sinceLastSet(at: date).map { WorkoutFormat.elapsed($0) } ?? WorkoutFormat.noReading
+                    )
+                }
+            }
+            HStack(spacing: 6) {
+                CounterButton(
+                    label: "Sets", count: live.setLog?.setCount ?? 0, kind: .primary,
+                    hint: "Adds one", add: { model.countSet() }, takeBack: model.uncountSet
                 )
+                .accessibilityIdentifier("strength.sets")
+                CounterButton(
+                    label: "Exercise", count: live.setLog?.exercise ?? 1, first: 1, kind: .secondary,
+                    hint: "Starts the next, its sets at zero", add: model.nextExercise, takeBack: model.previousExercise
+                )
+                .accessibilityIdentifier("strength.exercise")
+            }
+            if withTotals {
+                Grid(alignment: .leadingFirstTextBaseline, horizontalSpacing: 4) {
+                    GridRow {
+                        small("Total sets", "\(live.setLog?.totalSets ?? 0)")
+                        small("Avg HR", WorkoutFormat.whole(live.averageHeartRate))
+                        small(units.energy.symbol, WorkoutFormat.whole(live.activeEnergy.map(units.energy.value)))
+                    }
+                }
             }
         }
+    }
+
+    private func small(_ label: String, _ value: String) -> Figure {
+        Figure(label: label, value: value, size: Theme.Step.body)
+    }
+}
+
+/// Counts up by one with a tap anywhere on it, and back by one when held.
+private struct CounterButton: View {
+    let label: String
+    let count: Int
+    /// Where it starts, and can't be taken back from.
+    var first = 0
+    let kind: WatchBarButton.Kind
+    let hint: String
+    let add: () -> Void
+    let takeBack: () -> Void
+
+    @Environment(\.buttonShape) private var shape
+    @State private var isPressed = false
+
+    var body: some View {
+        VStack(spacing: -2) {
+            Text("\(count)")
+                .font(Theme.font(Theme.Step.display, .medium, relativeTo: .largeTitle))
+                .monospacedDigit()
+                .contentTransition(.numericText())
+                .lineLimit(1)
+                .minimumScaleFactor(0.5)
+            SilkscreenText(label)
+                .font(Theme.mono(Theme.Step.caption, .medium, relativeTo: .caption))
+                .lineLimit(1)
+                .minimumScaleFactor(0.7)
+        }
+        .foregroundStyle(kind == .primary ? Color.black : Theme.ink)
+        .frame(maxWidth: .infinity, minHeight: 76, maxHeight: .infinity)
+        .background(kind == .primary ? Theme.accent : Theme.surface, in: shape)
+        .overlay { if kind == .secondary { shape.strokeBorder(Theme.border) } }
+        .opacity(isPressed ? 0.7 : 1)
+        .contentShape(shape)
+        // Not a `Button`, which would also count the tap that ends a hold.
+        .onTapGesture {
+            add()
+            WKInterfaceDevice.current().play(.click)
+        }
+        .onLongPressGesture(minimumDuration: 0.5) {
+            // Nothing to take back must not feel as if something was.
+            guard count > first else { return }
+            takeBack()
+            WKInterfaceDevice.current().play(.directionDown)
+        } onPressingChanged: { isPressed = $0 }
+        .animation(.snappy(duration: 0.15), value: count)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(label)
+        .accessibilityValue("\(count)")
+        .accessibilityAddTraits(.isButton)
+        .accessibilityHint(hint)
+        .accessibilityAction { add() }
+        .accessibilityAction(named: "Take one back") { takeBack() }
     }
 }
 
@@ -313,6 +404,10 @@ private struct WorkoutSummaryView: View {
                             value: WorkoutFormat.pace(metersPerSecond: summary.averageSpeed, unit: units.distance),
                             unit: "/\(units.distance.symbol)", size: Theme.Step.lead
                         )
+                    }
+                    if let sets = summary.sets {
+                        Figure(label: "Exercises", value: "\(sets.exercises)", size: Theme.Step.lead)
+                        Figure(label: "Sets", value: "\(sets.totalSets)", size: Theme.Step.lead)
                     }
                     if let heartRate = summary.averageHeartRate {
                         Figure(label: "Avg heart", value: WorkoutFormat.whole(heartRate), unit: "bpm", size: Theme.Step.lead)

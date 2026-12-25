@@ -1352,8 +1352,8 @@ per pose, and a Duo destination in CI once the runner has the runtime.
 **What each workout screen shows (owner, 2026-12-20):**
 - *Running:* time, distance, pace and cadence, with pace and cadence shown against goals
   the coach set.
-- *Strength training:* time and heart rate, and reps and sets counted up with one tap
-  each.
+- *Strength training:* time and heart rate, and sets and exercises counted up with one
+  tap each (the owner's words were "reps and sets"; see WP-158).
 - *Swimming (indoor pool):* time, laps, average pace per 100 m, and the predicted time
   to a set distance at the current average.
 
@@ -1376,7 +1376,7 @@ per pose, and a Duo destination in CI once the runner has the runtime.
 - Privacy manifest and Health usage strings for the watch.
 
 #### WP-156 · The coach sets goals and reads them back (CoachKit)
-*Running goals are built (2026-12-22, `progress.md`); the strength read-back comes with WP-158.*
+*Running goals are built (2026-12-22) and the strength read-back with WP-158 (2026-12-23); see `progress.md`.*
 What WP-157 and WP-158 need from the coach, which it can't do today — WP-77 reads a
 workout's figures and series, never its metadata or events:
 - A structured goal for a run (pace and cadence) generated on iPhone, carried by the
@@ -1386,8 +1386,8 @@ workout's figures and series, never its metadata or events:
 - One cadence definition and unit for the goal, the live reading and the coach's own
   figure: the coach reports running cadence as the run's average steps per minute
   (`CoachWorkoutText`), so the live reading converts to that.
-- Readers for what the watch saves with a workout — the run's goals, and strength sets
-  and reps — in `CoachWorkoutText`, with the tool-set ID bumped.
+- Readers for what the watch saves with a workout — the run's goals, and strength
+  exercises and sets — in `CoachWorkoutText`, with the tool-set ID bumped.
 
 #### WP-157 · Running against the coach's goals
 **Depends on:** WP-155, WP-156.
@@ -1402,12 +1402,16 @@ workout's figures and series, never its metadata or events:
   with the finished workout for the coach to read back (WP-156).
 - Without goals (none set, or the phone unreachable) the screen still shows every figure.
 
-#### WP-158 · Strength with one-tap reps and sets
+#### WP-158 · Strength with one-tap sets and exercises
 **Depends on:** WP-155, WP-156.
-- Time and live heart rate; a reps counter and a sets counter, each one large tap to add
-  one. An undo for a mis-tap (Digital Crown or a long press) *(proposal)*.
-- The counts are saved with the workout (as metadata or events — *to confirm* what
-  HealthKit carries for strength in watchOS 27), for the coach to read (WP-156).
+- Time and live heart rate; a sets counter and an exercise counter, each one large tap
+  to add one. The owner counts reps in their head, taps after each set, and taps the
+  other counter to move from bench press to squats, which starts the sets at zero
+  (2026-12-24). Holding either takes one back (instead of the Digital Crown, which turns
+  by itself against a wrist wrap or a kettlebell).
+- A timer runs from the last set (proposed to the owner with the density table).
+- The counts are saved as metadata on the workout (confirmed: HealthKit has no field for
+  them), for the iPhone app and the coach to read.
 
 #### WP-159 · Indoor swimming with a predicted finish
 **Depends on:** WP-155.
@@ -1444,7 +1448,7 @@ otherwise.
    and goals from the morning insight. (WP-156, WP-157)
 5. Swimming: is the target distance typed in before each swim, or set by the coach like
    the running goals? (WP-159)
-6. The *(proposal)* items: undo on the strength counters, Water Lock, WP-160.
+6. The *(proposal)* items: Water Lock, WP-160.
 
 [duo-doc]: https://developer.apple.com/documentation/technologyoverviews/preparing-your-app-for-iphone-duo
 [duo-hig]: https://developer.apple.com/design/human-interface-guidelines/designing-for-iphone-duo

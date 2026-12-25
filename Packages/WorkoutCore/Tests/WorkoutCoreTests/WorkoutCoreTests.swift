@@ -72,6 +72,7 @@ private final class FakeRecorder: WorkoutRecorder {
     var saveFailure: WorkoutFailure?
     private(set) var requests: [String] = []
     private(set) var savedEnd: Date?
+    private(set) var savedSets: StrengthSets?
     private(set) var startedWith: RunGoals?
     private let stream: AsyncStream<WorkoutEvent>
     private let continuation: AsyncStream<WorkoutEvent>.Continuation
@@ -97,8 +98,9 @@ private final class FakeRecorder: WorkoutRecorder {
         report(.stopped(at: t0 + 90))
     }
 
-    func save(endedAt end: Date) async throws(WorkoutFailure) -> WorkoutSummary {
+    func save(endedAt end: Date, sets: StrengthSets?) async throws(WorkoutFailure) -> WorkoutSummary {
         savedEnd = end
+        savedSets = sets
         if let saveFailure { throw saveFailure }
         return summary
     }
@@ -189,9 +191,10 @@ private final class FakeRecorder: WorkoutRecorder {
         let run = await startRun()
         model.done() // only leaves a finished or failed workout
         #expect(live != nil)
+        let ended = live
         model.end()
         model.end()
-        #expect(model.phase == .saving(.running))
+        #expect(ended != nil && model.phase == ended.map { .saving($0) })
         await finish(run)
         #expect(recorder.requests == ["start", "stop"])
         #expect(recorder.savedEnd == t0 + 90)

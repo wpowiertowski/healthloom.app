@@ -135,7 +135,7 @@ final class HealthKitWorkoutRecorder: WorkoutRecorder {
         builder.discardWorkout()
     }
 
-    func save(endedAt end: Date) async throws(WorkoutFailure) -> WorkoutSummary {
+    func save(endedAt end: Date, sets: StrengthSets?) async throws(WorkoutFailure) -> WorkoutSummary {
         guard let recording else { throw .notSaved }
         self.recording = nil
         motion.stop()
@@ -144,8 +144,20 @@ final class HealthKitWorkoutRecorder: WorkoutRecorder {
         defer { recording.session.end() }
         let builder = recording.builder
         route.stop()
+        var savedSets: StrengthSets?
         do {
             try await builder.endCollection(at: end)
+            if let sets {
+                // A failure leaves the builder's metadata as it was, and the
+                // workout is still worth saving. The summary shows only what
+                // was saved.
+                do {
+                    try await builder.addMetadata(sets.workoutMetadata)
+                    savedSets = sets
+                } catch {
+                    Self.log.error("sets not saved with the workout: \(error, privacy: .private)")
+                }
+            }
             if let workout = try await builder.finishWorkout() {
                 await route.save(with: workout)
             } else {
@@ -167,7 +179,8 @@ final class HealthKitWorkoutRecorder: WorkoutRecorder {
             activeEnergy: builder.statistics(for: HKQuantityType(.activeEnergyBurned))?
                 .sumQuantity()?.doubleValue(for: .kilocalorie()),
             distance: builder.statistics(for: HKQuantityType(.distanceWalkingRunning))?
-                .sumQuantity()?.doubleValue(for: .meter())
+                .sumQuantity()?.doubleValue(for: .meter()),
+            sets: savedSets
         )
     }
 }

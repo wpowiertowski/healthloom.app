@@ -99,6 +99,7 @@ final class ActivitiesProvider {
                     .doubleValue(for: .count().unitDivided(by: .minute())),
                 swimLocation: Self.swimLocation(workout),
                 runGoals: RunGoals(workoutMetadata: workout.metadata),
+                strengthSets: StrengthSets(workoutMetadata: workout.metadata),
                 isWalk: workout.workoutActivityType == .walking
             )
         }
