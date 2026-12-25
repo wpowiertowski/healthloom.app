@@ -12,7 +12,7 @@ import WorkoutCore
 
 final class HealthKitWorkoutRecorder: WorkoutRecorder {
     private struct Recording {
-        let sport: WorkoutSport
+        let plan: WorkoutPlan
         let session: HKWorkoutSession
         let builder: HKLiveWorkoutBuilder
     }
@@ -28,6 +28,8 @@ final class HealthKitWorkoutRecorder: WorkoutRecorder {
         HKQuantityType(.runningSpeed),
         HKQuantityType(.runningPower),
         HKQuantityType(.runningStrideLength),
+        HKQuantityType(.distanceSwimming),
+        HKQuantityType(.swimmingStrokeCount),
     ]
 
     private let store = HKHealthStore()
@@ -46,7 +48,7 @@ final class HealthKitWorkoutRecorder: WorkoutRecorder {
         motion = MotionSensors(continuation: continuation)
     }
 
-    func start(_ sport: WorkoutSport, goals: RunGoals?) async throws(WorkoutFailure) -> AsyncStream<WorkoutEvent> {
+    func start(_ plan: WorkoutPlan, goals: RunGoals?) async throws(WorkoutFailure) -> AsyncStream<WorkoutEvent> {
         do {
             try await store.requestAuthorization(toShare: Self.shareTypes, read: Self.readTypes)
         } catch {
@@ -58,12 +60,12 @@ final class HealthKitWorkoutRecorder: WorkoutRecorder {
         }
         // Before the clock starts: on a first run the questions would
         // otherwise cover it, one after the other.
-        if sport == .running {
+        if plan == .running {
             await route.requestAccess()
             await motion.requestAccess()
         }
 
-        let configuration = sport.configuration
+        let configuration = plan.configuration
         let session: HKWorkoutSession
         do {
             session = try HKWorkoutSession(healthStore: store, configuration: configuration)
@@ -73,7 +75,7 @@ final class HealthKitWorkoutRecorder: WorkoutRecorder {
         }
         let builder = session.associatedWorkoutBuilder()
         let dataSource = HKLiveWorkoutDataSource(healthStore: store, workoutConfiguration: configuration)
-        if sport == .running {
+        if plan == .running {
             // Asked for by name: the header doesn't say which running
             // figures a configuration turns on by default.
             // Only those still off: turning one on again would replace the
@@ -97,8 +99,8 @@ final class HealthKitWorkoutRecorder: WorkoutRecorder {
             Self.discard(session, builder)
             throw .couldNotStart
         }
-        recording = Recording(sport: sport, session: session, builder: builder)
-        if sport == .running {
+        recording = Recording(plan: plan, session: session, builder: builder)
+        if plan == .running {
             motion.start(at: start)
             // Refused in Health, a route would fail with every fix.
             if store.authorizationStatus(for: HKSeriesType.workoutRoute()) == .sharingAuthorized {
@@ -171,16 +173,32 @@ final class HealthKitWorkoutRecorder: WorkoutRecorder {
             route.discard()
             throw .notSaved
         }
+        let distance: Double?
+        var progress: SwimProgress?
+        switch recording.plan {
+        case .running:
+            distance = builder.statistics(for: HKQuantityType(.distanceWalkingRunning))?
+                .sumQuantity()?.doubleValue(for: .meter())
+        case .strength:
+            distance = nil
+        case .poolSwim(let swim):
+            // Laps swum before the end: later ones, reported while HealthKit
+            // finishes, aren't saved with the workout. The distance and pace
+            // are theirs, as they were during the swim.
+            let laps = builder.poolLaps.filter { $0.end <= end }
+            progress = SwimProgress(swim, walls: laps.map { builder.elapsedTime(at: $0.end) })
+            distance = nil
+        }
         return WorkoutSummary(
-            sport: recording.sport,
+            sport: recording.plan.sport,
             duration: builder.elapsedTime(at: end),
             averageHeartRate: builder.statistics(for: HKQuantityType(.heartRate))?
                 .averageQuantity()?.doubleValue(for: .beatsPerMinute),
             activeEnergy: builder.statistics(for: HKQuantityType(.activeEnergyBurned))?
                 .sumQuantity()?.doubleValue(for: .kilocalorie()),
-            distance: builder.statistics(for: HKQuantityType(.distanceWalkingRunning))?
-                .sumQuantity()?.doubleValue(for: .meter()),
-            sets: savedSets
+            distance: distance,
+            sets: savedSets,
+            swim: progress
         )
     }
 }
@@ -242,6 +260,10 @@ nonisolated private final class WorkoutEventRelay: NSObject, HKWorkoutSessionDel
                 // Dated by its last sample, which can be seconds old: splits
                 // are timed from it.
                 report(total, in: .meter(), at: statistics.mostRecentQuantityDateInterval()?.end ?? .now) { .distance($0) }
+            case HKQuantityType(.swimmingStrokeCount):
+                // Dated the same way: they count towards the lap they were
+                // swum in.
+                report(total, in: .count(), at: statistics.mostRecentQuantityDateInterval()?.end ?? .now) { .strokes($0) }
             case HKQuantityType(.runningSpeed):
                 report(latest, in: .meter().unitDivided(by: .second())) { .speed($0) }
             case HKQuantityType(.runningPower):
@@ -270,10 +292,15 @@ nonisolated private final class WorkoutEventRelay: NSObject, HKWorkoutSessionDel
         continuation.yield(.reading(reading(quantity.doubleValue(for: unit)), at: date))
     }
 
-    func workoutBuilderDidCollectEvent(_ workoutBuilder: HKLiveWorkoutBuilder) {}
+    func workoutBuilderDidCollectEvent(_ workoutBuilder: HKLiveWorkoutBuilder) {
+        // The builder hands over every event so far, not the new one.
+        let laps = workoutBuilder.poolLaps
+        guard let last = laps.last else { return }
+        continuation.yield(.reading(.laps(laps), at: last.end))
+    }
 }
 
-private extension WorkoutSport {
+private extension WorkoutPlan {
     var configuration: HKWorkoutConfiguration {
         let configuration = HKWorkoutConfiguration()
         switch self {
@@ -283,8 +310,22 @@ private extension WorkoutSport {
         case .strength:
             configuration.activityType = .traditionalStrengthTraining
             configuration.locationType = .indoor
+        case .poolSwim(let swim):
+            configuration.activityType = .swimming
+            configuration.locationType = .indoor
+            configuration.swimmingLocationType = .pool
+            configuration.lapLength = HKQuantity(unit: .meter(), doubleValue: swim.poolLength)
         }
         return configuration
+    }
+}
+
+nonisolated private extension HKLiveWorkoutBuilder {
+    /// The pool lengths the watch has counted, in order.
+    var poolLaps: [SwimLap] {
+        workoutEvents.filter { $0.type == .lap }
+            .map { SwimLap(end: $0.dateInterval.end, duration: $0.dateInterval.duration) }
+            .sorted { $0.end < $1.end }
     }
 }
 

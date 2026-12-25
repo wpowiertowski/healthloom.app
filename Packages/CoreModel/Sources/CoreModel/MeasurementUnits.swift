@@ -43,6 +43,7 @@ nonisolated public enum PoolDistanceUnit: String, CaseIterable, Codable, Sendabl
     /// Metres in one unit.
     public var meters: Double { self == .meters ? 1 : 0.9144 }
     public var symbol: String { self == .meters ? "m" : "yd" }
+    public var spokenName: String { self == .meters ? "meters" : "yards" }
 }
 
 nonisolated public enum EnergyUnit: String, CaseIterable, Codable, Sendable {

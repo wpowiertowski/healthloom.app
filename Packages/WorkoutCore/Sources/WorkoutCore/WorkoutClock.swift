@@ -7,11 +7,9 @@
 import Foundation
 
 nonisolated public struct WorkoutClock: Equatable, Sendable {
-    /// Time up to the last pause.
-    private var accumulated: TimeInterval = 0
+    /// The stretches a pause has ended, in order.
+    private var stretches: [DateInterval] = []
     private var runningSince: Date?
-    /// The stretch the last pause ended.
-    private var lastStretch: DateInterval?
 
     /// A clock running since `start`.
     init(startedAt start: Date) {
@@ -22,23 +20,19 @@ nonisolated public struct WorkoutClock: Equatable, Sendable {
 
     /// Elapsed time at `date`; never negative, so a frame drawn for a moment
     /// just before the start or resume shows no time running backwards. A
-    /// date before the last pause gives the time it was then: a sensor's
-    /// reading can arrive after the pause that followed it.
+    /// date before a pause, or several, gives the time it was then: a
+    /// sensor's reading can arrive late, and a swim's laps come all together.
     public func elapsed(at date: Date) -> TimeInterval {
-        if let runningSince, date >= runningSince {
-            return accumulated + date.timeIntervalSince(runningSince)
+        let running = runningSince.map { max(date.timeIntervalSince($0), 0) } ?? 0
+        return stretches.reduce(running) { total, stretch in
+            total + min(max(date.timeIntervalSince(stretch.start), 0), stretch.duration)
         }
-        guard let lastStretch else { return accumulated }
-        let before = lastStretch.end.timeIntervalSince(date)
-        return accumulated - min(max(before, 0), lastStretch.duration)
     }
 
     /// No effect while already paused.
     mutating func pause(at date: Date) {
         guard let start = runningSince else { return }
-        let end = max(date, start)
-        accumulated += end.timeIntervalSince(start)
-        lastStretch = DateInterval(start: start, end: end)
+        stretches.append(DateInterval(start: start, end: max(date, start)))
         runningSince = nil
     }
 

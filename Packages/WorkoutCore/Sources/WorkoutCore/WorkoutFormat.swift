@@ -44,6 +44,21 @@ nonisolated public enum WorkoutFormat {
         return elapsed((unit.meters / speed).rounded(), locale: locale)
     }
 
+    /// Time per 100 metres or yards, "1:52".
+    public static func swimPace(metersPerSecond speed: Double?, unit: PoolDistanceUnit, locale: Locale = .current) -> String {
+        guard let speed, speed > 0 else { return noReading }
+        return elapsed((100 * unit.meters / speed).rounded(), locale: locale)
+    }
+
+    /// A pool distance in whole metres or yards, "1,450"; a pool's length to a
+    /// tenth where it isn't whole, "33.3".
+    public static func poolDistance(meters: Double?, unit: PoolDistanceUnit, locale: Locale = .current) -> String {
+        guard let meters else { return noReading }
+        let value = meters / unit.meters
+        let isWhole = abs(value - value.rounded()) < 0.05 || value >= 100
+        return number(value, fractionDigits: isWhole ? 0 : 1, locale: locale)
+    }
+
     /// Metres per second; about 33 minutes per kilometre.
     static let slowestSpeed = 0.5
     /// Shown where there is no reading.
