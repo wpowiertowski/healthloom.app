@@ -23,6 +23,10 @@ final class SettingsUITests: XCTestCase {
         XCTAssertTrue(status.waitForExistence(timeout: 10))
         XCTAssertTrue(app.buttons["settings.icloud.syncNow"].exists)
 
+        // WP-166: both ways to say something, reachable and named.
+        XCTAssertEqual(app.descendants(matching: .any)["settings.feedback.bug"].label, "File a Bug")
+        XCTAssertEqual(app.descendants(matching: .any)["settings.feedback.feature"].label, "Request a Feature")
+
         // Tip jar never fetches in UI tests (hermetic gate), so it
         // renders its pre-fetch loading state deterministically — never
         // tier buttons, never coming-soon.

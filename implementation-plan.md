@@ -1249,7 +1249,7 @@ working notes). Landed as one native GitHub stack, bottom first:
 - **WP-96 — Lows and nits (F9, F11, N1–N4).** Background modes match use; portrait only;
   icon-picker stale-name fix; version 1.0.0.
 
-## iPhone Duo and Apple Watch (WP-147 – WP-165) — draft plan
+## iPhone Duo and Apple Watch (WP-147 – WP-166) — draft plan
 
 WP-146 is this plan. Two additions, the Duo first (owner, 2026-12-20). The owner has no
 Duo, so every Duo check runs in Simulator, driven by the agent. Watch work is checked in
@@ -1459,6 +1459,11 @@ distance and speed (from gps track), heart rate and calories".
 #### WP-165 · The coach's facts on one box
 iPhone. Reported by the owner (2026-12-24) after WP-163 reached TestFlight: on the You tab
 every fact had rounded corners of its own. They are rows of one panel now.
+
+#### WP-166 · File a bug, request a feature
+iPhone. Asked for by the owner (2026-12-24): two buttons in Settings, "each directing to the
+github issue creation flow", with the type already set. Each opens an issue form in
+`.github/ISSUE_TEMPLATE` that adds its own label.
 
 ### Open questions (decide before the affected WP)
 1. D18: glass capsule kept and made pose-aware, or system `TabView`? (WP-148)

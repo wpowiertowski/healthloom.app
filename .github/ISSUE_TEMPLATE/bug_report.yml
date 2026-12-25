@@ -1,0 +1,26 @@
+# Settings > File a Bug opens this form and fills in `version` and `system`
+# by their ids (HealthLoomApp/Shared/AppLinks.swift, WP-166).
+name: Bug report
+description: Something in HealthLoom doesn't work as it should
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: "**Anyone can read this page.** Please leave out health data, also from screenshots."
+  - type: textarea
+    id: what-happened
+    attributes:
+      label: What happened?
+      description: What did you do, what did you expect, and what happened instead?
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: HealthLoom version
+      description: Filled in when you come from the app.
+  - type: input
+    id: system
+    attributes:
+      label: iOS version
+      description: Filled in when you come from the app. Add your watch if it's about the watch app.
