@@ -418,6 +418,8 @@ struct SettingsView: View {
                 }
             }
 
+            FeedbackSection()
+
             // WP-35 (implementation-plan.md): export (JSON dump + share
             // sheet, user-initiated) and the disconnect-and-wipe flow.
             ThemedPanel {

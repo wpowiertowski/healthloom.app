@@ -10815,3 +10815,18 @@ as every other list already was.
   Coach tab and the temporary-data notice no longer sit against the header's line.
 - **Checked for the same thing elsewhere:** no other list puts panels in a loop without a
   header or a gap between them, and Settings was looked at from top to bottom.
+
+## WP-166 — File a bug, request a feature
+
+Settings has a Feedback section with two links (owner), above the export.
+
+- **The type is set by the form, not the link.** `.github/ISSUE_TEMPLATE` has a bug form that
+  adds `bug` and a feature form that adds `enhancement`. GitHub's docs say a `labels`
+  parameter in the link needs the right to label issues, and gives everyone else a 404.
+- **A bug's link fills in the app's and iOS's versions** by the ids of the form's fields. A
+  test reads the committed forms, so a renamed field or form fails.
+- **Public, and said so:** the note under the links and both forms ask to leave out health
+  data. HealthLoom sends nothing itself.
+- **Not checked:** the filled-in form itself. The forms work only once they are on main, and
+  the simulator isn't signed in to GitHub, so it stopped at the sign-in page. With GitHub's
+  app installed iOS may open the link there instead of in Safari.

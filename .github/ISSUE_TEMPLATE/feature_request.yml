@@ -1,0 +1,16 @@
+# Settings > Request a Feature opens this form
+# (HealthLoomApp/Shared/AppLinks.swift, WP-166).
+name: Feature request
+description: Something you'd like HealthLoom to do
+labels: [enhancement]
+body:
+  - type: markdown
+    attributes:
+      value: "**Anyone can read this page.** Please leave out health data, also from screenshots."
+  - type: textarea
+    id: idea
+    attributes:
+      label: What would you like HealthLoom to do?
+      description: When would you use it, and what do you do today instead?
+    validations:
+      required: true

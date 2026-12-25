@@ -453,6 +453,7 @@ struct ThemedNavRow<Destination: View>: View {
 struct ThemedLinkRow: View {
     let title: String
     let destination: URL
+    var hint = "Opens in Safari"
     var accessibilityIdentifier: String
 
     var body: some View {
@@ -471,7 +472,7 @@ struct ThemedLinkRow: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .accessibilityHint("Opens in Safari")
+        .accessibilityHint(hint)
         .accessibilityIdentifier(accessibilityIdentifier)
     }
 }
