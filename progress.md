@@ -10653,3 +10653,15 @@ The owner's spec: "pace and cadence metrics shown against goals set by the coach
     the model how to drop one goal made it clear both, so it no longer says.
   - Fourth look S1, S2: a distance in a short message ("10-mile run") was taken for the pace's
     unit, and "5:10-15" read as 5:10 to 15:00.
+
+## WP-162 — Watch buttons shaped as the case is
+
+Asked for by the owner: rounded "so that it matches the rounding on the watch case".
+
+- **The first version was wrong**, as the owner saw: the case's radius less the margin (39 pt
+  on an Ultra 2) is more than half a 44 pt button, so corners collapsed into half circles.
+- **`CaseShape`** takes the largest radius whose whole continuous curve fits the button. The
+  owner chose it ("B") over the case's exact proportions scaled down, which are squarer.
+- **Never rounder than the case:** the case's radius (54 pt on an Ultra 2, 50 on 46 mm, 44 on
+  42 mm, 28 on a 40 mm SE) comes from the system. It limits only tall buttons on the SE.
+- **Checked** on Ultra 2, 42 mm and 40 mm simulators.

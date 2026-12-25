@@ -128,6 +128,7 @@
 		687F35AADF3A057690A52FAC /* partialHero-dark-XL.png in Resources */ = {isa = PBXBuildFile; fileRef = 00E2E6498DB6594A3C34FA30 /* partialHero-dark-XL.png */; };
 		6A20CB0AA63596B0D3E1B713 /* AppEnvironment.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0396CF67FD2C9E20AD61935D /* AppEnvironment.swift */; };
 		6A63BBE607DB184F3EE8AFA1 /* DashboardUITests.swift in Sources */ = {isa = PBXBuildFile; fileRef = E2A91996932882FB416D173C /* DashboardUITests.swift */; };
+		6C0539E2E45780C9B2A64D81 /* CaseCorners.swift in Sources */ = {isa = PBXBuildFile; fileRef = 20172E8C154414275F171ACB /* CaseCorners.swift */; };
 		6D7F1E86CE93ECE287462D44 /* CoachChatViewModelTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = B30FD6CED69D7B5609EA0D90 /* CoachChatViewModelTests.swift */; };
 		6F29C4EB6BE73B8FE15C84A8 /* ConsentSheetSnapshotTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9C0BA2E2BED81A8C1A02F0B8 /* ConsentSheetSnapshotTests.swift */; };
 		712534E6E78BCF3702B226CC /* runGoals-light-XL.png in Resources */ = {isa = PBXBuildFile; fileRef = F82F403BD86F4FE09B57F235 /* runGoals-light-XL.png */; };
@@ -397,6 +398,7 @@
 		1F411CF3B4D339BCAE5E9F4B /* OnboardingFlowView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OnboardingFlowView.swift; sourceTree = "<group>"; };
 		1FC1E567908ACB8259F2DB38 /* partialHero-light-AXXXL.png */ = {isa = PBXFileReference; lastKnownFileType = image.png; path = "partialHero-light-AXXXL.png"; sourceTree = "<group>"; };
 		1FD7410A0B9774FEF271F549 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist; path = Info.plist; sourceTree = "<group>"; };
+		20172E8C154414275F171ACB /* CaseCorners.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CaseCorners.swift; sourceTree = "<group>"; };
 		20FA9FE2182F8E17B9299FBF /* pendingHero-dark-AXXXL.png */ = {isa = PBXFileReference; lastKnownFileType = image.png; path = "pendingHero-dark-AXXXL.png"; sourceTree = "<group>"; };
 		21D8AAC8AA7B309F339DA722 /* DataTabValuesTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DataTabValuesTests.swift; sourceTree = "<group>"; };
 		23510BBAB3D1FEF1A1074200 /* GoogleConnectionSetting.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GoogleConnectionSetting.swift; sourceTree = "<group>"; };
@@ -845,6 +847,7 @@
 			isa = PBXGroup;
 			children = (
 				4A5481501E6285CB7CA3899D /* BoundedWait.swift */,
+				20172E8C154414275F171ACB /* CaseCorners.swift */,
 				4A38F11BBA519E009BD7167A /* HealthKitWorkoutRecorder.swift */,
 				894AEEAF352785C22117A367 /* HealthLoomWatch.entitlements */,
 				80A393FD050F34547ACBBECF /* HealthLoomWatchApp.swift */,
@@ -1609,6 +1612,7 @@
 			buildActionMask = 2147483647;
 			files = (
 				1A87BD71302476807C72D2C6 /* BoundedWait.swift in Sources */,
+				6C0539E2E45780C9B2A64D81 /* CaseCorners.swift in Sources */,
 				E06F91CF39A494C281D0696A /* HealthKitWorkoutRecorder.swift in Sources */,
 				66DD97317F347CD56269FC19 /* HealthLoomWatchApp.swift in Sources */,
 				BFBAD21B267EACACE73E69AA /* MotionSensors.swift in Sources */,

@@ -1,7 +1,7 @@
 // WorkoutViews.swift
 //
 // The watch app's screens, one per `WorkoutModel.Phase`, in the app's own
-// system (D16): square matte content, `Theme`'s faces and dark palette, on
+// system (D16): matte content, buttons shaped as the case is (D19), `Theme`'s faces and dark palette, on
 // the black the watch's display is built around.
 //
 // Dense by the owner's request: the title, or a run's time, shares the
@@ -16,23 +16,26 @@ struct WorkoutRootView: View {
     let model: WorkoutModel
 
     var body: some View {
-        NavigationStack {
-            switch model.phase {
-            case .choosing:
-                SportPicker { sport in Task { await model.run(sport) } }
-                    .watchTitle("HealthLoom")
-            case .starting(let sport):
-                WorkoutProgress(status: "Starting").watchTitle(sport.title)
-            case .active(let live):
-                LiveWorkoutView(live: live, model: model)
-            case .saving(let sport):
-                WorkoutProgress(status: "Saving").watchTitle(sport.title)
-            case .finished(let summary, let units):
-                WorkoutSummaryView(summary: summary, units: units, done: model.done)
-                    .watchTitle("\(summary.sport.title) saved")
-            case .failed(let failure):
-                WorkoutFailureView(failure: failure, done: model.done).watchTitle("Workout")
-            }
+        NavigationStack { screen }
+            .measuresCaseCorners()
+    }
+
+    @ViewBuilder private var screen: some View {
+        switch model.phase {
+        case .choosing:
+            SportPicker { sport in Task { await model.run(sport) } }
+                .watchTitle("HealthLoom")
+        case .starting(let sport):
+            WorkoutProgress(status: "Starting").watchTitle(sport.title)
+        case .active(let live):
+            LiveWorkoutView(live: live, model: model)
+        case .saving(let sport):
+            WorkoutProgress(status: "Saving").watchTitle(sport.title)
+        case .finished(let summary, let units):
+            WorkoutSummaryView(summary: summary, units: units, done: model.done)
+                .watchTitle("\(summary.sport.title) saved")
+        case .failed(let failure):
+            WorkoutFailureView(failure: failure, done: model.done).watchTitle("Workout")
         }
     }
 }
@@ -511,10 +514,11 @@ private struct GoalTrack: View {
     }
 }
 
-/// The app's square, full-width bar (D16, "Buttons are content").
+/// The app's full-width bar, in the shape of the watch's case (D16, D19).
 private struct WatchBarButton: View {
     enum Kind { case primary, secondary }
 
+    @Environment(\.buttonShape) private var shape
     let title: String
     let kind: Kind
     let action: () -> Void
@@ -525,11 +529,9 @@ private struct WatchBarButton: View {
                 .font(Theme.font(Theme.Step.body, .medium, relativeTo: .headline))
                 .frame(maxWidth: .infinity, minHeight: 44)
                 .foregroundStyle(kind == .primary ? Color.black : Theme.ink)
-                // By default a background fills the safe area it touches: the
-                // top bar ran up behind the clock.
-                .background(kind == .primary ? Theme.accent : Theme.surface, ignoresSafeAreaEdges: [])
-                .overlay { if kind == .secondary { Rectangle().strokeBorder(Theme.border) } }
-                .contentShape(.rect)
+                .background(kind == .primary ? Theme.accent : Theme.surface, in: shape)
+                .overlay { if kind == .secondary { shape.strokeBorder(Theme.border) } }
+                .contentShape(shape)
         }
         .buttonStyle(.plain)
     }
