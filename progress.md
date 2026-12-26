@@ -10830,3 +10830,19 @@ Settings has a Feedback section with two links (owner), above the export.
 - **Not checked:** the filled-in form itself. The forms work only once they are on main, and
   the simulator isn't signed in to GitHub, so it stopped at the sign-in page. With GitHub's
   app installed iOS may open the link there instead of in Safari.
+
+## WP-167 — Save or discard on the watch
+
+- **After End** the watch shows the workout's figures under two large buttons, Save above
+  Discard (owner). Discard asks "Discard this workout?" once more.
+- **Nothing is lost by not answering:** after five minutes it is saved, or sooner if the
+  session ends (another app starts a workout). A workout the system ends isn't asked about.
+- **`WorkoutModel`** has two new phases, `ended` and `discarding`. Reports and answers go
+  through one stream, and the phase holds the first answer. Discarding doesn't wait for the
+  system to report the stop, so a report that never comes leaves a way out.
+- **GPS, pedometer and altimeter** stop at End, not at the answer.
+- **Checked** with real workouts on an Ultra 2 simulator: a discarded run left neither a
+  workout nor a route in Health, the next workout started and saved, and one whose app was
+  killed at the question was saved when the app opened again.
+- **What stays:** Apple's own heart rate and energy readings from the time of a discarded
+  workout. They are the watch's, not HealthLoom's.

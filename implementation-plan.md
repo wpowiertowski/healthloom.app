@@ -1249,7 +1249,7 @@ working notes). Landed as one native GitHub stack, bottom first:
 - **WP-96 — Lows and nits (F9, F11, N1–N4).** Background modes match use; portrait only;
   icon-picker stale-name fix; version 1.0.0.
 
-## iPhone Duo and Apple Watch (WP-147 – WP-166) — draft plan
+## iPhone Duo and Apple Watch (WP-147 – WP-168) — draft plan
 
 WP-146 is this plan. Two additions, the Duo first (owner, 2026-12-20). The owner has no
 Duo, so every Duo check runs in Simulator, driven by the agent. Watch work is checked in
@@ -1464,6 +1464,14 @@ every fact had rounded corners of its own. They are rows of one panel now.
 iPhone. Asked for by the owner (2026-12-24): two buttons in Settings, "each directing to the
 github issue creation flow", with the type already set. Each opens an issue form in
 `.github/ISSUE_TEMPLATE` that adds its own label.
+
+#### WP-167 · Save or discard on the watch
+Asked for by the owner (2026-12-26): "discard one on the watch after the workout is finished
+(save or discard)", then "larger buttons in two rows: save first, discard second".
+
+#### WP-168 · Remove a workout on the iPhone
+Asked for by the owner (2026-12-26): "an option to remove a workout from healthloom". Also:
+Disconnect & wipe must take the routes with it.
 
 ### Open questions (decide before the affected WP)
 1. D18: glass capsule kept and made pose-aware, or system `TabView`? (WP-148)

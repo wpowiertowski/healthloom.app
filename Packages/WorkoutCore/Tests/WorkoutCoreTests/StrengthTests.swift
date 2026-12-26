@@ -139,6 +139,7 @@ private let t0 = Date(timeIntervalSinceReferenceDate: 800_000_000)
             model.end()
             model.countSet()
             model.nextExercise()
+            model.save()
         }
         #expect(recorder.savedSets == StrengthSets(sets: [3, 2]))
     }
@@ -153,6 +154,7 @@ private let t0 = Date(timeIntervalSinceReferenceDate: 800_000_000)
         for _ in 0..<1000 where live?.clock.isPaused != true { await Task.yield() }
         #expect(live?.sinceLastSet(at: t0 + 400) == 40)
         model.end()
+        model.save()
         await run.value
     }
 
@@ -172,6 +174,7 @@ private let t0 = Date(timeIntervalSinceReferenceDate: 800_000_000)
             model.nextExercise()
             #expect(live?.setLog == nil)
             model.end()
+            model.save()
         }
         #expect(recorder.savedSets == nil)
     }

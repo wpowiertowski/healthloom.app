@@ -10,17 +10,17 @@ import Foundation
 
 public protocol WorkoutRecorder: AnyObject {
     /// Asks for Apple Health access if needed (for a sport followed by GPS,
-    /// location too, and for a run, motion), starts the workout, and returns its reports. The stream ends after `.stopped`.
+    /// location too, and for a run, motion), starts the workout, and returns its reports. The stream ends when the session does, stopped or not.
     /// `goals` are saved with the workout.
     func start(_ plan: WorkoutPlan, goals: RunGoals?) async throws(WorkoutFailure) -> AsyncStream<WorkoutEvent>
     func pause()
     func resume()
-    /// Stops the workout; `.stopped` follows on the stream.
+    /// Stops the workout and its sensors; `.stopped` follows on the stream.
     func stop()
     /// Saves the stopped workout to Apple Health, with its sets or its GPS
     /// figures if it has any.
     func save(endedAt end: Date, sets: StrengthSets?, gps: GPSFigures?) async throws(WorkoutFailure) -> WorkoutSummary
-    /// Ends the session and saves nothing: the workout never got going.
+    /// Ends the session and saves nothing.
     func discard()
 }
 

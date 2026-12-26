@@ -6,7 +6,8 @@
 //
 // Dense by the owner's request: the title, or a run's time, shares the
 // clock's line, figures sit two to four in a row, and on a 46 mm or larger
-// watch nothing but the picker and a failure scrolls at ordinary text sizes.
+// watch only the picker, a failure and the figures of an ended workout scroll
+// at ordinary text sizes.
 
 import CoreModel
 import SwiftUI
@@ -29,9 +30,14 @@ struct WorkoutRootView: View {
                 SportPicker(units: model.settings.units) { plan in Task { await model.run(plan) } }
                     .watchTitle("HealthLoom")
             }
-        case .starting, .active, .saving, .finished, .failed:
+        case .starting, .active, .ended, .saving, .discarding, .finished, .failed:
             NavigationStack { workoutScreen }
         }
+    }
+
+    private static func untilAnswered(_ sport: WorkoutSport) -> String {
+        let limit = WorkoutModel.saveUnaskedAfter.formatted(.units(allowed: [.minutes], width: .wide))
+        return (sport == .poolSwimming ? "The last laps can still be missing here. " : "") + "With no answer it's saved after \(limit)."
     }
 
     @ViewBuilder private var workoutScreen: some View {
@@ -42,12 +48,27 @@ struct WorkoutRootView: View {
             WorkoutProgress(status: "Starting").watchTitle(sport.title)
         case .active(let live):
             LiveWorkoutView(live: live, model: model)
+        case .ended(let live):
+            // The clock stands still, so any later moment gives its time.
+            WorkoutSummaryView(summary: live.summary(at: .now), units: live.units) {
+                SaveOrDiscard(save: model.save, discard: model.discard)
+            } footer: {
+                Text(Self.untilAnswered(live.sport))
+                    .font(Theme.font(Theme.Step.caption, relativeTo: .caption))
+                    .foregroundStyle(Theme.secondary)
+            }
+            .watchTitle("Save \(live.sport.title)?")
+        case .discarding(let sport):
+            WorkoutProgress(status: "Discarding").watchTitle(sport.title)
         case .saving(let live):
             WorkoutProgress(status: "Saving", detail: live.sport == .poolSwimming ? "Waiting for the last laps. This can take half a minute." : nil)
                 .watchTitle(live.sport.title)
         case .finished(let summary, let units):
-            WorkoutSummaryView(summary: summary, units: units, done: model.done)
-                .watchTitle("\(summary.sport.title) saved")
+            WorkoutSummaryView(summary: summary, units: units) {} footer: {
+                WatchBarButton(title: "Done", kind: .primary, action: model.done)
+                    .accessibilityIdentifier("summary.done")
+            }
+            .watchTitle("\(summary.sport.title) saved")
         case .failed(let failure):
             WorkoutFailureView(failure: failure, done: model.done).watchTitle("Workout")
         }
@@ -616,14 +637,42 @@ private struct CounterButton: View {
     }
 }
 
-private struct WorkoutSummaryView: View {
+/// Keep the workout that just ended, or not (WP-167). Discarding asks again:
+/// it can't be undone, and a second tap on End lands about where Discard is.
+/// The buttons are large (owner) and above the figures, so always on screen.
+private struct SaveOrDiscard: View {
+    let save: () -> Void
+    let discard: () -> Void
+
+    @State private var isConfirming = false
+
+    var body: some View {
+        VStack(spacing: 6) {
+            WatchBarButton(title: "Save", kind: .primary, height: 52, action: save)
+                .accessibilityIdentifier("ended.save")
+            WatchBarButton(title: "Discard", kind: .secondary, height: 52) { isConfirming = true }
+                .accessibilityIdentifier("ended.discard")
+        }
+        .confirmationDialog("Discard this workout?", isPresented: $isConfirming, titleVisibility: .visible) {
+            Button("Discard", role: .destructive, action: discard)
+                .accessibilityIdentifier("ended.discard.confirm")
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text("It can't be brought back.")
+        }
+    }
+}
+
+private struct WorkoutSummaryView<Header: View, Footer: View>: View {
     let summary: WorkoutSummary
     let units: UnitPreferences
-    let done: () -> Void
+    @ViewBuilder let header: Header
+    @ViewBuilder let footer: Footer
 
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 8) {
+                header
                 FigureGrid {
                     Figure(label: "Time", value: WorkoutFormat.elapsed(summary.duration), size: Theme.Step.lead)
                     // A figure the watch didn't record is left out, never shown as 0.
@@ -666,8 +715,7 @@ private struct WorkoutSummaryView: View {
                         Figure(label: "Energy", value: WorkoutFormat.whole(units.energy.value(kilocalories: energy)), unit: units.energy.symbol, size: Theme.Step.lead)
                     }
                 }
-                WatchBarButton(title: "Done", kind: .primary, action: done)
-                    .accessibilityIdentifier("summary.done")
+                footer
             }
             .foregroundStyle(Theme.ink)
             .scenePadding(.horizontal)
@@ -893,13 +941,16 @@ struct WatchBarButton: View {
     @Environment(\.buttonShape) private var shape
     let title: String
     let kind: Kind
+    var height: CGFloat = 44
     let action: () -> Void
 
     var body: some View {
         Button(action: action) {
             Text(title)
+                .lineLimit(1)
+                .minimumScaleFactor(0.6)
                 .font(Theme.font(Theme.Step.body, .medium, relativeTo: .headline))
-                .frame(maxWidth: .infinity, minHeight: 44)
+                .frame(maxWidth: .infinity, minHeight: height)
                 .foregroundStyle(kind == .primary ? Color.black : Theme.ink)
                 .background(kind == .primary ? Theme.accent : Theme.surface, in: shape)
                 .overlay { if kind == .secondary { shape.strokeBorder(Theme.border) } }

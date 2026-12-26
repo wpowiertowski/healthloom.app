@@ -115,7 +115,14 @@ final class HealthKitWorkoutRecorder: WorkoutRecorder {
 
     func pause() { recording?.session.pause() }
     func resume() { recording?.session.resume() }
-    func stop() { recording?.session.stopActivity(with: .now) }
+
+    /// The session stays open for the answer to "save or discard"; the
+    /// sensors of its own that feed it don't.
+    func stop() {
+        recording?.session.stopActivity(with: .now)
+        motion.stop()
+        route.stop()
+    }
 
     func discard() {
         guard let recording else { return }
@@ -230,10 +237,15 @@ nonisolated private final class WorkoutEventRelay: NSObject, HKWorkoutSessionDel
         case .paused:
             periods.stop(at: date)
             continuation.yield(.paused(at: date))
-        // `.ended` without `.stopped`: the system ended it.
-        case .stopped, .ended:
+        case .stopped:
             periods.stop(at: date)
             continuation.yield(.stopped(at: date))
+        case .ended:
+            // Without a stop before it, the system ended the workout.
+            if fromState != .stopped {
+                periods.stop(at: date)
+                continuation.yield(.stopped(at: date))
+            }
             continuation.finish()
         case .notStarted, .prepared: break
         @unknown default: break
