@@ -361,83 +361,9 @@ public actor WatchConflictResolver: ConflictFiltering {
             }
             guard !conflicting.isEmpty else { return }
 
-            // The workout's attached distance/energy samples carry
-            // ROLE-SUFFIXED stamps (round-7 item 3 + round-8 item 2) —
-            // deleting only the base IDs orphaned the attachments
-            // forever (double-count vs the watch). Expand with the same
-            // roles `saveWorkout` stamped (`MappedMetadata
-            // .workoutAttachmentRoles` — one home for both); exact-match
-            // misses on other types are harmless. The sweep covers every
-            // distance bucket the writer can emit (HealthKitWriter
-            // .distanceIdentifier's non-nil rows) -- sweeping only
-            // walkingRunning would leave cycling/swimming/rowing
-            // attachments behind as orphans.
-            //
-            // Only types the app can write right now: a delete in any
-            // other is refused like a save (code 4 -- Apple documents it
-            // for saves; treated the same here, the safe reading), and one
-            // refused bucket held the whole exercise run as
-            // `.needsPermission`, every run. Workouts themselves not
-            // writable: the HealthLoom copy can't go, and deleting only its
-            // attachments would strip it, so the sweep waits until
-            // workouts are allowed again.
-            guard await writer.shareAccess(for: workoutType) == .allowed else { return }
-            var candidateTypes: [HKQuantityType] = []
-            for identifier in HealthKitWriter.distanceIdentifiersForCleanup {
-                if let distanceType = HKObjectType.quantityType(forIdentifier: identifier) {
-                    candidateTypes.append(distanceType)
-                }
-            }
-            if let energyType = HKObjectType.quantityType(forIdentifier: .activeEnergyBurned) {
-                candidateTypes.append(energyType)
-            }
-            //
-            // A workout whose own attachment sits in a bucket the app can't
-            // write is KEPT: attachments are found only through their
-            // workout's base ID, so deleting the workout would strand the
-            // attachment for good (double-counting against the watch). It
-            // goes once that bucket is writable again. HealthKit lets an
-            // app read what it wrote even without read access, so the
-            // stranded check reads the bucket; an unreadable bucket keeps
-            // every conflicting workout this run (fail safe: a duplicate
-            // that waits, never an orphan).
-            var sweepTypes: [HKObjectType] = [workoutType]
-            var unsweepableAttachmentIDs: Set<String> = []
-            for candidate in candidateTypes {
-                if await writer.shareAccess(for: candidate) == .allowed {
-                    sweepTypes.append(candidate)
-                } else {
-                    // Read-requested with the share set
-                    // (`HealthKitAuth.shareAndReadRequest`), so this fails
-                    // only transiently (never asked yet, device locked):
-                    // logged, and the sweep retries next run.
-                    let written: [AppWrittenSampleRecord]
-                    do {
-                        written = try await writer.appWrittenSampleRecords(
-                            type: candidate, start: windowStart, end: windowEnd
-                        )
-                    } catch {
-                        DiagnosticsLog.sync.notice(
-                            "Exercise cleanup deferred: HealthLoom's own \(candidate.identifier, privacy: .public) samples were unreadable"
-                        )
-                        return
-                    }
-                    unsweepableAttachmentIDs.formUnion(written.map(\.externalID))
-                }
-            }
-            let deletable = conflicting.map(\.externalID).filter { base in
-                !MappedMetadata.workoutAttachmentRoles.contains { role in
-                    unsweepableAttachmentIDs.contains(MappedMetadata.suffixedUUID(base: base, role: role))
-                }
-            }
-            guard !deletable.isEmpty else { return }
-            var deleteIDs = Set(deletable)
-            for base in deletable {
-                for role in MappedMetadata.workoutAttachmentRoles {
-                    deleteIDs.insert(MappedMetadata.suffixedUUID(base: base, role: role))
-                }
-            }
-            try await writer.delete(externalIDs: deleteIDs, types: sweepTypes)
+            try await writer.deleteImportedWorkouts(
+                Set(conflicting.map(\.externalID)), start: windowStart, end: windowEnd
+            )
         }
     }
 }

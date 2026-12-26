@@ -10846,3 +10846,30 @@ Settings has a Feedback section with two links (owner), above the export.
   killed at the question was saved when the app opened again.
 - **What stays:** Apple's own heart rate and energy readings from the time of a discarded
   workout. They are the watch's, not HealthLoom's.
+
+## WP-168 — Delete a workout on the iPhone
+
+- **An activity's screen ends with "Delete workout"**, which asks once. A workout another app
+  saved has no button: HealthKit lets only the app that saved a workout delete it. Hiding
+  those instead was built and dropped (owner, 2026-12-26: "not necessary").
+- **Deleting** takes the workout and its route (or, for a Google import, its distance and
+  energy samples) from Apple Health, and the stored Google sessions from HealthLoom. If
+  Apple Health refuses, nothing changes and the screen says so.
+- **What counts as its copy** is stricter than sync's folding: the workout must cover at least
+  half of the session. The review found that deleting a one-minute false start on the watch
+  would have taken the Fitbit's 45-minute run with it, for good.
+- **It stays gone:** `RemovedActivities` (SyncKit) is the one rule, used by the import, the
+  Activities list and the coach.
+- **Disconnect & wipe now takes workout routes.** Deleting a workout leaves its route in Apple
+  Health (measured), and routes weren't among the types the wipe covers. The privacy policy
+  (effective 2026-12-26) promises both this and deleting a single workout.
+  The right to write routes joined the one Apple Health request (WP-122); only the watch asked
+  for it, so after reinstalling, the iPhone couldn't have deleted them. An install that already
+  answered may see that sheet once more.
+- **`HealthKitWriter.deleteImportedWorkouts`** is the conflict cleanup's sweep, moved so both
+  use it. It deletes the workout last, so a failure on the way can be retried.
+- **Checked** on paired simulators: deleting a real workout from the watch app took its route
+  with it, and the wipe's own call removed a loose route.
+- **What stays:** heart rate and calories the watch measured; they are Apple's. The simulators
+  can't show whether a real watch reports the same source for its workouts, so the first
+  delete on a device is on the test plan.

@@ -305,8 +305,7 @@ public final class HealthKitAuth: Sendable {
         type == HKSeriesType.workoutRoute() ? [type, HKObjectType.workoutType()] : [type]
     }
 
-    /// The same for a write (review N2): no route is in a share set today,
-    /// but one added later must not crash the check.
+    /// The same for a write (review N2).
     nonisolated static func shareableAlone(_ type: HKSampleType) -> Set<HKSampleType> {
         type == HKSeriesType.workoutRoute() ? [type, HKObjectType.workoutType()] : [type]
     }

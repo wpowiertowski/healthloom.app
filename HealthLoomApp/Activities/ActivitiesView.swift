@@ -59,6 +59,8 @@ struct ActivitiesView: View {
     /// changes (the key and default the sync's resolver reads).
     @AppStorage(UserDefaultsWatchPriorityPreference.defaultsKey)
     private var watchPriority = UserDefaultsWatchPriorityPreference.defaultEnabled
+    /// WP-168, observed so a removed activity leaves at once.
+    @AppStorage(UserDefaultsRemovedActivities.defaultsKey) private var removedData: Data?
     @State private var workouts: [WorkoutSummary] = []
     @State private var hasLoaded = false
     private let provider = ActivitiesProvider()
@@ -68,6 +70,7 @@ struct ActivitiesView: View {
         return ActivityConsolidator.consolidate(
             workouts: workouts,
             supplements: supplements,
+            removed: UserDefaultsRemovedActivities.decode(removedData),
             foldsByCoverage: watchPriority
         )
     }

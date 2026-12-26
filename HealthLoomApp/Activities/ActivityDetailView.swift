@@ -17,6 +17,7 @@ struct ActivityDetailView: View {
     let entry: ActivityEntry
 
     @Environment(AppEnvironment.self) private var appEnvironment
+    @Environment(\.dismiss) private var dismiss
     @State private var detail: ActivityDetail?
     /// WP-99: the comparison samples read from Google, kept for the life of
     /// the screen so coming back to it doesn't read Google again.
@@ -25,6 +26,14 @@ struct ActivityDetailView: View {
     var body: some View {
         ThemedScreen(title: entry.title, chrome: .pushed) {
             ActivityDetailContent(entry: entry, detail: detail)
+            if let removal = entry.removal {
+                ActivityRemovalSection(removal: removal) {
+                    try await ActivityRemover.live(modelContainer: appEnvironment.modelContainer).remove(entry)
+                    dismiss()
+                    // What the coach was told about recent workouts.
+                    _ = try? await appEnvironment.knowledgeStore.refresh()
+                }
+            }
         }
         .task {
             let provider = ActivityDetailProvider(

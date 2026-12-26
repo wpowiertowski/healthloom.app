@@ -67,5 +67,16 @@ final class ActivitiesUITests: XCTestCase {
         }
         wait(for: [XCTNSPredicateExpectation(predicate: loaded, object: nil)], timeout: 10)
         try app.performAccessibilityAudit(for: [.hitRegion])
+
+        // WP-168: deleting it asks once, goes back to the list, and it's gone
+        // from there at once.
+        let remove = anyElement["activity.detail.remove"]
+        scrollUntilExists(remove, in: app)
+        remove.tap()
+        let confirm = app.buttons["Delete"]
+        XCTAssertTrue(confirm.waitForExistence(timeout: 10))
+        confirm.tap()
+        XCTAssertTrue(anyElement["activities.empty"].waitForExistence(timeout: 10))
+        XCTAssertFalse(title.exists)
     }
 }

@@ -249,6 +249,7 @@ nonisolated public enum KnowledgeDerivation {
     public static func workoutsField(
         workouts allWorkouts: [WorkoutRecord],
         exerciseSupplements allSupplements: [ExerciseSupplement],
+        removed: RemovedActivities,
         windowDays: Int,
         asOf: Date,
         source: String,
@@ -269,6 +270,13 @@ nonisolated public enum KnowledgeDerivation {
         // activity (Google Health can hold two), so they count once.
         var seenLinks: Set<UUID> = []
         let unlinkedSupplements = exerciseSupplements.filter { supplement in
+            // WP-168: left from a workout the user deleted.
+            func isRemoved() -> Bool {
+                removed.containsSession(
+                    supplement.externalID, linkedWorkoutUUID: supplement.linkedWatchWorkoutUUID,
+                    start: supplement.start, end: supplement.end, foldsByCoverage: foldsByCoverage
+                )
+            }
             switch matcher.placement(
                 externalID: supplement.externalID,
                 linkedWorkoutUUID: supplement.linkedWatchWorkoutUUID,
@@ -278,9 +286,9 @@ nonisolated public enum KnowledgeDerivation {
             case .importedAsWorkout, .workout:
                 return false
             case .unreadableWorkout(let linked):
-                return seenLinks.insert(linked).inserted
+                return !isRemoved() && seenLinks.insert(linked).inserted
             case .standalone:
-                return true
+                return !isRemoved()
             }
         }
         let totalCount = workouts.count + unlinkedSupplements.count

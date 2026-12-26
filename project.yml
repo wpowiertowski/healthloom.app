@@ -203,7 +203,9 @@ targets:
           energy, steps, distance, floors, active and resting energy, heart
           rate, resting heart rate, heart rate variability, cardio fitness
           (VO2 max), blood oxygen, respiratory rate, sleep, weight, height,
-          body fat, blood glucose, body temperature, food and water.
+          body fat, blood glucose, body temperature, food and water. It also
+          saves the workouts and routes recorded with its Apple Watch app, and
+          deletes them when you ask it to.
         # Background modes + the BGTaskScheduler identifiers this app
         # registers: WP-16's refresh task (WP-01 step 4), and WP-89's Sync
         # Now continued-processing tasks (a wildcard, one per run). `fetch` is
