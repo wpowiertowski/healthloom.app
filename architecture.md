@@ -587,6 +587,10 @@ a run) goes over WatchConnectivity (WP-156).
   stops on the session's own report and date, because the wearer can pause with the
   watch's buttons and the system can end a workout. No way of ending loses a workout: one
   the system ends is saved.
+- **Permissions are asked once, when the app first opens (WP-169):** Apple Health, then location,
+  then motion. The system keeps the answers. The two apps share their Apple Health answers, so
+  the watch asks about each of its types in exactly the directions the iPhone's one request
+  does (`WatchHealthRequest`); asking for less could undo an answer (WP-122).
 - **The wearer's own End asks: save or discard (WP-167).** Discarding asks once more. With
   no answer for five minutes the workout is saved, as it is when the session ends first (another
   app starts a workout). If the app itself is gone by then, the system saves the workout when the

@@ -27,7 +27,7 @@
 	<key>NSHealthUpdateUsageDescription</key>
 	<string>HealthLoom saves the workouts you record on your watch, and the routes of those followed by GPS, to Apple Health.</string>
 	<key>NSLocationWhenInUseUsageDescription</key>
-	<string>HealthLoom records your route while you run, kite or foil, and saves it to Apple Health with the workout. For kiting and foiling it also works out your speed and distance. HealthLoom doesn't send your location anywhere else.</string>
+	<string>During workouts that need your location, like running or surfing, HealthLoom records your route and saves it to Apple Health with the workout. For some it also works out your speed and distance. HealthLoom doesn't send your location anywhere else.</string>
 	<key>NSMotionUsageDescription</key>
 	<string>HealthLoom uses your watch's motion sensors during a run to show your cadence and how far you have climbed.</string>
 	<key>UIAppFonts</key>

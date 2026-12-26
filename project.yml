@@ -323,10 +323,10 @@ targets:
           strokes, running speed, running power and stride length during a
           workout, to show them on your watch and save them with it.
         NSLocationWhenInUseUsageDescription: >-
-          HealthLoom records your route while you run, kite or foil, and saves
-          it to Apple Health with the workout. For kiting and foiling it also
-          works out your speed and distance. HealthLoom doesn't send your
-          location anywhere else.
+          During workouts that need your location, like running or surfing,
+          HealthLoom records your route and saves it to Apple Health with the
+          workout. For some it also works out your speed and distance.
+          HealthLoom doesn't send your location anywhere else.
         NSMotionUsageDescription: >-
           HealthLoom uses your watch's motion sensors during a run to show
           your cadence and how far you have climbed.
@@ -347,6 +347,9 @@ targets:
     deploymentTarget: "27.0"
     sources:
       - path: HealthLoomTests
+      # WP-169: tested against the iPhone's request; the watch app has no
+      # test bundle.
+      - path: HealthLoomWatch/WatchHealthRequest.swift
     settings:
       base:
         GENERATE_INFOPLIST_FILE: YES

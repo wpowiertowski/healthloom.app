@@ -10873,3 +10873,25 @@ Settings has a Feedback section with two links (owner), above the export.
 - **What stays:** heart rate and calories the watch measured; they are Apple's. The simulators
   can't show whether a real watch reports the same source for its workouts, so the first
   delete on a device is on the test plan.
+
+## WP-169 — Permissions asked once, at first launch
+
+- **The watch app asks when it first opens**, not when the first workout starts: Apple Health
+  (only what has no answer), then location, then motion. A workout asks again only for what
+  still has none, such as location after "Allow Once". The questions wait until the app is on
+  screen: the iPhone's settings can wake it in the background, where they'd be used up unseen.
+- **It can't bring the iPhone's sheet back.** The two apps share one set of Apple Health
+  answers, and answering a read-only request for a type turns an allowed write off (WP-122).
+  The watch asked to read heart rate, active energy and two distances that the iPhone also
+  asks to write. It now asks in the same directions, and a test compares the two requests.
+- **Routes** are part of the iPhone's one request since WP-168.
+- **Checked** on paired simulators, both apps installed fresh, in either order:
+  - iPhone first: one sheet there; the watch then asked only for location.
+  - Watch first: its one sheet; the iPhone then asked only for the types the watch doesn't use.
+  - Every write stayed allowed, and three more launches of the watch app, two of the iPhone app
+    and a run brought no question back.
+- **Not measured:** the motion question (the simulator has no such sensor), and installs from
+  before this: the iPhone asked only to read routes and the watch only to write them, which is
+  the WP-122 split, so route access may be off there. It's on the test plan.
+- **The location question** no longer names three sports; it says "workouts that need your
+  location, like running or surfing", as the privacy policy does.

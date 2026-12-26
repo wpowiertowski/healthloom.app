@@ -23,10 +23,13 @@ final class MotionSensors {
 
     /// Asks for motion access if the wearer hasn't been asked, and gives them
     /// time to answer. There is no request call: the first query asks.
-    func requestAccess() async {
+    static func requestAccess() async {
         guard CMPedometer.isCadenceAvailable(), CMPedometer.authorizationStatus() == .notDetermined else { return }
-        pedometer.queryPedometerData(from: .now, to: .now, withHandler: Self.ignore())
+        let pedometer = CMPedometer()
+        pedometer.queryPedometerData(from: .now, to: .now, withHandler: ignore())
         await wait(upTo: permissionLimit) { CMPedometer.authorizationStatus() != .notDetermined }
+        // Gone before the answer, it might take the question with it.
+        withExtendedLifetime(pedometer) {}
     }
 
     func start(at date: Date) {
