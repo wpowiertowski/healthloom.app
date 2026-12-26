@@ -573,7 +573,12 @@ a run) goes over WatchConnectivity (WP-156).
   to build it (checked with the runtime removed).
 - **The system's report is the truth.** A tap only asks. The clock pauses, resumes and
   stops on the session's own report and date, because the wearer can pause with the
-  watch's buttons and the system can end a workout. Every way a workout ends is saved.
+  watch's buttons and the system can end a workout. No way of ending loses a workout: one
+  the system ends is saved.
+- **The wearer's own End asks: save or discard (WP-167).** Discarding asks once more. With
+  no answer for five minutes the workout is saved, as it is when the session ends first (another
+  app starts a workout). If the app itself is gone by then, the system saves the workout when the
+  app next opens (seen on the simulator), without its route, sets, GPS distance or top speed.
 - **One build, one policy.** The iPhone app embeds the watch app, so each build of the
   `HealthLoom` scheme builds both under the same flags and the same log check.
 - **One design system (D16).** The watch compiles the iPhone app's `Theme` and

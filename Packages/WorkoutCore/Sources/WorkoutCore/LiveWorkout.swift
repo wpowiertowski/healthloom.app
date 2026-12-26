@@ -98,6 +98,15 @@ nonisolated public struct LiveWorkout: Equatable, Sendable {
         return band.position(of: cadence)
     }
 
+    /// Its figures so far, as a summary: what the wearer judges it by before
+    /// it is saved.
+    public func summary(at date: Date) -> WorkoutSummary {
+        WorkoutSummary(
+            sport: sport, duration: clock.elapsed(at: date), averageHeartRate: averageHeartRate, activeEnergy: activeEnergy,
+            distance: distance, sets: setLog?.sets, topSpeed: track?.topSpeed, swim: swim
+        )
+    }
+
     /// Time since the last set; nil before the first.
     public func sinceLastSet(at date: Date) -> TimeInterval? {
         setLog?.sinceLastSet(at: clock.elapsed(at: date))

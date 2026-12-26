@@ -79,6 +79,8 @@ private final class FakeRecorder: WorkoutRecorder {
     let summary = WorkoutSummary(sport: .running, duration: 90, averageHeartRate: 140, activeEnergy: 20, distance: 300)
     var startFailure: WorkoutFailure?
     var saveFailure: WorkoutFailure?
+    /// Whether stopping is reported at once.
+    var reportsStop = true
     private(set) var requests: [String] = []
     private(set) var savedEnd: Date?
     private(set) var savedSets: StrengthSets?
@@ -104,7 +106,7 @@ private final class FakeRecorder: WorkoutRecorder {
     func resume() { requests.append("resume") }
     func stop() {
         requests.append("stop")
-        report(.stopped(at: t0 + 90))
+        if reportsStop { report(.stopped(at: t0 + 90)) }
     }
 
     func save(endedAt end: Date, sets: StrengthSets?, gps: GPSFigures?) async throws(WorkoutFailure) -> WorkoutSummary {
@@ -178,6 +180,7 @@ private final class FakeRecorder: WorkoutRecorder {
         #expect(live?.clock.elapsed(at: t0 + 65) == 15)
         #expect(recorder.requests == ["start", "pause", "resume"])
         model.end()
+        model.save()
         await finish(run)
     }
 
@@ -191,6 +194,7 @@ private final class FakeRecorder: WorkoutRecorder {
         #expect(live?.heartRate(at: t0 + 11) == 141)
         #expect(live?.activeEnergy == 12)
         model.end()
+        model.save()
         await finish(run)
     }
 
@@ -200,16 +204,95 @@ private final class FakeRecorder: WorkoutRecorder {
         let run = await startRun()
         model.done() // only leaves a finished or failed workout
         #expect(live != nil)
-        let ended = live
-        model.end()
-        model.end()
-        #expect(ended != nil && model.phase == ended.map { .saving($0) })
+        model.end(at: t0 + 88)
+        model.end(at: t0 + 89)
+        guard case .ended(let ended) = model.phase else {
+            Issue.record("phase is \(model.phase)")
+            return
+        }
+        #expect(ended.summary(at: t0 + 500).duration == 88)
+        #expect(recorder.savedEnd == nil)
+        model.save()
+        model.save()
+        #expect(model.phase == .saving(ended))
         await finish(run)
         #expect(recorder.requests == ["start", "stop"])
         #expect(recorder.savedEnd == t0 + 90)
         #expect(model.phase == .finished(recorder.summary, .metric))
         model.done()
         #expect(model.phase == .choosing)
+    }
+
+    // catches: a discarded workout saved after all, the session left open so
+    // that no other can start, or a stop that never comes leaving no way out.
+    // The answer can fall anywhere around the stop being heard.
+    @Test(arguments: [true, false], [0, 1, 2, 3, 4, 100])
+    func aDiscardedWorkoutIsNotSaved(isStopReported: Bool, turns: Int) async {
+        recorder.reportsStop = isStopReported
+        let run = await startRun()
+        model.end()
+        await pass(turns)
+        model.discard()
+        model.save() // too late
+        #expect(model.phase == .discarding(.running))
+        await finish(run)
+        #expect(model.phase == .choosing)
+        #expect(recorder.savedEnd == nil)
+        #expect(recorder.requests == ["start", "stop", "discard"])
+    }
+
+    // catches: an answer given before the system reports the stop saving the
+    // workout without its end, or being lost.
+    @Test func anAnswerBeforeTheStopWaitsForIt() async {
+        recorder.reportsStop = false
+        let run = await startRun()
+        model.end()
+        model.save()
+        await pass()
+        #expect(recorder.savedEnd == nil)
+        recorder.report(.stopped(at: t0 + 91))
+        await finish(run)
+        #expect(recorder.savedEnd == t0 + 91)
+    }
+
+    // catches: a workout lost, or its question left up, when another app's
+    // workout ends the session before the wearer answers.
+    @Test func anEndedSessionIsSavedWithoutAnAnswer() async {
+        let run = await startRun()
+        model.end()
+        await pass()
+        #expect(recorder.savedEnd == nil)
+        recorder.endStream()
+        await finish(run)
+        #expect(recorder.savedEnd == t0 + 90)
+        #expect(model.phase == .finished(recorder.summary, .metric))
+    }
+
+    /// Gives the model time to do what it shouldn't.
+    private func pass(_ turns: Int = 100) async {
+        for _ in 0..<turns { await Task.yield() }
+    }
+
+    // catches: a workout lost because nobody answered, or saved before they
+    // had the time to.
+    @Test func anUnansweredWorkoutIsSaved() async {
+        let recorder = FakeRecorder()
+        let (timeUp, passTime) = AsyncStream.makeStream(of: Void.self)
+        let model = WorkoutModel(settings: WatchSettings(units: .metric, goals: nil), untilSavedUnasked: { for await _ in timeUp { return } }) { recorder }
+        let run = Task { await model.run(.running) }
+        recorder.report(.running(at: t0))
+        for _ in 0..<1000 { if case .active = model.phase { break }; await Task.yield() }
+        model.end()
+        await pass()
+        guard case .ended = model.phase else {
+            Issue.record("phase is \(model.phase)")
+            return
+        }
+        #expect(recorder.savedEnd == nil)
+        passTime.yield()
+        await finish(run)
+        #expect(recorder.savedEnd == t0 + 90)
+        #expect(model.phase == .finished(recorder.summary, .metric))
     }
 
     // catches: a workout the system ends (battery, another workout app)
@@ -243,6 +326,7 @@ private final class FakeRecorder: WorkoutRecorder {
         #expect(live?.units == .metric)
         #expect(recorder.startedWith == goals)
         model.end()
+        model.save()
         await finish(run)
         #expect(model.phase == .finished(recorder.summary, .metric))
         #expect(model.settings.goals == nil)
@@ -256,6 +340,7 @@ private final class FakeRecorder: WorkoutRecorder {
         #expect(live?.goals == nil)
         #expect(recorder.startedWith == nil)
         model.end()
+        model.save()
         await finish(session)
     }
 
@@ -266,6 +351,7 @@ private final class FakeRecorder: WorkoutRecorder {
         #expect(live?.sport == .running)
         #expect(recorder.requests == ["start"])
         model.end()
+        model.save()
         await finish(run)
     }
 
@@ -282,6 +368,7 @@ private final class FakeRecorder: WorkoutRecorder {
         recorder.saveFailure = .notSaved
         let run = await startRun()
         model.end()
+        model.save()
         await finish(run)
         #expect(model.phase == .failed(.notSaved))
     }
@@ -303,6 +390,7 @@ private final class FakeRecorder: WorkoutRecorder {
             #expect(live?.splits.number == number)
             if units == .metric { #expect(live?.splits.last == 300) } // timed by the reading's date
             model.end()
+            model.save()
             await finish(run)
         }
     }
