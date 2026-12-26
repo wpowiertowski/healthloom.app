@@ -428,10 +428,14 @@ final class AppEnvironment {
             client: reconcileClient,
             writer: syncWriter,
             modelContainer: container,
-            conflictFilter: WatchConflictResolver(
-                coverageProvider: watchCoverageProvider,
-                writer: syncWriter,
-                preference: UserDefaultsWatchPriorityPreference()
+            conflictFilter: RemovedActivityFilter(
+                after: WatchConflictResolver(
+                    coverageProvider: watchCoverageProvider,
+                    writer: syncWriter,
+                    preference: UserDefaultsWatchPriorityPreference()
+                ),
+                removed: UserDefaultsRemovedActivities(),
+                watchPriority: UserDefaultsWatchPriorityPreference()
             ),
             runRecorder: SyncEngineLogRecorder(store: syncLogStore),
             // Third-party r9: post-wipe Sync Now no-ops (a foreground sync would
@@ -460,10 +464,14 @@ final class AppEnvironment {
             client: reconcileClient,
             writer: backfillWriter,
             modelContainer: container,
-            conflictFilter: WatchConflictResolver(
-                coverageProvider: watchCoverageProvider,
-                writer: backfillWriter,
-                preference: UserDefaultsWatchPriorityPreference()
+            conflictFilter: RemovedActivityFilter(
+                after: WatchConflictResolver(
+                    coverageProvider: watchCoverageProvider,
+                    writer: backfillWriter,
+                    preference: UserDefaultsWatchPriorityPreference()
+                ),
+                removed: UserDefaultsRemovedActivities(),
+                watchPriority: UserDefaultsWatchPriorityPreference()
             ),
             // Round-4-sync item 4: the coordinator consults the live
             // Settings toggles per chunk (same `filteredForSync` source
@@ -480,6 +488,9 @@ final class AppEnvironment {
             StubGoogleReconcileClient.seedHistory(in: container)
         }
         if launchConfiguration.seedDashboardData {
+            // The seeded activities come back even if an earlier test
+            // removed them (WP-168).
+            UserDefaults.standard.removeObject(forKey: UserDefaultsRemovedActivities.defaultsKey)
             Self.seedDashboardFixtures(in: container)
         }
 

@@ -103,6 +103,7 @@ public final class KnowledgeStore {
     /// read per refresh so the workout count folds sessions exactly as the
     /// Activities list does (`SessionWorkoutMatcher`).
     private let watchPriority: any WatchPriorityPreferenceReading
+    private let removedActivities: any RemovedActivitiesReading
 
     // Last-fetched raw arrays, retained only so the tool-facing summary API
     // (step 4, below) can re-slice a different window than the profile's
@@ -153,12 +154,14 @@ public final class KnowledgeStore {
         modelContainer: ModelContainer,
         healthReadStore: HealthReadStore,
         calendar: Calendar = .current,
-        watchPriority: any WatchPriorityPreferenceReading = UserDefaultsWatchPriorityPreference()
+        watchPriority: any WatchPriorityPreferenceReading = UserDefaultsWatchPriorityPreference(),
+        removedActivities: any RemovedActivitiesReading = UserDefaultsRemovedActivities()
     ) {
         self.modelContainer = modelContainer
         self.healthReadStore = healthReadStore
         self.calendar = calendar
         self.watchPriority = watchPriority
+        self.removedActivities = removedActivities
     }
 
     /// Re-derives every `ProfileField` from HealthKit + `LocalSample` and
@@ -295,6 +298,7 @@ public final class KnowledgeStore {
         if let field = KnowledgeDerivation.workoutsField(
             workouts: cachedWorkouts,
             exerciseSupplements: cachedExerciseSupplements,
+            removed: removedActivities.removedActivities(),
             windowDays: Self.workoutsWindowDays,
             asOf: now,
             source: "HealthKit",

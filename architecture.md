@@ -136,7 +136,19 @@ Sync Now, first sync and background alike; per-type run state keeps them indepen
 **D4 — Idempotency via external ID metadata.**
 Every HealthKit sample is stamped with `HKMetadataKeyExternalUUID` = Google data-point ID
 plus `healthloom.sourceDevice`. Re-sync skips existing IDs; "update" = delete-by-external-ID +
-re-insert (HK samples are immutable); "disconnect & wipe" = delete-by-source.
+re-insert (HK samples are immutable); "disconnect & wipe" = delete-by-source, the watch app's
+workouts and routes included (deleting a workout doesn't delete its route).
+**One activity can be deleted (WP-168).** A workout HealthLoom saved goes from Apple Health
+with its route or its distance and energy samples. Apple Health lets no app delete another's
+workout, so one another app saved has no such action. `RemovedActivities` remembers what was
+deleted: its Google sessions are not imported again and not listed or counted, whether they
+were folded into it, are linked to it, or arrive later for the same time.
+Only a session the workout covered at least half of counts as its copy, so deleting a watch
+workout stopped by mistake after a minute leaves the full Fitbit run, and one that also belongs
+to another recording stays with that. The right to write routes, which deleting them needs,
+is part of the app's one Apple Health request.
+The list lives in the app's settings on the iPhone; Disconnect & wipe clears it, and it isn't
+synced, so after reinstalling the app a Google session deleted before can come back.
 Existence checks are **batched**: one HK query per (type, time window) collects present
 external IDs into a `Set`, then the page is diffed in memory — never one query per sample.
 The set grows with every write and carries across the run's day spans (WP-58): day-keyed

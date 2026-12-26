@@ -609,6 +609,16 @@ struct WipeableTypesTests {
         #expect(HealthKitSourceDeleter.displayName(for: HKQuantityType(.heartRateVariabilityRMSSD)) == "heart rate variability")
     }
 
+    // catches (WP-168): the watch's routes left in Apple Health by a wipe --
+    // deleting a workout doesn't take its route, and the privacy policy says
+    // the wipe does.
+    @Test("the watch app's workout routes are wiped")
+    func watchRoutesWiped() throws {
+        let route = HKSeriesType.workoutRoute()
+        #expect(try HealthKitSourceDeleter.wipeableTypes().contains(route))
+        #expect(HealthKitSourceDeleter.displayName(for: route) == "workout routes")
+    }
+
     @Test("narrowed request still wipes the historical floor")
     func narrowedRequestKeepsHistory() throws {
         // Round-6 item 14: if `p0Types` ever narrows (or a grant is

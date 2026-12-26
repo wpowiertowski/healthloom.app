@@ -145,6 +145,19 @@ struct ActivitiesSnapshotTests {
         }
     }
 
+    // WP-168: the detail screen's last box.
+    @Test("removing an activity") @MainActor func removal() {
+        let box = ActivityRemovalSection(removal: .deletesSession) {}
+        for (name, scheme, size) in [
+            ("light-XL", ColorScheme.light, ContentSizeCategory.extraLarge),
+            ("dark-AXXXL", .dark, .accessibilityExtraExtraExtraLarge),
+        ] {
+            SnapshotAssert.assert(
+                box.padding().background(Theme.canvas), named: "removal-\(name)", colorScheme: scheme, sizeCategory: size
+            )
+        }
+    }
+
     @Test("activity detail across appearance and content size")
     @MainActor
     func detail() {

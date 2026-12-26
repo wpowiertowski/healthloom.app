@@ -230,6 +230,7 @@ extension HealthKitSourceDeleter {
             take(try auth.resolveSampleType(for: dataType))
         }
         retiredWriteTypes.forEach(take)
+        take(HKSeriesType.workoutRoute())
         take(HKObjectType.workoutType())
         if let energy = HKObjectType.quantityType(forIdentifier: .activeEnergyBurned) {
             take(energy)
@@ -249,6 +250,7 @@ extension HealthKitSourceDeleter {
     /// never an enum-debug string in user-facing copy.
     static func displayName(for type: HKObjectType) -> String {
         if type == HKObjectType.workoutType() { return "workouts" }
+        if type == HKSeriesType.workoutRoute() { return "workout routes" }
         if type == HKObjectType.categoryType(forIdentifier: .sleepAnalysis) { return "sleep" }
         let quantities: [(HKQuantityTypeIdentifier, String)] = [
             (.stepCount, "steps"),

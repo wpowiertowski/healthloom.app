@@ -24,7 +24,8 @@ private func makeToolsStore(
         modelContainer: container,
         healthReadStore: readStore,
         // Fixed, not the host's UserDefaults: workout counts fold by it.
-        watchPriority: AlwaysOnWatchPriorityPreference()
+        watchPriority: AlwaysOnWatchPriorityPreference(),
+        removedActivities: NoRemovedActivities()
     )
     return (store, container)
 }

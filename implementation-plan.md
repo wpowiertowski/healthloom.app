@@ -1471,7 +1471,8 @@ Asked for by the owner (2026-12-26): "discard one on the watch after the workout
 
 #### WP-168 · Remove a workout on the iPhone
 Asked for by the owner (2026-12-26): "an option to remove a workout from healthloom". Also:
-Disconnect & wipe must take the routes with it.
+Disconnect & wipe must take the routes with it. Only workouts HealthLoom saved: "hiding and
+unhiding workouts is not necessary".
 
 ### Open questions (decide before the affected WP)
 1. D18: glass capsule kept and made pose-aware, or system `TabView`? (WP-148)

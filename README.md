@@ -50,7 +50,7 @@ Shipped (P0–P5, then WP-52–WP-82 from real-device use; per-package build log
 **Screens**
 
 - **Today** — readiness score with its named signals, HRV beside last night's average, reorderable metric rows, morning insight panel
-- **Activities** — consolidated Apple Watch / Apple Health / Google Health entries (duplicate Google sessions folded into one), each opening to a summary, route map, and a plot of every measurement
+- **Activities** — consolidated Apple Watch / Apple Health / Google Health entries (duplicate Google sessions folded into one), each opening to a summary, route map, and a plot of every measurement; those HealthLoom saved can be deleted there
 - **Data** — per-type sync status with 7-day averages, opening on the last known values
 - **You** — every profile field the coach can see, with per-field AI toggles, corrections, goals/injuries/preferences, and forget controls
 - **Settings** — sync preferences, units per measurement (weight, distance, pool, energy, stride), AI models with per-tier consent, morning insights, export, and disconnect & wipe; links to file a bug or request a feature on GitHub

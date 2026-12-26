@@ -216,7 +216,9 @@ public final class HealthKitWriter: Sendable {
     /// requested anywhere, so this set closes both gaps at once).
     /// Public for WP-35's wipe set (same union the share request makes).
     nonisolated public static var workoutShareTypes: Set<HKSampleType> {
-        var types: Set<HKSampleType> = [HKObjectType.workoutType()]
+        // WP-168: the watch app saves the routes; the iPhone needs the same
+        // right to delete them with their workout or in a wipe.
+        var types: Set<HKSampleType> = [HKObjectType.workoutType(), HKSeriesType.workoutRoute()]
         if let energy = HKObjectType.quantityType(forIdentifier: .activeEnergyBurned) {
             types.insert(energy)
         }
@@ -248,6 +250,98 @@ public final class HealthKitWriter: Sendable {
             total += try await store.deleteObjects(ofType: type, externalIDs: externalIDs)
         }
         return total
+    }
+
+    /// Deletes workouts HealthLoom imported from Google, by their session IDs,
+    /// each with the distance and energy samples it saved for it. `start` to
+    /// `end` holds all of them. Returns the IDs that are gone; the rest can't
+    /// be deleted right now, for the reasons below.
+    @discardableResult
+    public func deleteImportedWorkouts(
+        _ externalIDs: Set<String>,
+        start: Date,
+        end: Date
+    ) async throws(HealthKitWriterError) -> Set<String> {
+        // The workout's attached distance/energy samples carry
+        // ROLE-SUFFIXED stamps (round-7 item 3 + round-8 item 2) —
+        // deleting only the base IDs orphaned the attachments
+        // forever (double-count vs the watch). Expand with the same
+        // roles `saveWorkout` stamped (`MappedMetadata
+        // .workoutAttachmentRoles` — one home for both); exact-match
+        // misses on other types are harmless. The sweep covers every
+        // distance bucket the writer can emit (HealthKitWriter
+        // .distanceIdentifier's non-nil rows) -- sweeping only
+        // walkingRunning would leave cycling/swimming/rowing
+        // attachments behind as orphans.
+        //
+        // Only types the app can write right now: a delete in any
+        // other is refused like a save (code 4 -- Apple documents it
+        // for saves; treated the same here, the safe reading), and one
+        // refused bucket held the whole exercise run as
+        // `.needsPermission`, every run. Workouts themselves not
+        // writable: the HealthLoom copy can't go, and deleting only its
+        // attachments would strip it, so the sweep waits until
+        // workouts are allowed again.
+        let workoutType = HKObjectType.workoutType()
+        guard shareAccess(for: workoutType) == .allowed else { return [] }
+        var candidateTypes: [HKQuantityType] = []
+        for identifier in HealthKitWriter.distanceIdentifiersForCleanup {
+            if let distanceType = HKObjectType.quantityType(forIdentifier: identifier) {
+                candidateTypes.append(distanceType)
+            }
+        }
+        if let energyType = HKObjectType.quantityType(forIdentifier: .activeEnergyBurned) {
+            candidateTypes.append(energyType)
+        }
+        // A workout whose own attachment sits in a bucket the app can't
+        // write is KEPT: attachments are found only through their
+        // workout's base ID, so deleting the workout would strand the
+        // attachment for good (double-counting against the watch). It
+        // goes once that bucket is writable again. HealthKit lets an
+        // app read what it wrote even without read access, so the
+        // stranded check reads the bucket; an unreadable bucket keeps
+        // every workout this time (fail safe: a workout that
+        // waits, never an orphan).
+        var sweepTypes: [HKObjectType] = []
+        var unsweepableAttachmentIDs: Set<String> = []
+        for candidate in candidateTypes {
+            if shareAccess(for: candidate) == .allowed {
+                sweepTypes.append(candidate)
+            } else {
+                // Read-requested with the share set
+                // (`HealthKitAuth.shareAndReadRequest`), so this fails
+                // only transiently (never asked yet, device locked):
+                // logged, and the sweep retries next run.
+                let written: [AppWrittenSampleRecord]
+                do {
+                    written = try await appWrittenSampleRecords(
+                        type: candidate, start: start, end: end
+                    )
+                } catch {
+                    DiagnosticsLog.sync.notice(
+                        "Exercise cleanup deferred: HealthLoom's own \(candidate.identifier, privacy: .public) samples were unreadable"
+                    )
+                    return []
+                }
+                unsweepableAttachmentIDs.formUnion(written.map(\.externalID))
+            }
+        }
+        let deletable = externalIDs.filter { base in
+            !MappedMetadata.workoutAttachmentRoles.contains { role in
+                unsweepableAttachmentIDs.contains(MappedMetadata.suffixedUUID(base: base, role: role))
+            }
+        }
+        guard !deletable.isEmpty else { return [] }
+        var deleteIDs = Set(deletable)
+        for base in deletable {
+            for role in MappedMetadata.workoutAttachmentRoles {
+                deleteIDs.insert(MappedMetadata.suffixedUUID(base: base, role: role))
+            }
+        }
+        // The workout last (WP-168): if a delete fails on the way, the workout
+        // is still there to try again from.
+        try await delete(externalIDs: deleteIDs, types: sweepTypes + [workoutType])
+        return Set(deletable)
     }
 
     /// Deletes the extra copies of any external ID this app wrote more than

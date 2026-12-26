@@ -139,6 +139,9 @@ struct WorkoutSummary: Identifiable, Hashable {
     /// default: a construction site that forgot it would silently turn the
     /// rule off (review F4).
     var isWalk: Bool
+    /// HealthLoom's watch app recorded it, so HealthLoom can delete it
+    /// (WP-168).
+    var isHealthLoomRecording: Bool
 
     var id: UUID { uuid }
 
@@ -252,6 +255,10 @@ struct ActivityEntry: Identifiable, Hashable {
     var strengthSets: StrengthSets? = nil
     /// WP-164: metres per second, from the watch's GPS.
     var topSpeed: Double? = nil
+    /// WP-168: every Google session that is a copy of this activity
+    /// (`RemovedActivities.isCopy`): removing it removes them all. One that
+    /// recorded more is folded under it, but isn't among them.
+    var sessionIDs: Set<String> = []
 
     var duration: TimeInterval { end.timeIntervalSince(start) }
 
@@ -418,6 +425,7 @@ enum ActivityConsolidator {
     static func consolidate(
         workouts allWorkouts: [WorkoutSummary],
         supplements allSupplements: [FitbitActivitySupplement],
+        removed: RemovedActivities,
         policy: WatchConflictPolicy = .default,
         foldsByCoverage: Bool
     ) -> [ActivityEntry] {
@@ -425,7 +433,10 @@ enum ActivityConsolidator {
         // workout HealthLoom imported before the rule, and its stored
         // session alike (dropping only the workout would bring the session
         // back as a standalone entry).
-        let workouts = allWorkouts.filter { !$0.isDroppedShortWalk }
+        // WP-168: what the user removed is dropped the same way.
+        let workouts = allWorkouts.filter {
+            !$0.isDroppedShortWalk && !removed.containsWorkout($0.uuid, externalID: $0.externalID)
+        }
         let supplements = allSupplements.filter { !$0.isDroppedShortWalk }
         let matcher = SessionWorkoutMatcher(
             workouts: workouts.map {
@@ -441,6 +452,12 @@ enum ActivityConsolidator {
         // They are one activity, so the workout's entry shows the most
         // complete of them and the rest fold away -- rendering the others
         // standalone listed the same row twice.
+        func isRemoved(_ session: FitbitActivitySupplement) -> Bool {
+            removed.containsSession(
+                session.externalID, linkedWorkoutUUID: session.linkedWatchWorkoutUUID,
+                start: session.start, end: session.end, foldsByCoverage: foldsByCoverage
+            )
+        }
         var byWorkout: [UUID: [FitbitActivitySupplement]] = [:]
         var byUnreadableWorkout: [UUID: [FitbitActivitySupplement]] = [:]
         var standalone: [FitbitActivitySupplement] = []
@@ -459,10 +476,12 @@ enum ActivityConsolidator {
                 continue
             case .workout(let uuid):
                 byWorkout[uuid, default: []].append(supplement)
+            // WP-168: only a session that belongs to no workout still there
+            // can be a removed one's; it may be another recording's copy too.
             case .unreadableWorkout(let uuid):
-                byUnreadableWorkout[uuid, default: []].append(supplement)
+                if !isRemoved(supplement) { byUnreadableWorkout[uuid, default: []].append(supplement) }
             case .standalone:
-                standalone.append(supplement)
+                if !isRemoved(supplement) { standalone.append(supplement) }
             }
         }
         let supplementsByWorkoutUUID = byWorkout.compactMapValues(mostComplete)
@@ -482,19 +501,23 @@ enum ActivityConsolidator {
                 swimLocation: workout.swimLocation,
                 runGoals: workout.runGoals,
                 strengthSets: workout.strengthSets,
-                topSpeed: workout.topSpeed
+                topSpeed: workout.topSpeed,
+                sessionIDs: Set((byWorkout[workout.uuid] ?? []).filter {
+                    RemovedActivities.isCopy(sessionFrom: $0.start, to: $0.end, ofWorkoutFrom: workout.start, to: workout.end)
+                }.map(\.externalID))
             )
         }
 
         // Linked to a workout we couldn't read and matching none we can --
         // surface it standalone (header note), once per workout, so copies
         // of an unreadable workout still show once.
-        standalone.append(contentsOf: byUnreadableWorkout.values.compactMap(mostComplete))
-        entries.append(contentsOf: standalone.map { supplement in
+        let groups = standalone.map { [$0] } + byUnreadableWorkout.values
+        entries.append(contentsOf: groups.compactMap { copies in
+            guard let supplement = mostComplete(copies) else { return nil }
             // Standalone: the session's own distance is the ENTRY's
             // distance (it used to be dropped here, so an 8 km Fitbit run
             // rendered as "40 min" alone).
-            ActivityEntry(
+            return ActivityEntry(
                 id: supplement.externalID,
                 kind: .unlinkedFitbitSession,
                 title: supplement.activityName ?? "Activity",
@@ -503,7 +526,8 @@ enum ActivityConsolidator {
                 sourceLabel: supplement.sourceLabel,
                 supplement: nil,
                 family: ActivityFamily(googleExerciseType: supplement.exerciseType),
-                distanceMeters: supplement.distanceMeters
+                distanceMeters: supplement.distanceMeters,
+                sessionIDs: Set(copies.map(\.externalID))
             )
         })
 
