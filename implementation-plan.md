@@ -1249,7 +1249,7 @@ working notes). Landed as one native GitHub stack, bottom first:
 - **WP-96 — Lows and nits (F9, F11, N1–N4).** Background modes match use; portrait only;
   icon-picker stale-name fix; version 1.0.0.
 
-## iPhone Duo and Apple Watch (WP-147 – WP-168) — draft plan
+## iPhone Duo and Apple Watch (WP-147 – WP-169) — draft plan
 
 WP-146 is this plan. Two additions, the Duo first (owner, 2026-12-20). The owner has no
 Duo, so every Duo check runs in Simulator, driven by the agent. Watch work is checked in
@@ -1473,6 +1473,11 @@ Asked for by the owner (2026-12-26): "discard one on the watch after the workout
 Asked for by the owner (2026-12-26): "an option to remove a workout from healthloom". Also:
 Disconnect & wipe must take the routes with it. Only workouts HealthLoom saved: "hiding and
 unhiding workouts is not necessary".
+
+#### WP-169 · Permissions asked once, at first launch
+Asked for by the owner (2026-12-26): "make sure the app asks for needed permission on first
+launch and that those are sticky so we don't run into the same issues as in the past where the
+app was asking for permission repeatedly".
 
 ### Open questions (decide before the affected WP)
 1. D18: glass capsule kept and made pose-aware, or system `TabView`? (WP-148)

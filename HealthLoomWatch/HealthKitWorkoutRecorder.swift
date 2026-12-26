@@ -18,19 +18,6 @@ final class HealthKitWorkoutRecorder: WorkoutRecorder {
     }
 
     private static let log = Logger(subsystem: "app.healthloom", category: "watch-workout")
-    /// The live builder saves the watch's own readings with the workout, so
-    /// the workout and its route are all HealthLoom writes.
-    private static let shareTypes: Set<HKSampleType> = [.workoutType(), HKSeriesType.workoutRoute()]
-    private static let readTypes: Set<HKObjectType> = [
-        HKQuantityType(.heartRate),
-        HKQuantityType(.activeEnergyBurned),
-        HKQuantityType(.distanceWalkingRunning),
-        HKQuantityType(.runningSpeed),
-        HKQuantityType(.runningPower),
-        HKQuantityType(.runningStrideLength),
-        HKQuantityType(.distanceSwimming),
-        HKQuantityType(.swimmingStrokeCount),
-    ]
 
     private let store = HKHealthStore()
     private let events: AsyncStream<WorkoutEvent>
@@ -49,19 +36,15 @@ final class HealthKitWorkoutRecorder: WorkoutRecorder {
     }
 
     func start(_ plan: WorkoutPlan, goals: RunGoals?) async throws(WorkoutFailure) -> AsyncStream<WorkoutEvent> {
-        do {
-            try await store.requestAuthorization(toShare: Self.shareTypes, read: Self.readTypes)
-        } catch {
-            Self.log.error("authorization request failed: \(error, privacy: .private)")
-            throw .couldNotStart
-        }
+        // Asked when the app first opened; again only for want of an answer.
+        do { try await WatchPermissions.askHealth(store) } catch { throw .couldNotStart }
         guard store.authorizationStatus(for: .workoutType()) == .sharingAuthorized else {
             throw .healthAccessDenied
         }
         // Before the clock starts: on a first run the questions would
         // otherwise cover it, one after the other.
         if plan.usesGPS { await route.requestAccess() }
-        if plan == .running { await motion.requestAccess() }
+        if plan == .running { await MotionSensors.requestAccess() }
 
         let configuration = plan.configuration
         let session: HKWorkoutSession

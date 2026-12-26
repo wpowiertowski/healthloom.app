@@ -53,13 +53,9 @@ final class RouteRecorder: NSObject, CLLocationManagerDelegate {
         manager.desiredAccuracy = kCLLocationAccuracyBest
     }
 
-    /// Asks for location if the wearer hasn't been asked, and gives them time
-    /// to answer. A later yes still starts the route.
-    func requestAccess() async {
-        guard manager.authorizationStatus == .notDetermined else { return }
-        manager.requestWhenInUseAuthorization()
-        await wait(upTo: permissionLimit) { manager.authorizationStatus != .notDetermined }
-    }
+    /// Asks for location if that has no answer. A later yes still starts the
+    /// route.
+    func requestAccess() async { await WatchPermissions.askLocation(manager) }
 
     func start(_ plan: WorkoutPlan, store: HKHealthStore) {
         // `.fitness` is for moving on foot.

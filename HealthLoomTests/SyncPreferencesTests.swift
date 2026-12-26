@@ -16,7 +16,7 @@ import HealthKit
 import CoachKit
 import CoreModel
 @testable import HealthLoom
-import SyncKit
+@testable import SyncKit
 
 @Suite("SyncPreferences - pure functions")
 struct SyncPreferencesPureFunctionTests {
@@ -272,6 +272,29 @@ struct ManualSyncTypesTests {
             }
         }
         #expect(requestSites.map { URL(fileURLWithPath: $0).lastPathComponent } == ["SyncPreferences.swift"])
+    }
+
+    // catches (WP-169): the watch app asking about a type in one direction
+    // where the iPhone asks in two, or about one the iPhone never asks for.
+    // The two apps share their answers, so either would undo an answer given
+    // on the other and bring its sheet back.
+    @Test func theWatchAsksForNothingTheIPhoneDoesNot() throws {
+        let request = SyncPreferences.healthSharingRequest
+        let (share, read) = try HealthKitAuth().shareAndReadRequest(
+            share: request.share, read: request.read, includingWorkoutShare: request.includingWorkoutShare,
+            extraRead: request.extraRead
+        )
+        let types = WatchHealthRequest.share.union(WatchHealthRequest.read)
+        #expect(!types.isEmpty)
+        for type in types {
+            #expect(WatchHealthRequest.share.contains(type) == share.contains(type), "write \(type)")
+            #expect(WatchHealthRequest.read.contains(type) == read.contains(type), "read \(type)")
+        }
+        let asking = try scanSources(in: "HealthLoomWatch").filter { $0.code.contains("requestAuthorization(") }
+        #expect(asking.map { URL(fileURLWithPath: $0.file).lastPathComponent } == ["WatchPermissions.swift"])
+        #expect(asking.first?.code.contains(
+            "requestAuthorization(toShare: WatchHealthRequest.share, read: WatchHealthRequest.read)"
+        ) == true)
     }
 
     // catches (WP-122): the activity detail's reads left out of the one
