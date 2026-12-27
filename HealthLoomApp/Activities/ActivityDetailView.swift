@@ -186,7 +186,7 @@ private struct ActivityRouteMap: View {
     var body: some View {
         Map(initialPosition: .automatic, interactionModes: [.pan, .zoom]) {
             MapPolyline(coordinates: route.coordinates)
-                .stroke(Theme.accent, lineWidth: 3)
+                .stroke(Theme.accent, style: ActivitySeriesChart.lineStyle)
             if let first = route.coordinates.first {
                 Annotation("Start", coordinate: first) { marker(Theme.Field.slate.color) }
             }
@@ -271,6 +271,9 @@ struct ActivitySeriesChart: View {
     /// line still reads as secondary by being lighter (`opacity`) and
     /// drawn underneath (`drawOrder`).
     static let lineWidth: CGFloat = 1
+    /// Also the route's on the map (WP-170, owner): wider, the runs of a
+    /// kite session merged into a blob, with a spike at every sharp turn.
+    static let lineStyle = StrokeStyle(lineWidth: lineWidth, lineCap: .round, lineJoin: .round)
 
     /// WP-99: a comparison line read from Google is lighter than the lines
     /// the app uses.
@@ -304,7 +307,7 @@ struct ActivitySeriesChart: View {
                     )
                     .foregroundStyle(Self.color(line.origin))
                     .opacity(Self.opacity(line, in: series))
-                    .lineStyle(StrokeStyle(lineWidth: Self.lineWidth))
+                    .lineStyle(Self.lineStyle)
                 }
             }
         }
