@@ -10895,3 +10895,11 @@ Settings has a Feedback section with two links (owner), above the export.
   the WP-122 split, so route access may be off there. It's on the test plan.
 - **The location question** no longer names three sports; it says "workouts that need your
   location, like running or surfing", as the privacy policy does.
+
+## WP-170 — The route in the graphs' line
+
+- **The map draws the route with the graphs' own line** (`ActivitySeriesChart.lineStyle`, 1 pt),
+  so the two can't drift apart. At 3 pt the runs of a kite session merged into a blob.
+- **Its corners are round.** A sharp turn in a thick line with pointed corners drew a spike.
+- **Checked** on the simulator with a made-up session of 68 crossings; MapKit draws nothing in
+  the snapshot tests.
