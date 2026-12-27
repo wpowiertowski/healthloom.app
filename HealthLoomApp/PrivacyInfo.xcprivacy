@@ -3,30 +3,31 @@
 <!--
   WP-92: HealthLoom's privacy manifest (App Store required-reason API policy).
 
-  - No tracking, no tracking domains.
+  - No tracking, and so no NSPrivacyTrackingDomains key (Apple's TN3181).
   - Required-reason APIs: UserDefaults only, for the app's own settings and
     state (CA92.1). scripts/check-privacy-manifest.sh (CI launch gate) fails
     if the code starts using another required-reason API category that isn't
     declared here.
   - Collected data: only what leaves the device. Health and fitness data and
     coach messages are sent to the user's chosen cloud AI provider (Claude,
-    with the user's own key) after consent, to answer the user -- App
+    with the user's own key) after consent, to answer the user: App
     Functionality, linked to the user, not tracking. Google data is fetched to
     the device and iCloud holds settings only, so neither is "collected".
     Apple's Private Cloud Compute (WP-138), also after consent, isn't either:
     it processes a request only to answer it and keeps nothing, and neither
-    HealthLoom nor Apple can read it afterwards -- Apple's definition of
+    HealthLoom nor Apple can read it afterwards. Apple's definition of
     collection is data kept longer than servicing the request needs. The
     privacy policy must still name it, and does (WP-138 step 3:
     healthloom.app/privacy/, effective 2026-12-18). Keep this list and App Store Connect's
     privacy labels identical.
+  - No two hyphens in a row in this comment: XML forbids it, plutil and Xcode
+    let it pass, and it is the likely reason App Store Connect rejected
+    build 97 (ITMS-91056).
 -->
 <plist version="1.0">
 <dict>
 	<key>NSPrivacyTracking</key>
 	<false/>
-	<key>NSPrivacyTrackingDomains</key>
-	<array/>
 	<key>NSPrivacyAccessedAPITypes</key>
 	<array>
 		<dict>

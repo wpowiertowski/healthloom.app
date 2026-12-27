@@ -15,6 +15,9 @@ import Testing
     @Test func theAppShipsItsPrivacyManifest() throws {
         let url = try #require(Bundle.main.url(forResource: "PrivacyInfo", withExtension: "xcprivacy"))
         let data = try Data(contentsOf: url)
+        // catches (WP-171): a manifest App Store Connect can't parse. The
+        // property list reader below accepts one.
+        #expect(XMLParser(data: data).parse())
         let plist = try #require(try PropertyListSerialization.propertyList(from: data, format: nil) as? [String: Any])
         #expect(plist["NSPrivacyTracking"] as? Bool == false)
         let apis = try #require(plist["NSPrivacyAccessedAPITypes"] as? [[String: Any]])
