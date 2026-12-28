@@ -34,6 +34,8 @@ final class RouteRecorder: NSObject, CLLocationManagerDelegate {
     /// Whether the live figures come from the fixes, as well as the route.
     private var feedsScreen = false
     private var hasRouteFailed = false
+    /// Hears every fix, also those outside the running periods.
+    var onFixes: (([CLLocation]) -> Void)?
 
     private enum GPS {
         /// Not started.
@@ -127,6 +129,7 @@ final class RouteRecorder: NSObject, CLLocationManagerDelegate {
     }
 
     func locationManager(_ manager: CLLocationManager, didUpdateLocations locations: [CLLocation]) {
+        onFixes?(locations)
         // Also after the GPS is off, until the route is saved: a suspended
         // app can hear of the end before the fixes that led up to it. Their
         // own time decides.

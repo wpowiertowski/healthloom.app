@@ -24,6 +24,8 @@ struct HealthLoomWatchApp: App {
         }
         _model = State(initialValue: model)
         phone = PhoneLink { model.receive($0) }
+        // Before a workout can start a recording of its own.
+        MotionTraceFolder.finishInterrupted()
         phone.start()
     }
 

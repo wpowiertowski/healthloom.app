@@ -27,6 +27,14 @@ nonisolated public enum WorkoutPlan: Equatable, Sendable {
         case .strength, .poolSwim: false
         }
     }
+
+    /// Whether its raw motion can be recorded, to study jumps with.
+    public var hasMotionTrace: Bool {
+        switch self {
+        case .kiteFoil: true
+        case .running, .strength, .poolSwim: false
+        }
+    }
 }
 
 /// A pool swim, chosen before the start (WP-159). The pool's length can't be

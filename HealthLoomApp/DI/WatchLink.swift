@@ -12,7 +12,7 @@ import WatchConnectivity
 
 @MainActor
 final class WatchLink: NSObject {
-    private static let log = Logger(subsystem: "app.healthloom", category: "watch-link")
+    nonisolated private static let log = Logger(subsystem: "app.healthloom", category: "watch-link")
 
     private let settings: @MainActor () -> WatchSettings
     private var updates: Task<Void, Never>?
@@ -56,6 +56,15 @@ extension WatchLink: WCSessionDelegate {
 
     nonisolated func sessionWatchStateDidChange(_ session: WCSession) {
         Task { @MainActor in sendCurrent() }
+    }
+
+    /// A kite session's motion recording, moved in before this returns.
+    nonisolated func session(_ session: WCSession, didReceive file: WCSessionFile) {
+        do {
+            try MotionTraceStore().keep(file.fileURL)
+        } catch {
+            Self.log.error("motion recording not kept: \(error, privacy: .private)")
+        }
     }
 
     nonisolated func sessionDidBecomeInactive(_ session: WCSession) {}

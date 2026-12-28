@@ -25,6 +25,7 @@ final class HealthKitWorkoutRecorder: WorkoutRecorder {
     private let motion: MotionSensors
     private let route: RouteRecorder
     private var recording: Recording?
+    private var trace: MotionTraceRecorder?
 
     init() {
         let (events, continuation) = AsyncStream.makeStream(of: WorkoutEvent.self)
@@ -82,6 +83,11 @@ final class HealthKitWorkoutRecorder: WorkoutRecorder {
         }
         recording = Recording(plan: plan, session: session, builder: builder)
         if plan == .running { motion.start(at: start) }
+        if plan.hasMotionTrace, let trace = MotionTraceRecorder(workoutStart: start) {
+            trace.start()
+            route.onFixes = { [weak trace] in trace?.add($0) }
+            self.trace = trace
+        }
         if plan.usesGPS { route.start(plan, store: store) }
         if let goals {
             // Not waited for: the run is under way, and its goals are extra.
@@ -105,6 +111,7 @@ final class HealthKitWorkoutRecorder: WorkoutRecorder {
         recording?.session.stopActivity(with: .now)
         motion.stop()
         route.stop()
+        trace?.stop()
     }
 
     func discard() {
@@ -112,6 +119,7 @@ final class HealthKitWorkoutRecorder: WorkoutRecorder {
         self.recording = nil
         motion.stop()
         route.discard()
+        trace?.discard()
         Self.discard(recording.session, recording.builder)
     }
 
@@ -163,8 +171,10 @@ final class HealthKitWorkoutRecorder: WorkoutRecorder {
         } catch {
             Self.log.error("workout not saved: \(error, privacy: .private)")
             route.discard()
+            PhoneLink.send(trace?.finish() ?? [])
             throw .notSaved
         }
+        PhoneLink.send(trace?.finish() ?? [])
         let distance: Double?
         var progress: SwimProgress?
         switch recording.plan {

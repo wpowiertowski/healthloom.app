@@ -231,6 +231,9 @@ targets:
         # `AppEnvironment.googleAuthConfig.redirectURIScheme`, which derives
         # it from the client ID -- GoogleOAuthClientTests checks the built
         # Info.plist against it.
+        # This branch only: the motion recordings show in the Files app.
+        UIFileSharingEnabled: true
+        LSSupportsOpeningDocumentsInPlace: true
         CFBundleURLTypes:
           - CFBundleTypeRole: Editor
             CFBundleURLName: com.healthloom.app.oauth
@@ -329,7 +332,8 @@ targets:
           HealthLoom doesn't send your location anywhere else.
         NSMotionUsageDescription: >-
           HealthLoom uses your watch's motion sensors during a run to show
-          your cadence and how far you have climbed.
+          your cadence and how far you have climbed. This test version also
+          records them during kite and foil sessions.
         NSHealthUpdateUsageDescription: >-
           HealthLoom saves the workouts you record on your watch, and the
           routes of those followed by GPS, to Apple Health.

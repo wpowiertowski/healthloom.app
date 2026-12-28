@@ -88,6 +88,11 @@ private struct SportPicker: View {
                     WatchBarButton(title: sport.title, kind: .primary) { choose(sport) }
                         .accessibilityIdentifier("sport.\(sport.rawValue)")
                 }
+                let recordings = MotionTraceFolder.all.count
+                if recordings > 0 {
+                    WatchBarButton(title: "Resend motion (\(recordings))", kind: .secondary) { PhoneLink.sendAllTraces() }
+                        .accessibilityIdentifier("motion.resend")
+                }
             }
             .scenePadding(.horizontal)
         }
@@ -195,6 +200,12 @@ private struct LiveWorkoutView: View {
             }
             WatchBarButton(title: "End", kind: .secondary) { model.end() }
                 .accessibilityIdentifier("live.end")
+            if live.sport == .kiteFoil {
+                Text(MotionTraceStatus.shared.text)
+                    .font(Theme.font(Theme.Step.caption, relativeTo: .caption))
+                    .foregroundStyle(Theme.secondary)
+                    .accessibilityIdentifier("live.motion")
+            }
         }
         .frame(maxHeight: .infinity, alignment: .top)
     }

@@ -26,6 +26,7 @@ struct ActivityDetailView: View {
     var body: some View {
         ThemedScreen(title: entry.title, chrome: .pushed) {
             ActivityDetailContent(entry: entry, detail: detail)
+            MotionTraceSection(workoutStart: entry.start)
             if let removal = entry.removal {
                 ActivityRemovalSection(removal: removal) {
                     try await ActivityRemover.live(modelContainer: appEnvironment.modelContainer).remove(entry)
