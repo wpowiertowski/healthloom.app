@@ -133,7 +133,7 @@ struct ActivityRow: View {
 
 /// The mockup's `.durbar`: a flat field on a `border` track, no radius, no
 /// gradient. Decorative for VoiceOver -- the duration badge says the number.
-private struct DurationField: View {
+struct DurationField: View {
     let fraction: Double
     let field: Theme.Field
 

@@ -145,6 +145,30 @@ struct ActivitiesSnapshotTests {
         }
     }
 
+    // WP-173: the explanation of the bars.
+    @Test("what the bars mean") @MainActor func bars() {
+        for (name, scheme, size) in [
+            ("light-XL", ColorScheme.light, ContentSizeCategory.extraLarge),
+            ("dark-XL", .dark, .extraLarge),
+            ("light-AXXXL", .light, .accessibilityExtraExtraExtraLarge),
+        ] {
+            SnapshotAssert.assert(
+                ActivityBarsLegend(longest: "73 min").padding().background(Theme.canvas), named: "bars-\(name)",
+                colorScheme: scheme, sizeCategory: size
+            )
+        }
+    }
+
+    // catches (WP-173): two kinds of activity drawn in one colour but
+    // explained as one of them, or a kind left out.
+    @Test("every bar colour is explained") @MainActor func everyBarColourIsExplained() {
+        for family in ActivityFamily.allCases {
+            let row = ActivityBarColor.all.first { $0.field == ActivityRow.field(family) }
+            #expect(row?.kind == family.kind, "\(family)")
+            #expect(row?.examples.localizedCaseInsensitiveContains(family.examples) == true, "\(family)")
+        }
+    }
+
     // WP-168: the detail screen's last box.
     @Test("removing an activity") @MainActor func removal() {
         let box = ActivityRemovalSection(removal: .deletesSession) {}

@@ -10926,3 +10926,14 @@ Settings has a Feedback section with two links (owner), above the export.
 - **It was out of date:** it still listed Apple's cloud model as not live, and test counts from
   October.
 - **Left out:** the Gemini tier, which waits on a product decision and isn't planned work.
+
+## WP-173 — What the bars in Activities mean
+
+- **A small (?) beside the title** opens a short explanation: a bar's length is how long the activity
+  lasted beside the longest one listed, its colour the kind of activity. The owner read them as
+  progress bars.
+- **The colours come from the rule the rows are drawn by** (`ActivityRow.field`), and a test covers
+  every kind. The examples beside them are written by hand.
+- **Known gap:** a surfing session from Google, if it sends one, isn't mapped and is drawn as
+  Training, under "anything else".
+- With no activities there is no button.

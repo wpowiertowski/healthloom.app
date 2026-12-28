@@ -55,6 +55,14 @@ final class ActivitiesUITests: XCTestCase {
         // WP-37: hit-region audit over the Activities screen (test plan §6).
         try app.performAccessibilityAudit(for: [.hitRegion])
 
+        // WP-173: what the bars mean, behind the (?), and back.
+        anyElement["activities.bars.help"].tap()
+        let done = app.buttons["activities.bars.done"]
+        XCTAssertTrue(done.waitForExistence(timeout: 10))
+        try app.performAccessibilityAudit(for: [.hitRegion])
+        done.tap()
+        XCTAssertTrue(done.waitForNonExistence(timeout: 10))
+
         // WP-73: the row opens the activity in full. The simulator's store
         // holds no samples for it, so the screen shows its summary and
         // finishes loading (the empty note or charts, never a spinner).
