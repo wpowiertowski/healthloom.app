@@ -272,7 +272,8 @@ struct ActivitySeriesChart: View {
     /// drawn underneath (`drawOrder`).
     static let lineWidth: CGFloat = 1
     /// Also the route's on the map (WP-170, owner): wider, the runs of a
-    /// kite session merged into a blob, with a spike at every sharp turn.
+    /// kite session merged into a blob. The joins are round because pointed
+    /// ones draw a spike at every sharp turn.
     static let lineStyle = StrokeStyle(lineWidth: lineWidth, lineCap: .round, lineJoin: .round)
 
     /// WP-99: a comparison line read from Google is lighter than the lines

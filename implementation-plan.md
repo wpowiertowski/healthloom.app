@@ -1249,7 +1249,7 @@ working notes). Landed as one native GitHub stack, bottom first:
 - **WP-96 — Lows and nits (F9, F11, N1–N4).** Background modes match use; portrait only;
   icon-picker stale-name fix; version 1.0.0.
 
-## iPhone Duo and Apple Watch (WP-147 – WP-170) — draft plan
+## iPhone Duo and Apple Watch (WP-147 – WP-171) — draft plan
 
 WP-146 is this plan. Two additions, the Duo first (owner, 2026-12-20). The owner has no
 Duo, so every Duo check runs in Simulator, driven by the agent. Watch work is checked in
@@ -1482,6 +1482,10 @@ app was asking for permission repeatedly".
 #### WP-170 · The route in the graphs' line
 Asked for by the owner (2026-12-27) after a kite session: "draw the trace on the map using the
 same narrower line as is used in the graphs".
+
+#### WP-171 · A privacy manifest Apple can read
+App Store Connect rejected build 97 for external testers (ITMS-91056). Asked for by the owner
+(2026-12-27).
 
 ### Open questions (decide before the affected WP)
 1. D18: glass capsule kept and made pose-aware, or system `TabView`? (WP-148)

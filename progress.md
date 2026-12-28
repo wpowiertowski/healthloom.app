@@ -10900,6 +10900,20 @@ Settings has a Feedback section with two links (owner), above the export.
 
 - **The map draws the route with the graphs' own line** (`ActivitySeriesChart.lineStyle`, 1 pt),
   so the two can't drift apart. At 3 pt the runs of a kite session merged into a blob.
-- **Its corners are round.** A sharp turn in a thick line with pointed corners drew a spike.
+- **Its corners are round.** Pointed ones drew a spike at every sharp turn. The charts' corners
+  are round now too; the snapshots' smooth lines don't show it.
 - **Checked** on the simulator with a made-up session of 68 crossings; MapKit draws nothing in
   the snapshot tests.
+
+## WP-171 — A privacy manifest Apple can read
+
+- **App Store Connect rejected build 97** for external TestFlight (ITMS-91056, "Invalid privacy
+  manifest", 2026-12-27). It came up with the first build submitted for external testers.
+- **The likely cause:** the comment in the iPhone app's `PrivacyInfo.xcprivacy` had two hyphens
+  in a row, which XML forbids. `plutil -lint`, Xcode and the property list reader accept it;
+  `xmllint`, expat and `XMLParser` don't. Apple named only this file, and the watch app's differs
+  in having no such comment. An accepted build is the proof.
+- **Also changed:** both manifests drop the empty `NSPrivacyTrackingDomains`. Apple's TN3181 says
+  to leave the key out when an app doesn't track.
+- **Caught from now on:** `scripts/check-privacy-manifest.sh` (CI) parses both manifests strictly
+  and refuses tracking domains; `PrivacyManifestTests` parses the one in the built iPhone app.
