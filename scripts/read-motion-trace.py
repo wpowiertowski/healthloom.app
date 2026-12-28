@@ -14,7 +14,7 @@ import statistics
 import struct
 import sys
 
-KINDS = {1: "motion", 2: "pressure", 3: "location", 4: "altitude", 5: "clocks"}
+KINDS = {1: "motion", 2: "pressure", 3: "location", 4: "altitude", 5: "clocks", 6: "note"}
 
 
 def chunks(data):
@@ -77,7 +77,11 @@ def read(files):
                 tables[name].append(struct.unpack("<ddd8f", body))
             elif name == "clocks":
                 tables[name].append(struct.unpack("<ddd", body))
+            elif name == "note":
+                tables[name].append((struct.unpack_from("<d", body)[0], body[8:].decode(errors="replace")))
     clocks = tables.pop("clocks")
+    for time, text in tables.pop("note"):
+        print(f"{time - start:7.1f} s  {text}")
     notes = {"location": "wall clock"}
     for name in ("motion", "pressure", "altitude"):
         tables[name], notes[name] = on_wall_clock(tables[name], received[name], clocks)

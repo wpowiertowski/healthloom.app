@@ -30,54 +30,102 @@ final class MotionTraceStatus {
 }
 
 final class MotionTraceRecorder {
-    nonisolated private static let log = Logger(subsystem: "app.healthloom", category: "motion-trace")
-
-    private let sensors = CMBatchedSensorManager()
+    /// 100 Hz, reading by reading: enough for jumps, and long established.
+    private let standard = CMMotionManager()
+    /// 200 Hz, in batches of a second. On the owner's Ultra 2 it
+    /// went quiet and stayed so (2026-12-28), so it is only what's tried when the
+    /// standard one is quiet, a new one each time.
+    private var fast: CMBatchedSensorManager?
     private let altimeter = CMAltimeter()
-    private let queue = OperationQueue()
+    /// Stopping motion cancels everything on its queue, so it has its own.
+    private let motionQueue = OperationQueue()
+    private let altitudeQueue = OperationQueue()
     private let file: MotionTraceWriter
-    /// Starts the sensors again if they go quiet: at the start, before the
-    /// session quite runs, or around a pause.
+    private var sessionState: () -> Int = { 0 }
+    /// Goes over to the other source while one is quiet.
     private var watchdog: Task<Void, Never>?
+    private static let quietLimit: Duration = .seconds(5)
 
-    /// Nil on a watch without the high-rate sensors (before Series 8 and the
-    /// first Ultra), or when the file can't be made.
+    /// Nil when the file can't be made.
     init?(workoutStart: Date) {
-        guard CMBatchedSensorManager.isDeviceMotionSupported, let file = MotionTraceWriter(workoutStart: workoutStart) else {
-            Self.log.error("no motion recording on this watch, or no file for it")
-            return nil
-        }
+        guard let file = MotionTraceWriter(workoutStart: workoutStart) else { return nil }
         self.file = file
+        motionQueue.maxConcurrentOperationCount = 1
+        standard.deviceMotionUpdateInterval = 1.0 / 100
     }
 
-    /// Once the workout session runs: the high-rate sensors need one.
-    func start() {
-        startMotion()
+    /// Once the workout session runs: the fast sensors need one.
+    func start(sessionState: @escaping () -> Int) {
+        self.sessionState = sessionState
+        var system = utsname()
+        uname(&system)
+        let model = withUnsafeBytes(of: &system.machine) { String(decoding: $0.prefix { $0 != 0 }, as: UTF8.self) }
+        file.note("""
+        \(model), \(ProcessInfo.processInfo.operatingSystemVersionString); standard: available \(standard.isDeviceMotionAvailable); \
+        fast: supported \(CMBatchedSensorManager.isDeviceMotionSupported), access \(CMBatchedSensorManager.authorizationStatus.rawValue); \
+        altimeter: access \(CMAltimeter.authorizationStatus().rawValue)
+        """)
+        startStandard()
         watchdog = Task { [weak self] in
             while (try? await Task.sleep(for: Self.quietLimit)) != nil {
                 guard let self, !Task.isCancelled else { return }
-                guard file.secondsSinceMotion > Self.quietLimit.components.seconds else { continue }
-                Self.log.error("no motion for a while: starting the sensors again")
+                guard isQuiet else { continue }
+                // With the wrist down readings can come in bursts, and stopping
+                // drops those on their way: give them a moment.
+                try? await Task.sleep(for: .seconds(1))
+                guard !Task.isCancelled else { return }
+                guard isQuiet else { continue }
+                note("quiet")
                 MotionTraceStatus.shared.stopped()
-                sensors.stopDeviceMotionUpdates()
-                startMotion()
+                let wasFast = fast != nil
+                stopMotion()
+                if wasFast { startStandard() } else { startFast() }
             }
         }
         if CMAltimeter.isRelativeAltitudeAvailable() {
-            altimeter.startRelativeAltitudeUpdates(to: queue, withHandler: Self.pressureHandler(file))
+            altimeter.startRelativeAltitudeUpdates(to: altitudeQueue, withHandler: Self.pressureHandler(file))
         }
         if CMAltimeter.isAbsoluteAltitudeAvailable() {
-            altimeter.startAbsoluteAltitudeUpdates(to: queue, withHandler: Self.altitudeHandler(file))
+            altimeter.startAbsoluteAltitudeUpdates(to: altitudeQueue, withHandler: Self.altitudeHandler(file))
         }
     }
 
-    /// They deliver a batch a second.
-    private static let quietLimit: Duration = .seconds(5)
+    private var isQuiet: Bool { file.secondsSinceMotion >= Self.quietLimit.components.seconds }
 
-    /// The wait for a batch starts anew, so a slow start isn't cut off again.
-    private func startMotion() {
+    // The wait for a reading starts anew each time, so a slow start isn't
+    // cut off again.
+
+    private func startStandard() {
         file.awaitMotion()
-        sensors.startDeviceMotionUpdates(handler: Self.motionHandler(file))
+        standard.startDeviceMotionUpdates(to: motionQueue, withHandler: Self.readingHandler(file))
+        note("standard: started")
+    }
+
+    private func startFast() {
+        file.awaitMotion()
+        let sensors = CMBatchedSensorManager()
+        fast = sensors
+        sensors.startDeviceMotionUpdates(handler: Self.batchHandler(file))
+        note("fast: started")
+    }
+
+    private func stopMotion() {
+        standard.stopDeviceMotionUpdates()
+        fast?.stopDeviceMotionUpdates()
+        fast = nil
+        // The reading being taken in; no handler waits for the main actor.
+        motionQueue.waitUntilAllOperationsAreFinished()
+        file.flushReadings()
+    }
+
+    /// With all that could keep the sensors quiet.
+    private func note(_ text: String) {
+        let process = ProcessInfo.processInfo
+        let fastState = fast.map { "active \($0.isDeviceMotionActive), \($0.deviceMotionDataFrequency) Hz, batch of \($0.deviceMotionBatch?.count ?? 0)" }
+        file.note("""
+        \(text); session \(sessionState()); standard: active \(standard.isDeviceMotionActive); fast: \(fastState ?? "off"); \
+        low power \(process.isLowPowerModeEnabled), heat \(process.thermalState.rawValue)
+        """)
     }
 
     /// Every fix as it comes, also those the route leaves out.
@@ -88,7 +136,7 @@ final class MotionTraceRecorder {
     /// The sensors go off and the file is closed.
     func stop() {
         watchdog?.cancel()
-        sensors.stopDeviceMotionUpdates()
+        stopMotion()
         altimeter.stopRelativeAltitudeUpdates()
         altimeter.stopAbsoluteAltitudeUpdates()
         file.close()
@@ -109,22 +157,42 @@ final class MotionTraceRecorder {
     // Built in nonisolated functions, as in `MotionSensors`: Core Motion
     // calls them on a queue of its own.
 
-    nonisolated private static func motionHandler(_ file: MotionTraceWriter) -> ([CMDeviceMotion]?, (any Error)?) -> Void {
-        { batch, error in
-            if let error { log.error("motion: \(error, privacy: .private)") }
-            guard let batch, !batch.isEmpty else { return }
-            file.writeMotion(MotionTrace.chunk(batch.map(MotionTrace.Motion.init), receivedAt: .now))
-            // Only motion counts as recording: it is what this is for.
-            let bytes = file.size
-            Task { @MainActor in
-                if let bytes { MotionTraceStatus.shared.show(bytes: bytes) } else { MotionTraceStatus.shared.stopped() }
-            }
+    nonisolated private static func readingHandler(_ file: MotionTraceWriter) -> CMDeviceMotionHandler {
+        { motion, error in
+            if let error { file.note("standard: \(describe(error))") }
+            guard let motion else { return }
+            if file.collect(MotionTrace.Motion(motion)) { showSize(of: file) }
         }
+    }
+
+    nonisolated private static func batchHandler(_ file: MotionTraceWriter) -> ([CMDeviceMotion]?, (any Error)?) -> Void {
+        { batch, error in
+            if let error { file.note("fast: \(describe(error))") }
+            guard let batch, !batch.isEmpty else {
+                file.note("fast: \(batch == nil ? "no batch" : "an empty batch")")
+                return
+            }
+            file.writeMotion(batch.map(MotionTrace.Motion.init))
+            showSize(of: file)
+        }
+    }
+
+    /// Only motion counts as recording: it is what this is for.
+    nonisolated private static func showSize(of file: MotionTraceWriter) {
+        let bytes = file.size
+        Task { @MainActor in
+            if let bytes { MotionTraceStatus.shared.show(bytes: bytes) } else { MotionTraceStatus.shared.stopped() }
+        }
+    }
+
+    nonisolated private static func describe(_ error: any Error) -> String {
+        let error = error as NSError
+        return "\(error.domain) \(error.code)"
     }
 
     nonisolated private static func altitudeHandler(_ file: MotionTraceWriter) -> CMAbsoluteAltitudeHandler {
         { data, error in
-            if let error { log.error("altitude: \(error, privacy: .private)") }
+            if let error { file.note("altitude: \(describe(error))") }
             guard let data else { return }
             file.write(MotionTrace.chunk(
                 absoluteAltitude: data.altitude, accuracy: data.accuracy, precision: data.precision,
@@ -135,7 +203,7 @@ final class MotionTraceRecorder {
 
     nonisolated private static func pressureHandler(_ file: MotionTraceWriter) -> CMAltitudeHandler {
         { data, error in
-            if let error { log.error("pressure: \(error, privacy: .private)") }
+            if let error { file.note("pressure: \(describe(error))") }
             guard let data else { return }
             file.write(MotionTrace.chunk(
                 pressure: data.pressure.doubleValue, relativeAltitude: data.relativeAltitude.doubleValue,
@@ -148,7 +216,7 @@ final class MotionTraceRecorder {
 /// The files themselves, written on whichever queue a reading arrives.
 nonisolated final class MotionTraceWriter: Sendable {
     private static let log = Logger(subsystem: "app.healthloom", category: "motion-trace")
-    /// Nine minutes or so.
+    /// A quarter of an hour or so.
     private static let partLimit = 5_000_000
 
     private struct State {
@@ -158,6 +226,8 @@ nonisolated final class MotionTraceWriter: Sendable {
         var bytesInPart: Int
         var bytes: Int
         var lastMotion = ContinuousClock.now
+        /// Single readings, until there is a batch of them.
+        var readings: [MotionTrace.Motion] = []
     }
 
     private let workoutStart: Date
@@ -190,12 +260,39 @@ nonisolated final class MotionTraceWriter: Sendable {
 
     var secondsSinceMotion: Int64 { state.withLock { (ContinuousClock.now - $0.lastMotion).components.seconds } }
 
+    func note(_ text: String) {
+        Self.log.notice("\(text, privacy: .public)")
+        write(MotionTrace.chunk(note: text, at: .now))
+    }
+
     func awaitMotion() { state.withLock { $0.lastMotion = .now } }
 
-    /// With the clocks beside it, once a batch.
-    func writeMotion(_ data: Data) {
+    /// Takes in one reading; true when that completed a batch.
+    func collect(_ reading: MotionTrace.Motion) -> Bool {
+        let batch = state.withLock { state -> [MotionTrace.Motion] in
+            state.lastMotion = .now
+            state.readings.append(reading)
+            guard state.readings.count >= 100 else { return [] }
+            defer { state.readings = [] }
+            return state.readings
+        }
+        writeMotion(batch)
+        return !batch.isEmpty
+    }
+
+    /// The readings short of a batch.
+    func flushReadings() {
+        writeMotion(state.withLock { state in
+            defer { state.readings = [] }
+            return state.readings
+        })
+    }
+
+    /// With the clocks beside it.
+    func writeMotion(_ batch: [MotionTrace.Motion]) {
+        guard !batch.isEmpty else { return }
         state.withLock { $0.lastMotion = .now }
-        write(data + MotionTrace.chunk(
+        write(MotionTrace.chunk(batch, receivedAt: .now) + MotionTrace.chunk(
             clocksAt: .now,
             awake: Double(clock_gettime_nsec_np(CLOCK_UPTIME_RAW)) / 1e9,
             sinceStartUp: Double(clock_gettime_nsec_np(CLOCK_MONOTONIC_RAW)) / 1e9

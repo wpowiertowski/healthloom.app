@@ -24,6 +24,8 @@
 //
 //   5 clocks    the wall clock (Float64, Unix), and at that moment the seconds
 //               since start-up without and with the time asleep (Float64)
+//   6 note      the wall clock (Float64, Unix), then UTF-8: which sensors were
+//               started, and what they answered
 //
 // Which clock a sensor's readings carry isn't documented for all of them, so
 // the reader works it out from `received`, then places them by the clocks.
@@ -132,6 +134,13 @@ nonisolated public enum MotionTrace {
         var body = Data()
         for value in [date.timeIntervalSince1970, awake, sinceStartUp] { body.append(value) }
         return chunk(kind: 5, body)
+    }
+
+    public static func chunk(note: String, at date: Date) -> Data {
+        var body = Data()
+        body.append(date.timeIntervalSince1970)
+        body.append(contentsOf: note.utf8)
+        return chunk(kind: 6, body)
     }
 
     private static func chunk(kind: UInt8, _ body: Data) -> Data {

@@ -84,7 +84,7 @@ final class HealthKitWorkoutRecorder: WorkoutRecorder {
         recording = Recording(plan: plan, session: session, builder: builder)
         if plan == .running { motion.start(at: start) }
         if plan.hasMotionTrace, let trace = MotionTraceRecorder(workoutStart: start) {
-            trace.start()
+            trace.start { session.state.rawValue }
             route.onFixes = { [weak trace] in trace?.add($0) }
             self.trace = trace
         }

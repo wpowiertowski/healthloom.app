@@ -46,6 +46,7 @@ import Testing
         )))
         data.append(MotionTrace.chunk(absoluteAltitude: 1.5, accuracy: 2, precision: 0.25, time: 86_403, receivedAt: start + 4))
         data.append(MotionTrace.chunk(clocksAt: start + 5, awake: 86_405, sinceStartUp: 90_000))
+        data.append(MotionTrace.chunk(note: "fast sensor: quiet", at: start + 6))
 
         var reader = Reader(data: data, offset: 4)
         #expect(data.prefix(4) == Data("HLMT".utf8))
@@ -86,6 +87,12 @@ import Testing
         #expect(reader.integer(UInt8.self) == 5)
         #expect(reader.integer(UInt32.self) == 24)
         #expect([reader.double(), reader.double(), reader.double()] == [(start + 5).timeIntervalSince1970, 86_405, 90_000])
+
+        #expect(reader.integer(UInt8.self) == 6)
+        #expect(reader.integer(UInt32.self) == 8 + 18)
+        #expect(reader.double() == (start + 6).timeIntervalSince1970)
+        #expect(data.dropFirst(reader.offset).prefix(18) == Data("fast sensor: quiet".utf8))
+        reader.offset += 18
         #expect(reader.offset == data.count)
     }
 
