@@ -63,6 +63,7 @@ struct ActivitiesView: View {
     @AppStorage(UserDefaultsRemovedActivities.defaultsKey) private var removedData: Data?
     @State private var workouts: [WorkoutSummary] = []
     @State private var hasLoaded = false
+    @State private var isShowingBarsHelp = false
     private let provider = ActivitiesProvider()
 
     private var entries: [ActivityEntry] {
@@ -84,6 +85,10 @@ struct ActivitiesView: View {
         // row's duration fraction all read this one array.
         let entries = self.entries
         ThemedScreen(title: "Activities", chrome: chrome) {
+            if !entries.isEmpty {
+                ActivityBarsHelpButton { isShowingBarsHelp = true }
+            }
+        } content: {
             if entries.isEmpty && hasLoaded {
                 Text("No activities yet. Workouts recorded by your Apple Watch and activities synced from your Fitbit will appear here.")
                     .font(Theme.font(Theme.Step.caption, .regular, relativeTo: .footnote))
@@ -116,6 +121,9 @@ struct ActivitiesView: View {
                     }
                 }
             }
+        }
+        .sheet(isPresented: $isShowingBarsHelp) {
+            ActivityBarsHelp(longest: ActivitySummary.longest(in: entries)?.durationText) { isShowingBarsHelp = false }
         }
         // Keyed on `since` (WP-139 review F1): a view value built after
         // midnight moves the sessions' window a day, and the workouts must

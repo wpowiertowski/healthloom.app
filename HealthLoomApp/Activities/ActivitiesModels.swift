@@ -403,11 +403,15 @@ struct ActivitySummary: Equatable {
         ]
     }
 
+    /// The entry whose bar is full.
+    static func longest(in entries: [ActivityEntry]) -> ActivityEntry? {
+        entries.max { $0.duration < $1.duration }
+    }
+
     /// Each entry's duration as a fraction of the longest listed -- the
     /// duration bar's length (the mockup's "duration as field").
     static func durationFraction(of entry: ActivityEntry, in entries: [ActivityEntry]) -> Double {
-        let longest = entries.map(\.duration).max() ?? 0
-        guard longest > 0 else { return 0 }
+        guard let longest = longest(in: entries)?.duration, longest > 0 else { return 0 }
         return min(max(entry.duration / longest, 0), 1)
     }
 }
