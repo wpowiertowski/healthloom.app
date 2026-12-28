@@ -10917,3 +10917,12 @@ Settings has a Feedback section with two links (owner), above the export.
   to leave the key out when an app doesn't track.
 - **Caught from now on:** `scripts/check-privacy-manifest.sh` (CI) parses both manifests strictly
   and refuses tracking domains; `PrivacyManifestTests` parses the one in the built iPhone app.
+
+## WP-172 — A README for newcomers
+
+- **Under a third of its old length:** what HealthLoom does, as a checklist of supported and
+  planned, then feedback, building it and where to read more. This log and the plan hold the
+  rest.
+- **It was out of date:** it still listed Apple's cloud model as not live, and test counts from
+  October.
+- **Left out:** the Gemini tier, which waits on a product decision and isn't planned work.
