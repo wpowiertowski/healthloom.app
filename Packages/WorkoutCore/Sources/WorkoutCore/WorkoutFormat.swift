@@ -36,6 +36,18 @@ nonisolated public enum WorkoutFormat {
         return number(reading, fractionDigits: 2, locale: locale)
     }
 
+    /// One decimal, for a jump's seconds in the air.
+    public static func tenths(_ reading: Double?, locale: Locale = .current) -> String {
+        guard let reading else { return noReading }
+        return number(reading, fractionDigits: 1, locale: locale)
+    }
+
+    /// A jump's height, in metres or feet.
+    public static func jump(meters: Double?, unit: DistanceUnit, locale: Locale = .current) -> String {
+        guard let meters else { return noReading }
+        return unit.jump(meters: meters, locale: locale)
+    }
+
     /// Time per kilometre or mile, "5:31". A dash before there is a speed,
     /// and when standing: slower than `slowestSpeed` isn't a pace.
     public static func pace(metersPerSecond speed: Double?, unit: DistanceUnit, locale: Locale = .current) -> String {

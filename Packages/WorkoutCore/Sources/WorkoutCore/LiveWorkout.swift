@@ -28,10 +28,13 @@ nonisolated public struct LiveWorkout: Equatable, Sendable {
     public private(set) var swim: SwimProgress?
     /// Distance and speed from GPS; nil for a sport that doesn't use them.
     public private(set) var track: GPSTrack?
+    /// Nil for a sport without jumps.
+    public private(set) var jumps: JumpLog?
     private var strokes: Double?
     /// Strokes by the last wall: those since belong to a lap not yet counted.
     private var strokesAtWall: Double?
     private var lastWall: Date?
+    private let startedAt: Date
     public private(set) var clock: WorkoutClock
     private var latestHeartRate: DatedValue?
     public private(set) var averageHeartRate: Double?
@@ -58,8 +61,11 @@ nonisolated public struct LiveWorkout: Equatable, Sendable {
         case .running: break
         case .strength: setLog = SetLog()
         case .poolSwim(let swim): self.swim = SwimProgress(swim)
-        case .kiteFoil: track = GPSTrack()
+        case .kiteFoil:
+            track = GPSTrack()
+            jumps = JumpLog()
         }
+        startedAt = start
         clock = WorkoutClock(startedAt: start)
         splits = SplitTracker(length: units.distance.meters)
     }
@@ -103,7 +109,8 @@ nonisolated public struct LiveWorkout: Equatable, Sendable {
     public func summary(at date: Date) -> WorkoutSummary {
         WorkoutSummary(
             sport: sport, duration: clock.elapsed(at: date), averageHeartRate: averageHeartRate, activeEnergy: activeEnergy,
-            distance: distance, sets: setLog?.sets, topSpeed: track?.topSpeed, swim: swim
+            distance: distance, sets: setLog?.sets, topSpeed: track?.topSpeed, swim: swim,
+            jumps: jumps?.saved
         )
     }
 
@@ -167,8 +174,14 @@ nonisolated public struct LiveWorkout: Equatable, Sendable {
                 clock.elapsed(at: fix.date) - clock.elapsed(at: since) < fix.date.timeIntervalSince(since) - 0.01
             }
             self.track = track
+            jumps?.add(fix)
             distance = track.distance
             distanceElapsed = clock.elapsed(at: fix.date)
+        case .jump(let jump):
+            // The sensors keep going through a pause.
+            guard clock.elapsed(at: jump.landing) - clock.elapsed(at: jump.takeOff) > jump.airTime - 0.01 else { return }
+            let startedAt = startedAt
+            jumps?.add(jump, workoutStart: startedAt)
         case .altitude(let value):
             // The barometer keeps reporting through a pause.
             guard !clock.isPaused else { return }

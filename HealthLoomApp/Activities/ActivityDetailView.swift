@@ -89,6 +89,11 @@ struct ActivityDetailContent: View {
             }
             .accessibilityIdentifier("activity.detail.figures")
 
+            if let jumps = entry.kiteJumps {
+                ThemedSectionHeader(title: "Jumps")
+                ActivityJumpList(jumps: jumps, start: entry.start)
+            }
+
             if let detail {
                 // Built here, in the units chosen now, so changing one in
                 // Settings redraws an open detail (WP-79).

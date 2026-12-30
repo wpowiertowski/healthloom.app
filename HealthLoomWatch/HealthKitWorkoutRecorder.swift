@@ -23,6 +23,7 @@ final class HealthKitWorkoutRecorder: WorkoutRecorder {
     private let events: AsyncStream<WorkoutEvent>
     private let relay: WorkoutEventRelay
     private let motion: MotionSensors
+    private let jumps: JumpSensor
     private let route: RouteRecorder
     private var recording: Recording?
 
@@ -33,6 +34,7 @@ final class HealthKitWorkoutRecorder: WorkoutRecorder {
         relay = WorkoutEventRelay(continuation: continuation, periods: periods)
         route = RouteRecorder(periods: periods, continuation: continuation)
         motion = MotionSensors(continuation: continuation)
+        jumps = JumpSensor(continuation: continuation)
     }
 
     func start(_ plan: WorkoutPlan, goals: RunGoals?) async throws(WorkoutFailure) -> AsyncStream<WorkoutEvent> {
@@ -44,7 +46,7 @@ final class HealthKitWorkoutRecorder: WorkoutRecorder {
         // Before the clock starts: on a first run the questions would
         // otherwise cover it, one after the other.
         if plan.usesGPS { await route.requestAccess() }
-        if plan == .running { await MotionSensors.requestAccess() }
+        if plan.usesMotion { await MotionSensors.requestAccess() }
 
         let configuration = plan.configuration
         let session: HKWorkoutSession
@@ -82,6 +84,7 @@ final class HealthKitWorkoutRecorder: WorkoutRecorder {
         }
         recording = Recording(plan: plan, session: session, builder: builder)
         if plan == .running { motion.start(at: start) }
+        if plan == .kiteFoil { jumps.start() }
         if plan.usesGPS { route.start(plan, store: store) }
         if let goals {
             // Not waited for: the run is under way, and its goals are extra.
@@ -104,6 +107,7 @@ final class HealthKitWorkoutRecorder: WorkoutRecorder {
     func stop() {
         recording?.session.stopActivity(with: .now)
         motion.stop()
+        jumps.stop()
         route.stop()
     }
 
@@ -111,6 +115,7 @@ final class HealthKitWorkoutRecorder: WorkoutRecorder {
         guard let recording else { return }
         self.recording = nil
         motion.stop()
+        jumps.stop()
         route.discard()
         Self.discard(recording.session, recording.builder)
     }
@@ -120,10 +125,11 @@ final class HealthKitWorkoutRecorder: WorkoutRecorder {
         builder.discardWorkout()
     }
 
-    func save(endedAt end: Date, sets: StrengthSets?, gps: GPSFigures?) async throws(WorkoutFailure) -> WorkoutSummary {
+    func save(endedAt end: Date, sets: StrengthSets?, gps: GPSFigures?, jumps: KiteJumps?) async throws(WorkoutFailure) -> WorkoutSummary {
         guard let recording else { throw .notSaved }
         self.recording = nil
         motion.stop()
+        self.jumps.stop()
         // Last, and on failure too: until the session ends the watch keeps
         // its sensors on, and no other workout can start.
         defer { recording.session.end() }
@@ -131,6 +137,7 @@ final class HealthKitWorkoutRecorder: WorkoutRecorder {
         route.stop()
         var savedSets: StrengthSets?
         var savedGPS: GPSFigures?
+        var savedJumps: KiteJumps?
         do {
             try await builder.endCollection(at: end)
             if let sets {
@@ -150,6 +157,14 @@ final class HealthKitWorkoutRecorder: WorkoutRecorder {
                     savedGPS = gps
                 } catch {
                     Self.log.error("distance not saved with the workout: \(error, privacy: .private)")
+                }
+            }
+            if let jumps {
+                do {
+                    try await builder.addMetadata(jumps.workoutMetadata)
+                    savedJumps = jumps
+                } catch {
+                    Self.log.error("jumps not saved with the workout: \(error, privacy: .private)")
                 }
             }
             if let workout = try await builder.finishWorkout() {
@@ -193,7 +208,8 @@ final class HealthKitWorkoutRecorder: WorkoutRecorder {
             distance: distance,
             sets: savedSets,
             topSpeed: savedGPS?.topSpeed,
-            swim: progress
+            swim: progress,
+            jumps: savedJumps
         )
     }
 }

@@ -127,7 +127,10 @@ public final class WorkoutModel {
                 throw .couldNotStart
             }
             phase = .saving(live)
-            phase = .finished(try await recorder.save(endedAt: end ?? .now, sets: live.setLog?.sets, gps: live.track?.figures), settings.units)
+            let summary = try await recorder.save(
+                endedAt: end ?? .now, sets: live.setLog?.sets, gps: live.track?.figures, jumps: live.jumps?.saved
+            )
+            phase = .finished(summary, settings.units)
         } catch {
             phase = .failed(error)
         }

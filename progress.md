@@ -10937,3 +10937,34 @@ Settings has a Feedback section with two links (owner), above the export.
 - **Known gap:** a surfing session from Google, if it sends one, isn't mapped and is drawn as
   Training, under "anything else".
 - With no activities there is no button.
+
+## WP-174 — Kite jumps
+
+- **Worked out from two sessions the owner recorded** (2026-12-30) with a build of their own that
+  kept the raw motion: 38.7 minutes of kiting among 2-3 m waves, about 20 larger jumps by their
+  count, and 64 minutes of foiling with no jumps and many crashes. Both are test data, without
+  the locations (`Recordings/README.md`).
+- **A kite jump is not free fall.** The kite carries the rider: a pull of 1.2 to 2.8 g, then 2.6
+  to 4.6 s of sinking at about 0.2 g, then the landing. A test on land, jumping by leg, looked
+  nothing like it.
+- **Several signs, one score:** the pull, the float, how smooth it is and its length. The 24
+  jumps found score 0.78 or more; nothing else over 2 m passed 0.44, and the foiling session's
+  best is 0.48 at 1.5 m. The first is 8 minutes in and the highest, 5.6 m, at 24:32, as the
+  owner remembers it.
+- **Height** is the acceleration added up twice, between the moments before the pull and after
+  the landing when the rider moves neither up nor down. That those speeds come out near 0 also
+  tells the landing from a tug in mid-air. No reference device was worn, so the heights
+  are unproven; a landing lower or higher than the take-off by 2 m is 1 m of error.
+- **What didn't help:** the fused altitude stood still on the water, the barometer followed the
+  spray, and GPS altitude counts the wave (owner: "gps height is absolute").
+- **A jump shows five to six seconds after its landing,** once a later landing is ruled out. One
+  that lands in the last seconds before End isn't counted.
+- **From the review:** the first version settled a jump a second too early, so a tug in mid-air
+  could pass for the landing, depending on when the detector looked; a wrong GPS fix
+  could become the distance; and several tests missed the bugs they named. Drop-outs of
+  the sensor up to a quarter of a second are bridged now; the recordings have none.
+- **50 readings a second,** not the 200 of `CMBatchedSensorManager`, which went quiet for good on
+  the owner's Ultra 2. The jumps are the same at 100; at 25 one is missed.
+- **On the watch** the last and the highest jump take the place of the average speed and heart
+  rate (owner), and the figures moved up into the empty strip under the title.
+- **Before release:** the privacy policy says motion is used only during runs.

@@ -45,6 +45,7 @@ Intelligence.
 - [x] Strength sessions, counting sets and exercises with a tap
 - [x] Pool swims, with laps, pace and a predicted finish time
 - [x] Kite and foil surfing, with speed, distance and your route
+- [x] Kite jumps, with height, time in the air and distance
 
 **AI coach (optional)**
 

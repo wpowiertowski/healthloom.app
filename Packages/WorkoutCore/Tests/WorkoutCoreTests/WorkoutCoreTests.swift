@@ -109,7 +109,7 @@ private final class FakeRecorder: WorkoutRecorder {
         if reportsStop { report(.stopped(at: t0 + 90)) }
     }
 
-    func save(endedAt end: Date, sets: StrengthSets?, gps: GPSFigures?) async throws(WorkoutFailure) -> WorkoutSummary {
+    func save(endedAt end: Date, sets: StrengthSets?, gps: GPSFigures?, jumps: KiteJumps?) async throws(WorkoutFailure) -> WorkoutSummary {
         savedEnd = end
         savedSets = sets
         if let saveFailure { throw saveFailure }

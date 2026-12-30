@@ -70,7 +70,7 @@ Local Swift packages, dependency-ordered (each depends only on packages above it
 | `SyncKit` | Pull → map → resolve conflicts → write pipeline + scheduling. | `TypeMapper`, `WatchCoverageIndex`, `ConflictResolver`, `HealthKitWriter`, `actor SyncEngine`, `BackfillCoordinator`, `SyncScheduler` |
 | `CoachKit` | Model catalog over the `LanguageModel` protocol, prompt/knowledge/context layers, readiness. | `ModelCatalog`, `CoachSessionFactory`, `PromptManager`, `KnowledgeStore`, `ContextAssembler`, `ReadinessEngine`, `CoachOrchestrator` |
 | `WorkoutCore` | The watch app's workout logic: sports, phases, clock, splits, climb, goals against live figures, sets and exercises, pool swims, distance and speed from GPS, formatting (D19). No HealthKit; depends on `CoreModel` for units. | `WorkoutModel`, `WorkoutRecorder`, `WorkoutClock` |
-| Watch app target `HealthLoomWatch` | The Apple Watch companion's screens, its HealthKit recorder, route recorder and motion sensors (D19). Embedded in `HealthLoom`. | `WorkoutRootView`, `HealthKitWorkoutRecorder`, `RouteRecorder`, `MotionSensors`, `PhoneLink` |
+| Watch app target `HealthLoomWatch` | The Apple Watch companion's screens, its HealthKit recorder, route recorder and motion sensors (D19). Embedded in `HealthLoom`. | `WorkoutRootView`, `HealthKitWorkoutRecorder`, `RouteRecorder`, `MotionSensors`, `JumpSensor`, `PhoneLink` |
 | App target `HealthLoom` | SwiftUI screens, app lifecycle, DI wiring, BGTask registration. | `TodayView`, `ActivitiesView`, `CoachView`, `YouView`, `SettingsView`, onboarding |
 
 Rules:
@@ -580,7 +580,7 @@ and no sync of our own. What HealthKit can't carry (units, and the coach's goals
 a run) goes over WatchConnectivity (WP-156).
 
 - **Pure core, thin adapter.** `WorkoutCore` holds the logic and is tested on macOS with
-  the other packages. The watch target is screens plus `HealthKitWorkoutRecorder`, `RouteRecorder` and `MotionSensors`, so it
+  the other packages. The watch target is screens plus `HealthKitWorkoutRecorder`, `RouteRecorder`, `MotionSensors` and `JumpSensor`, so it
   has no test bundle, and CI needs no watch simulator: the watchOS SDK in Xcode is enough
   to build it (checked with the runtime removed).
 - **The system's report is the truth.** A tap only asks. The clock pauses, resumes and
@@ -594,7 +594,7 @@ a run) goes over WatchConnectivity (WP-156).
 - **The wearer's own End asks: save or discard (WP-167).** Discarding asks once more. With
   no answer for five minutes the workout is saved, as it is when the session ends first (another
   app starts a workout). If the app itself is gone by then, the system saves the workout when the
-  app next opens (seen on the simulator), without its route, sets, GPS distance or top speed.
+  app next opens (seen on the simulator), without its route, sets, GPS distance, top speed or jumps.
 - **One build, one policy.** The iPhone app embeds the watch app, so each build of the
   `HealthLoom` scheme builds both under the same flags and the same log check.
 - **One design system (D16).** The watch compiles the iPhone app's `Theme` and
@@ -656,12 +656,19 @@ a run) goes over WatchConnectivity (WP-156).
   three fixes and is only ever the receiver's. Distance and top speed are saved as metadata
   on the workout (`GPSFigures`), where the Activities tab and the coach read them; Apple's
   Fitness app doesn't show them.
+- **Kite jumps come from motion alone (WP-174).** `JumpDetector` finds them in the wrist's
+  upward acceleration: a sharp pull, a float under the kite, a landing. Each adds to a score,
+  and it takes 0.6 and 2 m to count. `JumpLog` asks GPS only whether the rider was riding and how
+  far they flew. GPS altitude has no say: it is measured from sea level, so waves are in it. The
+  barometer is useless in spray, and the fused altitude stood still on the water. Heights assume
+  the water is as high at the landing as at the take-off; 2 m between them is 1 m of error. The jumps are saved as
+  metadata (`KiteJumps`). Two recorded sessions are the tests.
 - **The sport picker has its own navigation stack.** A setup screen pushed on a shared one
   would stay on top of the workout it started.
 - **Least access.** It writes workouts and their routes (the live builder attaches the
   watch's own readings) and reads what it shows. A run also asks for motion access, for
   cadence and climb, and for location while in use, for the route; kiting and foiling ask
-  for location too, for the route, distance and speed. HealthLoom sends the
+  for both too, for the route, distance and speed, and for jumps. HealthLoom sends the
   route nowhere, and the coach never reads routes.
 - **To confirm on a device:** whether Settings → delete (`HKSource.default()`, the iPhone
   app's source) also removes workouts the watch app saved.

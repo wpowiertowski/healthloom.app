@@ -20,6 +20,14 @@ nonisolated public enum WorkoutPlan: Equatable, Sendable {
         }
     }
 
+    /// Whether it takes figures from the motion sensors.
+    public var usesMotion: Bool {
+        switch self {
+        case .running, .kiteFoil: true
+        case .strength, .poolSwim: false
+        }
+    }
+
     /// Whether it takes place outdoors, and is followed by GPS.
     public var usesGPS: Bool {
         switch self {

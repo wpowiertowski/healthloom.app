@@ -31,6 +31,21 @@ nonisolated public struct GPSFix: Equatable, Sendable {
         self.speed = speed >= 0 && (0...Self.worstSpeedAccuracy).contains(speedAccuracy) ? speed : nil
     }
 
+    /// A place between two fixes, a fraction of the way from this one.
+    func position(towards other: GPSFix, fraction: Double) -> GPSFix {
+        GPSFix(
+            date: date + other.date.timeIntervalSince(date) * fraction,
+            latitude: latitude + (other.latitude - latitude) * fraction,
+            longitude: longitude + (other.longitude - longitude) * fraction,
+            horizontalAccuracy: max(horizontalAccuracy, other.horizontalAccuracy), speed: -1, speedAccuracy: -1
+        )
+    }
+
+    /// Whether a rider can have got from here to a later fix.
+    func canReach(_ later: GPSFix) -> Bool {
+        distance(to: later) <= later.date.timeIntervalSince(date) * GPSTrack.fastestPossible
+    }
+
     /// Metres between two fixes. Over the few hundred metres between them a
     /// flat map is exact to far less than the fixes are.
     func distance(to other: GPSFix) -> Double {
@@ -87,7 +102,7 @@ nonisolated public struct GPSTrack: Equatable, Sendable {
             self.anchor = fix
             return
         }
-        guard Self.isPossible(from: previous, to: fix) else { return }
+        guard previous.canReach(fix) else { return }
         // A position wanders by more than its accuracy says, so floating is
         // told by the receiver's speed. A possible fix out of the anchor's
         // reach means the anchor was the wrong one.
@@ -95,7 +110,7 @@ nonisolated public struct GPSTrack: Equatable, Sendable {
         // ridden through it and stopped.
         let isFloating = Self.isSlow(fix)
             && (fix.date.timeIntervalSince(previous.date) <= Self.longestGap || Self.isSlow(previous))
-        guard !isFloating, Self.isPossible(from: anchor, to: fix) else {
+        guard !isFloating, anchor.canReach(fix) else {
             self.anchor = fix
             return
         }
@@ -109,10 +124,6 @@ nonisolated public struct GPSTrack: Equatable, Sendable {
 
     private static func isSlow(_ fix: GPSFix) -> Bool {
         fix.speed.map { $0 < floatingSpeed } ?? false
-    }
-
-    private static func isPossible(from first: GPSFix, to second: GPSFix) -> Bool {
-        first.distance(to: second) <= second.date.timeIntervalSince(first.date) * fastestPossible
     }
 
     /// What is saved with the workout; nil without a distance.

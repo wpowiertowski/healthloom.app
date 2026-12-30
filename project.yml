@@ -329,7 +329,8 @@ targets:
           HealthLoom doesn't send your location anywhere else.
         NSMotionUsageDescription: >-
           HealthLoom uses your watch's motion sensors during a run to show
-          your cadence and how far you have climbed.
+          your cadence and how far you have climbed, and during a kite
+          session to count and measure your jumps.
         NSHealthUpdateUsageDescription: >-
           HealthLoom saves the workouts you record on your watch, and the
           routes of those followed by GPS, to Apple Health.
