@@ -1249,7 +1249,7 @@ working notes). Landed as one native GitHub stack, bottom first:
 - **WP-96 — Lows and nits (F9, F11, N1–N4).** Background modes match use; portrait only;
   icon-picker stale-name fix; version 1.0.0.
 
-## iPhone Duo and Apple Watch (WP-147 – WP-174) — draft plan
+## iPhone Duo and Apple Watch (WP-147 – WP-175) — draft plan
 
 WP-146 is this plan. Two additions, the Duo first (owner, 2026-12-20). The owner has no
 Duo, so every Duo check runs in Simulator, driven by the agent. Watch work is checked in
@@ -1501,6 +1501,10 @@ details (height, distance, time in the air)", worked out from sessions they reco
 - Decided "based on several data points", with nothing under 2 m counted (owner, 2026-12-30).
 - The kite screen shows the last and the highest jump in place of the average speed and heart
   rate (owner, 2026-12-30). The iPhone lists every jump.
+
+#### WP-175 · Pause with the watch's buttons
+Asked for by the owner (2026-12-30): "let simultaneous press of the two buttons on the watch
+pause/unpause the activity". For every sport.
 
 ### Open questions (decide before the affected WP)
 1. D18: glass capsule kept and made pose-aware, or system `TabView`? (WP-148)

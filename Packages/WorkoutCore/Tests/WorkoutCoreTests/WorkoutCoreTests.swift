@@ -19,8 +19,8 @@ private let us = Locale(identifier: "en_US")
         #expect(clock.elapsed(at: t0 + 530) == 90)
     }
 
-    // catches: a repeated "paused" or "running" report (HealthKit sends one
-    // for the watch's own buttons too) losing or double-counting time.
+    // catches: a repeated "paused" or "running" report losing or
+    // double-counting time.
     @Test func repeatedReportsChangeNothing() {
         var clock = WorkoutClock(startedAt: t0)
         clock.resume(at: t0 + 30)
@@ -182,6 +182,28 @@ private final class FakeRecorder: WorkoutRecorder {
         model.end()
         model.save()
         await finish(run)
+    }
+
+    // catches (WP-175): the two buttons doing nothing, only ever pausing, or
+    // bringing back a workout that was ended.
+    @Test func theTwoButtonsPauseAndResume() async {
+        let run = await startRun()
+        recorder.report(.pauseOrResumeRequested)
+        await settle { recorder.requests.last == "pause" }
+        #expect(live?.clock.isPaused == false)
+        recorder.report(.paused(at: t0 + 10))
+        recorder.report(.pauseOrResumeRequested)
+        await settle { recorder.requests.last == "resume" }
+        recorder.report(.running(at: t0 + 20))
+        await settle { live?.clock.isPaused == false }
+        recorder.reportsStop = false
+        model.end()
+        recorder.report(.pauseOrResumeRequested)
+        await pass() // still waiting for an answer when the press arrives
+        recorder.report(.stopped(at: t0 + 30))
+        model.save()
+        await finish(run)
+        #expect(recorder.requests == ["start", "pause", "resume", "stop"])
     }
 
     // catches: a pause, or one reading arriving, wiping another off the screen.

@@ -251,6 +251,10 @@ nonisolated private final class WorkoutEventRelay: NSObject, HKWorkoutSessionDel
         }
     }
 
+    func workoutSession(_ workoutSession: HKWorkoutSession, didGenerate event: HKWorkoutEvent) {
+        if event.type == .pauseOrResumeRequest { continuation.yield(.pauseOrResumeRequested) }
+    }
+
     func workoutSession(_ workoutSession: HKWorkoutSession, didFailWithError error: any Error) {
         // Only logged. HealthKit calls this before the state change an error
         // causes, and that report carries when the workout really ended --
