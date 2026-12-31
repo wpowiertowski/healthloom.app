@@ -55,6 +55,13 @@ public actor GoogleAuthManager {
     /// delete, and a count taken after the revoke's own bump would never
     /// see it move.
     private var revokesInFlight = 0
+    /// Consents between opening Google's page and the stored grant (WP-178).
+    /// An earlier revocation isn't retried meanwhile: arriving at Google
+    /// after the new grant, it would end that too.
+    private var consentsInFlight = 0
+    /// The retry of an earlier revocation under way, if any: a consent waits
+    /// for it, whoever started it.
+    private var pendingRevocationTask: Task<RevocationOutcome, Error>?
 
     public init(
         config: GoogleAuthConfig,
@@ -190,13 +197,9 @@ public actor GoogleAuthManager {
                 throw GoogleAuthError.tokenStorageFailure
             }
         }
-        // Best-effort, deliberately: the access-token Keychain slot is a
-        // write-only cache nothing in production reads back (serving comes
-        // from the in-memory entry `applyTokenResponse` just set), so a
-        // refused write here must not abort an otherwise successful refresh
-        // -- the previous loud version failed whole background runs with a
-        // valid in-memory token in hand.
-        try? await tokenStore.setAccessToken(decoded.accessToken)
+        // The access token stays in memory (WP-178): nothing read the stored
+        // copy. One an earlier version stored goes.
+        try? await tokenStore.setAccessToken(nil)
         // The same, for a revoke that ran while the tokens were being
         // stored: what this refresh just cached and wrote is taken out.
         // After a new consent instead, nothing is cleared: that would take
@@ -235,6 +238,17 @@ public actor GoogleAuthManager {
     // MARK: - Consent completion (called by the iOS-only presentation layer,
     // and directly by tests -- see the file header).
 
+    /// Around a whole consent, Google's page included: one last retry of an
+    /// earlier revocation, then none until it ends (`consentsInFlight`).
+    func consentWillBegin() async {
+        consentsInFlight += 1
+        _ = try? await retryPendingRevocation()
+    }
+
+    func consentDidEnd() {
+        consentsInFlight -= 1
+    }
+
     /// Exchanges an authorization `code` (from the redirect URL) for tokens,
     /// verifies the account is not a Workspace account, and only then stores
     /// anything (WP-04 steps 2 & 5). Throws `.workspaceAccountUnsupported`
@@ -257,21 +271,41 @@ public actor GoogleAuthManager {
         // in-memory access token. A failure here (transport, invalid
         // response) throws with nothing stored -- the next launch finds no
         // token and re-prompts, instead of syncing an unverified account.
+        // The new grant isn't given back then: it may be the stored one's
+        // account, and revoking one of its tokens ends all of them.
         let info = try await fetchUserInfo(accessToken: decoded.accessToken)
+        let knownAccount: String?
+        do {
+            knownAccount = try await tokenStore.accountID()
+        } catch {
+            throw .tokenStorageFailure
+        }
         if info.hd != nil {
             // Wipe first, even though this call stored nothing yet: a stale
             // grant from an earlier session (or an interrupted consent) may
             // still sit in the Keychain, and leaving it means the next
             // launch silently syncs under the old grant instead of landing
             // unauthenticated as this error implies.
-            await clearTokens()
+            // Not a grant whose account is known: it was checked when it
+            // was stored.
+            if knownAccount == nil { await clearTokens() }
+            await giveBack(refreshToken)
             throw .workspaceAccountUnsupported
+        }
+        // WP-178: a second account's data would be mixed into the first's.
+        // Its new grant is only dropped, not given back: that would end the
+        // connection its owner may have on a phone of their own.
+        if let knownAccount, let account = info.sub, account != knownAccount {
+            throw .differentAccount
         }
 
         // WP-132: a revoke ran while the code was being exchanged (a wipe
         // begun mid-consent). Nothing is stored for a grant the user has
         // just removed.
-        guard grantChanges == grantBefore else { throw .consentCancelled }
+        guard grantChanges == grantBefore else {
+            await giveBack(refreshToken)
+            throw .consentCancelled
+        }
         // From here this grant is the one: a refresh of the old grant still
         // in flight drops its answer (`performRefresh`).
         grantChanges += 1
@@ -280,36 +314,42 @@ public actor GoogleAuthManager {
 
         applyTokenResponse(decoded)
         do {
+            // The user wants the connection again: finishing an earlier
+            // revocation now would end this grant with it. Before the grant
+            // is stored: a revoke that finds the new one keeps its own.
+            try await tokenStore.setPendingRevocation(nil)
+            if let account = info.sub { try await tokenStore.setAccountID(account) }
             try await tokenStore.setRefreshToken(refreshToken)
         } catch {
             await clearTokens()
+            // On a first connection there's no data yet that this account's ID
+            // would keep another one away from.
+            if knownAccount == nil { try? await tokenStore.setAccountID(nil) }
+            await giveBack(refreshToken)
             throw GoogleAuthError.tokenStorageFailure
         }
-        // Best-effort (see `performRefresh`): the session is fully usable
-        // from the in-memory token; a refused Keychain write just means the
-        // next launch refreshes from the stored refresh token again.
-        try? await tokenStore.setAccessToken(decoded.accessToken)
         // A revoke during those writes: take out what was just stored.
         guard grantChanges == grantStored else {
             await clearTokens()
+            try? await tokenStore.setAccountID(nil)
+            await giveBack(refreshToken)
             throw .consentCancelled
         }
     }
 
-    /// Revokes the stored refresh token (WP-35 disconnect-and-wipe).
-    /// Clears local state (actor cache + token store) FIRST, then sends
-    /// the RFC 7009 revocation request. Round-4-sync item 7 — fail
-    /// CLOSED, decided and justified: the old order (send, then clear)
-    /// left a LIVE credential on disk whenever the network failed, after
-    /// the wipe promised its removal; the new order's worst case is a
-    /// server-side grant with NO client secret — unusable by anything on
-    /// this device, expiring on its own — while the wipe proceeds.
-    /// NEVER restored: once cleared, the secret is not written back on
-    /// any path (a failed server call must not resurrect the
-    /// credential), a token refresh in flight included (WP-132,
-    /// `grantChanges`). The wipe's keychain step clears the same keys again
-    /// for defense in depth. Callers continue the wipe on
-    /// `.revocationFailed` (log only); the token is already unusable.
+    /// Ends a new grant that won't be used, as well as it can: nothing is
+    /// stored for it.
+    private func giveBack(_ refreshToken: String) async {
+        _ = try? await send(buildRevocationRequest(refreshToken))
+    }
+
+    /// Revokes the stored refresh token (WP-35 disconnect-and-wipe). First
+    /// it is taken out of use, whatever the network does: nothing syncs with
+    /// it again, and no refresh in flight brings it back (WP-132,
+    /// `grantChanges`). Until Google confirms, it waits in a slot of its own, only
+    /// to be revoked: signing out has to end the grant at Google too
+    /// (CASA 2.2.1), and without the token nobody could. `finishPendingRevocation`
+    /// tries again. Callers go on with the wipe after an error.
     public func revokeRefreshToken() async throws(GoogleAuthError) -> RevocationOutcome {
         // First, before any suspension: a refresh or consent in flight
         // from here on drops its answer, no refresh starts until this
@@ -323,22 +363,72 @@ public actor GoogleAuthManager {
         cachedAccessToken = nil
         cachedExpiry = nil
         grantedScopes = []
-        let stored: String?
+        let refreshToken: String
         do {
-            stored = try await tokenStore.refreshToken()
-        } catch {
-            throw .tokenStorageFailure
-        }
-        guard let refreshToken = stored else { return .nothingStored }
-        do {
+            guard let stored = try await tokenStore.refreshToken() else {
+                return try await retryPendingRevocation()
+            }
+            refreshToken = stored
+            try await tokenStore.setPendingRevocation(stored)
             try await tokenStore.setRefreshToken(nil)
             try await tokenStore.setAccessToken(nil)
+            try await tokenStore.setAccountID(nil)
+        } catch let error as GoogleAuthError {
+            throw error
         } catch {
             throw .tokenStorageFailure
         }
-        let (_, response) = try await send(buildRevocationRequest(refreshToken))
-        guard response.statusCode == 200 else { throw .revocationFailed(status: response.statusCode) }
+        try await revokePending(refreshToken)
         return .revoked
+    }
+
+    /// Finishes a revocation Google hasn't confirmed; `.nothingStored`
+    /// without one, and while the user is connecting. For every opening of
+    /// the app.
+    @discardableResult
+    public func finishPendingRevocation() async throws(GoogleAuthError) -> RevocationOutcome {
+        guard consentsInFlight == 0 else { return .nothingStored }
+        return try await retryPendingRevocation()
+    }
+
+    private func retryPendingRevocation() async throws(GoogleAuthError) -> RevocationOutcome {
+        let task = pendingRevocationTask ?? Task { [self] in
+            defer { pendingRevocationTask = nil }
+            return try await revokeStoredPending()
+        }
+        pendingRevocationTask = task
+        do {
+            return try await task.value
+        } catch let error as GoogleAuthError {
+            throw error
+        } catch {
+            throw .transport(String(describing: type(of: error)))
+        }
+    }
+
+    private func revokeStoredPending() async throws(GoogleAuthError) -> RevocationOutcome {
+        let pending: String?
+        do {
+            pending = try await tokenStore.pendingRevocation()
+        } catch {
+            throw .tokenStorageFailure
+        }
+        guard let pending else { return .nothingStored }
+        try await revokePending(pending)
+        return .revoked
+    }
+
+    private func revokePending(_ refreshToken: String) async throws(GoogleAuthError) {
+        let (data, response) = try await send(buildRevocationRequest(refreshToken))
+        // A token Google no longer knows is as good as revoked.
+        let isUnknown = response.statusCode == 400
+            && (try? JSONDecoder().decode(TokenErrorResponse.self, from: data))?.error == "invalid_token"
+        guard response.statusCode == 200 || isUnknown else { throw .revocationFailed(status: response.statusCode) }
+        do {
+            try await tokenStore.setPendingRevocation(nil)
+        } catch {
+            throw .tokenStorageFailure
+        }
     }
 
     /// Builds the RFC 7009 revocation POST. `nonisolated` like

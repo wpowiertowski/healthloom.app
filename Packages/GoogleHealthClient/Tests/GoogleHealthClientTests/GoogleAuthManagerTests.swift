@@ -345,6 +345,13 @@ struct GoogleAuthManagerTests {
 
         func accessToken() async throws -> String? { storedAccessToken }
         func setAccessToken(_ value: String?) async throws { storedAccessToken = value }
+
+        private var pending: String?
+        private var account: String?
+        func pendingRevocation() async throws -> String? { pending }
+        func setPendingRevocation(_ value: String?) async throws { pending = value }
+        func accountID() async throws -> String? { account }
+        func setAccountID(_ value: String?) async throws { account = value }
     }
 
     // catches: a sync's token refresh, answered after Disconnect & wipe
@@ -592,11 +599,7 @@ struct GoogleAuthManagerTests {
     @Test("transport failure still leaves nothing locally (fail closed)")
     func revocationTransportFailure() async throws {
         struct TransportBoom: Error {}
-        // Round-4-sync item 7: the old order (send, then clear) pinned
-        // keeping the store on transport failure — a live credential
-        // surviving the wipe. The new order clears FIRST: a failed
-        // server call leaves a server-side grant with no client secret
-        // (unusable), never a client secret with no server call.
+        // Round-4-sync item 7: out of use first, whatever the network does.
         // Branch on URL (F11): the token endpoint succeeds (genuinely
         // seeding granted scopes), the revoke endpoint throws — so the
         // cleared asserts below prove the clear ran instead of passing
@@ -620,9 +623,107 @@ struct GoogleAuthManagerTests {
         // Actor cache cleared (seeded scopes dropped)…
         #expect(await manager.currentGrantedScopes.isEmpty)
         // …AND the store cleared: the failed server call does not
-        // resurrect the credential, and the wipe's promise holds.
+        // resurrect the credential. It waits to be revoked, no more.
         #expect(try await store.refreshToken() == nil)
         #expect(try await store.accessToken() == nil)
+        #expect(try await store.pendingRevocation() == "refresh-abc")
+        #expect(await manager.hasStoredRefreshToken() == false)
+        await #expect(throws: GoogleAuthError.missingRefreshToken) { try await manager.forceRefresh() }
+    }
+
+    // catches (WP-178): a wipe run again after a failed revoke reporting
+    // success with Google's grant alive, or a token kept once it's gone.
+    @Test("an unconfirmed revocation is tried again until Google confirms", arguments: [false, true])
+    func unconfirmedRevocationIsRetried(isUnknownToGoogle: Bool) async throws {
+        let answers = AnswerQueue([500, 503, isUnknownToGoogle ? 400 : 200])
+        let http = RecordingHTTPSession { request, _ in
+            let status = await answers.next()
+            return (Data((status == 400 ? #"{"error":"invalid_token"}"# : "{}").utf8), httpResponse(url: request.url!, statusCode: status))
+        }
+        let store = FakeTokenStore(refreshToken: "refresh-abc", accountID: "12345")
+        let manager = GoogleAuthManager(config: Self.testConfig, httpSession: http, tokenStore: store)
+        await #expect(throws: GoogleAuthError.revocationFailed(status: 500)) { try await manager.revokeRefreshToken() }
+        #expect(try await store.accountID() == nil)
+        await #expect(throws: GoogleAuthError.revocationFailed(status: 503)) { try await manager.revokeRefreshToken() }
+        #expect(try await manager.finishPendingRevocation() == .revoked)
+        #expect(try await store.pendingRevocation() == nil)
+        #expect(try await manager.finishPendingRevocation() == .nothingStored)
+        #expect(await http.requestCount(urlContains: "revoke") == 3)
+    }
+
+    private actor AnswerQueue {
+        private var statuses: [Int]
+        init(_ statuses: [Int]) { self.statuses = statuses }
+        func next() -> Int { statuses.isEmpty ? 200 : statuses.removeFirst() }
+    }
+
+    // catches (WP-178): another Google account's data mixed into the first
+    // one's, the first one's lost, or the second one ended on its owner's own
+    // phone by revoking what this one didn't use; and an unfinished revocation ending the connection the user just made.
+    @Test("a different account is refused, the same one connects again")
+    func onlyTheSameAccountReconnects() async throws {
+        let tokenEndpoint = Self.testConfig.tokenEndpoint
+        for (known, isRefused) in [("12345", false), ("other", true)] {
+            let http = RecordingHTTPSession { request, _ in
+                let url = request.url?.absoluteString ?? ""
+                if url == tokenEndpoint {
+                    return (Self.tokenResponseJSON(accessToken: "new-access", refreshToken: "new-refresh"), httpResponse(statusCode: 200))
+                }
+                return (Data(#"{"sub":"12345"}"#.utf8), httpResponse(statusCode: 200))
+            }
+            let store = FakeTokenStore(refreshToken: "first", pendingRevocation: "old", accountID: known)
+            let manager = GoogleAuthManager(config: Self.testConfig, httpSession: http, tokenStore: store)
+            do {
+                try await manager.completeConsent(code: "c", codeVerifier: "v", redirectURI: "r")
+                #expect(!isRefused)
+            } catch {
+                #expect(isRefused && error == .differentAccount)
+            }
+            #expect(try await store.refreshToken() == (isRefused ? "first" : "new-refresh"))
+            #expect(try await store.accountID() == known)
+            #expect(try await store.pendingRevocation() == (isRefused ? "old" : nil))
+            #expect(await http.requestCount(urlContains: "revoke") == 0)
+        }
+    }
+
+    // catches (WP-178): an earlier revocation retried while the user connects
+    // again, which can end the new grant; or never tried again after.
+    @Test("no earlier revocation is retried while the user is connecting")
+    func revocationWaitsForAConsent() async throws {
+        let answers = AnswerQueue([503, 200])
+        let http = RecordingHTTPSession { request, _ in
+            (Data(), httpResponse(url: request.url!, statusCode: await answers.next()))
+        }
+        let store = FakeTokenStore(pendingRevocation: "old")
+        let manager = GoogleAuthManager(config: Self.testConfig, httpSession: http, tokenStore: store)
+        await manager.consentWillBegin()
+        #expect(await http.requestCount(urlContains: "revoke") == 1)
+        #expect(try await manager.finishPendingRevocation() == .nothingStored)
+        #expect(await http.requestCount(urlContains: "revoke") == 1)
+        await manager.consentDidEnd()
+        #expect(try await manager.finishPendingRevocation() == .revoked)
+        #expect(try await store.pendingRevocation() == nil)
+    }
+
+    // catches (WP-178): a work account picked by mistake signing the
+    // connected one out, or its own unused grant left alive.
+    @Test("a refused work account leaves the connected one alone")
+    func aWorkAccountLeavesTheConnectedOne() async throws {
+        let tokenEndpoint = Self.testConfig.tokenEndpoint
+        let http = RecordingHTTPSession { request, _ in
+            if request.url?.absoluteString == tokenEndpoint {
+                return (Self.tokenResponseJSON(accessToken: "a", refreshToken: "work"), httpResponse(statusCode: 200))
+            }
+            return (Data(#"{"sub":"9","hd":"example.com"}"#.utf8), httpResponse(statusCode: 200))
+        }
+        let store = FakeTokenStore(refreshToken: "first", accountID: "12345")
+        let manager = GoogleAuthManager(config: Self.testConfig, httpSession: http, tokenStore: store)
+        await #expect(throws: GoogleAuthError.workspaceAccountUnsupported) {
+            try await manager.completeConsent(code: "c", codeVerifier: "v", redirectURI: "r")
+        }
+        #expect(try await store.refreshToken() == "first")
+        let revoked = await http.requests.last { $0.url?.absoluteString.contains("revoke") == true }
+        #expect(Self.parseFormBody(revoked?.httpBody ?? Data()) == ["token": "work"])
     }
 
     @Test("nothing stored is success without a request")

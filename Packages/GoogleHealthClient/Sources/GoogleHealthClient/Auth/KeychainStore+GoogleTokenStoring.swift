@@ -53,4 +53,24 @@ extension KeychainStore: GoogleTokenStoring {
             try delete(.googleAccessToken)
         }
     }
+
+    public func pendingRevocation() async throws -> String? {
+        try get(.googlePendingRevocation)
+    }
+
+    public func setPendingRevocation(_ value: String?) async throws {
+        try store(value, in: .googlePendingRevocation)
+    }
+
+    public func accountID() async throws -> String? {
+        try get(.googleAccountID)
+    }
+
+    public func setAccountID(_ value: String?) async throws {
+        try store(value, in: .googleAccountID)
+    }
+
+    private func store(_ value: String?, in key: SecretKey) throws {
+        if let value { try set(value, for: key) } else { try delete(key) }
+    }
 }

@@ -36,6 +36,17 @@ struct GoogleConnectionSettingTests {
         #expect(GoogleConnectionSetting(defaults: ephemeral.defaults).isSkipped == false)
     }
 
+    // catches (WP-178): a sign-in left in the Keychain used in the background
+    // before setup is done, or for someone who goes without Google.
+    @Test func backgroundSyncNeedsSetupAndGoogle() throws {
+        let ephemeral = try makeDefaults()
+        #expect(!GoogleConnectionSetting.allowsBackgroundSync(defaults: ephemeral.defaults))
+        OnboardingCompletion(defaults: ephemeral.defaults).markCompleted()
+        #expect(GoogleConnectionSetting.allowsBackgroundSync(defaults: ephemeral.defaults))
+        GoogleConnectionSetting(defaults: ephemeral.defaults).setSkipped()
+        #expect(!GoogleConnectionSetting.allowsBackgroundSync(defaults: ephemeral.defaults))
+    }
+
     @Test func skipKeyIsIsolatedFromSyncPreferences() throws {
         // Catches: literal drift — the skip key must not collide with the disabled-types
         // key (a collision would wipe toggles on clear, or misread them as skipped).

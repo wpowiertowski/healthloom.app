@@ -172,7 +172,7 @@ nonisolated public struct GoogleHealthClient: Sendable {
         // The grant is gone or was refused. The consent-flow errors can't
         // come from a refresh; they read as no grant.
         case .reconsentRequired, .missingRefreshToken, .tokenExchangeFailed, .workspaceAccountUnsupported,
-             .revocationFailed, .invalidRedirect, .consentCancelled, .consentUnavailable:
+             .differentAccount, .revocationFailed, .invalidRedirect, .consentCancelled, .consentUnavailable:
             .unauthorized
         }
     }

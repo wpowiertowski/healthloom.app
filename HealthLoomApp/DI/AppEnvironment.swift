@@ -491,8 +491,9 @@ final class AppEnvironment {
             disabledTypes: { SyncPreferences().disabledTypes },
             busyProbe: syncEngine,
             // Round-10 item 1: no new loops once a wipe has latched
-            // (a running loop is stopped by the wipe's quiesce step).
-            isQuiesced: { WipeQuiesce.isLatched }
+            // (a running loop is stopped by the wipe's quiesce step), and
+            // none for someone who goes without Google (WP-178).
+            isQuiesced: { WipeQuiesce.isLatched || GoogleConnectionSetting.isSkippedNow }
         )
 
         if launchConfiguration.stubGoogleVolume {
@@ -767,6 +768,18 @@ final class AppEnvironment {
                 ClaudeCoachSession(keys: keys, modelID: modelID, instructions: instructions, tools: tools)
             }
         )
+    }
+
+    /// WP-178, at every opening: what an earlier install left in the Keychain
+    /// goes, and a sign-out Google hasn't confirmed is tried again.
+    func settleSavedKeys() async {
+        guard !launchConfiguration.isUITest else { return }
+        let isCleared = await SavedKeys.clearLeftovers(
+            in: cloudKeys, isOnboarded: OnboardingCompletion().isCompleted,
+            isUnlocked: UIApplication.shared.isProtectedDataAvailable
+        )
+        if isCleared { await Self.fillKeyPresence(keys: cloudKeys, gates: gateCache) }
+        _ = try? await googleAuthManager.finishPendingRevocation()
     }
 
     private static func fillKeyPresence(

@@ -443,9 +443,9 @@ public final class KnowledgeStore {
     }
 
     /// Readiness inputs without the ones the user keeps from AI: a score made
-    /// from them says something about them (WP-177). Nil when none is kept,
-    /// also when a kept one has no reading today: scores before were made
-    /// with it, so their average may not go either.
+    /// from them says something about them (WP-177). Nil only when none is
+    /// kept. A kept one without a reading today still gives a value: scores
+    /// before were made with it, so their average may not go either.
     public func sharedWithAI(_ inputs: ReadinessInputs) throws -> ReadinessInputs? {
         let signals = [KnowledgeDerivation.heartRateVariabilityFieldKey, KnowledgeDerivation.restingHeartRateFieldKey]
             + GetRecentSleepTool.coveredKeys + GetWorkoutsTool.coveredKeys

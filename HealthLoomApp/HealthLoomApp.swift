@@ -75,7 +75,11 @@ struct HealthLoomApp: App {
             // never drifts from CoreModel's table as future types are
             // added.
             syncableTypes: SyncPreferences.syncableTypes,
-            hasGoogleCredentials: { await googleAuthManager.hasStoredRefreshToken() }
+            // Read live, like the token.
+            hasGoogleCredentials: {
+                guard await GoogleConnectionSetting.allowsBackgroundSync() else { return false }
+                return await googleAuthManager.hasStoredRefreshToken()
+            }
         )
         HealthLoomBackgroundSync.registerLaunchHandler(context: backgroundSyncContext)
         HealthLoomBackgroundSync.scheduleNextRun() // "at launch" half of "schedule next... at launch AND in the handler"
@@ -99,6 +103,7 @@ struct HealthLoomApp: App {
                 // while the app is on screen and Apple Health is readable.
                 .onReceive(NotificationCenter.default.publisher(for: UIApplication.protectedDataDidBecomeAvailableNotification)) { _ in
                     appEnvironment.foregroundSync.resumeRequestedSync()
+                    Task { await appEnvironment.settleSavedKeys() }
                 }
         }
         // Single dispatcher, re-merged (round-3 item 15 overrode the
@@ -131,6 +136,7 @@ struct HealthLoomApp: App {
                 CloudSyncBackgroundFlush.run(appEnvironment.cloudSync)
             }
             guard phase == .active else { return }
+            Task { await appEnvironment.settleSavedKeys() }
             let foregroundSync = appEnvironment.foregroundSync
             let isUITest = appEnvironment.launchConfiguration.isUITest
             let googleAuthManager = appEnvironment.googleAuthManager

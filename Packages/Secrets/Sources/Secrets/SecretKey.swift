@@ -18,6 +18,11 @@ public enum SecretKey: String, Sendable, Hashable, CaseIterable {
     case googleRefreshToken = "google.refreshToken"
     /// Google OAuth access token (short-lived, cached between refreshes).
     case googleAccessToken = "google.accessToken"
+    /// A refresh token taken out of use whose removal at Google hasn't been
+    /// confirmed (WP-178). Only `GoogleAuthManager` reads it, only to finish that.
+    case googlePendingRevocation = "google.pendingRevocation"
+    /// Which Google account the data here is from: its opaque ID.
+    case googleAccountID = "google.accountID"
     /// User-supplied Anthropic (Claude) API key (WP-28/29 — cloud opt-in).
     case claudeAPIKey = "provider.claude.apiKey"
     /// User-supplied OpenAI API key. Deferred with no tier (WP-27 review
