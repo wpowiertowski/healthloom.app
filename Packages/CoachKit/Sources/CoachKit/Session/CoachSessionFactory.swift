@@ -142,7 +142,7 @@ public final class CoachSessionFactory: Sendable {
                     ),
                     systemModel: model
                 )
-            case .privateCloudCompute, .claude, .gemini:
+            case .privateCloudCompute, .claude:
                 guard let provider = providers[tier] else {
                     return UnwiredTierSession(tier: tier)
                 }

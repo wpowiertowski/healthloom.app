@@ -11061,3 +11061,15 @@ Settings has a Feedback section with two links (owner), above the export.
   without its numbers still said whether something was up or down.
 - **The app switcher shows a plain screen** (`PrivacyCover`), sheets included.
 - Three error texts in the system log are private now.
+
+## WP-180 — Nothing in a release that only tests need
+
+- **Launch switches are for Debug builds only.** A release read `-UITest…` and `-HLStressVolume`
+  from its launch arguments, which anyone with a cable and the phone's passcode can pass: they
+  start the app with stubs, or past onboarding. `LaunchConfiguration.current` ignores arguments now
+  outside Debug, and so do the settings (`UserDefaults` takes `-key value` arguments too).
+- **The unused Gemini code is gone:** the tier was never on, but its key check put the key in the
+  URL, where servers and proxies log it. If Gemini comes, it starts from the Firebase SDK (WP-28c).
+- **CI's actions are pinned to commits.** A tag can be moved to other code.
+- **A vulnerability check** (`scripts/check-dependencies.sh`) asks OSV about every package the app is
+  built with, on each PR. Today that is one, with none known.

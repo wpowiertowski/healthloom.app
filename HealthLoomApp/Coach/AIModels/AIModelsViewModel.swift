@@ -7,7 +7,7 @@
 //   - Every off-device tier requires the consent sheet before first enable
 //     (decline = stays off). Consent records per tier with timestamp in
 //     `TierSettingsStore`.
-//   - Key-gated tiers (Claude/Gemini) require a validated key after consent:
+//   - Key-gated tiers (Claude) require a validated key after consent:
 //     SecureField → 1-token ping → Keychain. A rejected key or a transport
 //     failure never stores; cancel leaves the tier off.
 //   - The row toggle is a preference, NOT the gate: a tier is effectively
@@ -92,13 +92,6 @@ struct TierConsentCopy: Sendable, Equatable {
                 privacy: "Anthropic's commercial terms apply to what you send. They don't allow Anthropic to train its models on it.",
                 forgetNote: "Deleting your key or withdrawing consent stops future use. Turns already sent can't be recalled."
             )
-        case .gemini:
-            TierConsentCopy(
-                destination: "Google's Gemini API (your key)",
-                dataLeaves: offDeviceData,
-                privacy: "Google's API terms apply to what you send.",
-                forgetNote: "Deleting your key or withdrawing consent stops future use. Turns already sent can't be recalled."
-            )
         }
     }
 }
@@ -116,7 +109,6 @@ enum KeyCheckCopy {
         var keyName: String
 
         static let anthropic = Provider(name: "Anthropic", console: "the Anthropic Console", keyName: "Anthropic API key")
-        static let google = Provider(name: "Google", console: "Google AI Studio", keyName: "Gemini API key")
     }
 
     static let emptyDraft = "Enter a key first."
@@ -125,7 +117,6 @@ enum KeyCheckCopy {
     static func provider(for tier: ModelTier) -> Provider? {
         switch tier {
         case .claude: .anthropic
-        case .gemini: .google
         case .onDevice, .privateCloudCompute: nil
         }
     }

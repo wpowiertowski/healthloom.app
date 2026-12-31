@@ -19,8 +19,7 @@ struct CloudKeyValidatorTests {
     /// One canned response (or throw) for every request.
     private final nonisolated class StubTransport: URLProtocol, @unchecked Sendable {
         nonisolated(unsafe) static var next: Result<HTTPURLResponse, Error>?
-        /// Canned body for the next response (WP-29 F5: Gemini 400s only
-        /// count as invalid-key when the body names `API_KEY_INVALID`).
+        /// Canned body for the next response.
         nonisolated(unsafe) static var nextBody: Data = Data()
         /// Outgoing request body of the last intercepted call (third-party
         /// F10: lets the wire-format test decode what was actually sent).
@@ -86,18 +85,14 @@ struct CloudKeyValidatorTests {
         return LiveCloudKeyValidator(session: URLSession(configuration: config))
     }
 
-    @Test("200 validates for both providers")
+    @Test("200 validates")
     func valid() async {
         #expect(await validator(statusCode: 200).validate(key: "k", for: .claude) == .valid)
-        #expect(await validator(statusCode: 200).validate(key: "k", for: .gemini) == .valid)
     }
 
-    @Test("provider rejections map to invalidKey (401 Anthropic, 400 Gemini)")
+    @Test("a provider's rejection maps to invalidKey")
     func invalidKey() async {
         #expect(await validator(statusCode: 401).validate(key: "k", for: .claude) == .invalidKey)
-        // WP-29 F5: a Gemini 400 only rejects when the body names the key.
-        let apiKeyInvalid = Data(#"{"error": {"code": 400, "status": "INVALID_ARGUMENT", "details": [{"reason": "API_KEY_INVALID"}]}}"#.utf8)
-        #expect(await validator(statusCode: 400, body: apiKeyInvalid).validate(key: "k", for: .gemini) == .invalidKey)
     }
 
     /// The refusal a response produced, or nil (recorded) for any other result.
@@ -112,17 +107,6 @@ struct CloudKeyValidatorTests {
     private func anthropicError(type: String, message: String) -> Data {
         let body: [String: Any] = ["type": "error", "error": ["type": type, "message": message]]
         return (try? JSONSerialization.data(withJSONObject: body)) ?? Data()
-    }
-
-    @Test("a Gemini 400 without API_KEY_INVALID is refused with Google's message, not invalidKey")
-    func geminiBareBadRequestIsRefused() async {
-        let disabledAPI = Data(#"{"error": {"code": 400, "message": "API disabled"}}"#.utf8)
-        let result = await validator(statusCode: 400, body: disabledAPI).validate(key: "k", for: .gemini)
-        guard let refused = refusal(result) else { return }
-        #expect(refused.reason == .other)
-        #expect(refused.detail == "API disabled")
-        let emptyResult = await validator(statusCode: 400).validate(key: "k", for: .gemini)
-        #expect(refusal(emptyResult)?.detail == nil)
     }
 
     @Test("an Anthropic 400 for an empty credit balance is a billing refusal, not a transport error")
@@ -155,8 +139,8 @@ struct CloudKeyValidatorTests {
     func serverErrorIsNotInvalidKey() async {
         let claude = await validator(statusCode: 429).validate(key: "k", for: .claude)
         #expect(refusal(claude)?.reason == .rateLimited)
-        let gemini = await validator(statusCode: 500).validate(key: "k", for: .gemini)
-        #expect(refusal(gemini)?.reason == .providerOutage)
+        let outage = await validator(statusCode: 500).validate(key: "k", for: .claude)
+        #expect(refusal(outage)?.reason == .providerOutage)
     }
 
     @Test("the provider message is one bounded line; a body without one gives no detail")

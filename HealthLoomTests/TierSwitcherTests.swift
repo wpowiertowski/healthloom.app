@@ -228,10 +228,10 @@ struct TierSwitcherTests {
         viewModel.onAppear()
         #expect(viewModel.selectedTier == .privateCloudCompute)
         #expect(viewModel.errorMessage == nil)
-        enable(.claude, settings: settings, gates: gates)
         // Review F2: adopting clears what belonged to the old tier.
-        #expect(!viewModel.selectTier(.gemini))
+        #expect(!viewModel.selectTier(.claude))
         #expect(viewModel.errorMessage != nil)
+        enable(.claude, settings: settings, gates: gates)
         viewModel.onAppear()
         #expect(viewModel.selectedTier == .claude)
         #expect(viewModel.errorMessage == nil)

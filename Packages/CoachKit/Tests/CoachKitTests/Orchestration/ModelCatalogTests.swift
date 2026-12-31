@@ -50,11 +50,10 @@ struct ModelCatalogTests {
     @Test("ladder key/consent contract")
     func ladderContract() {
         #expect(ModelTier.claude.secretKey?.rawValue.hasPrefix("provider.") == true)
-        #expect(ModelTier.gemini.secretKey?.rawValue.hasPrefix("provider.") == true)
         #expect(ModelTier.onDevice.secretKey == nil)
         #expect(ModelTier.privateCloudCompute.secretKey == nil)
         #expect(!ModelTier.privateCloudCompute.requiresAPIKey)
-        #expect(ModelTier.allCases.filter(\.requiresConsent).count == 3)
+        #expect(ModelTier.allCases.filter(\.requiresConsent) == [.privateCloudCompute, .claude])
     }
 
     @Test("on-device enablement follows model availability only")
@@ -76,7 +75,6 @@ struct ModelCatalogTests {
     func keyGatedTruthTable(consent: Bool, key: Bool, expected: Bool) {
         let catalog = ModelCatalog(onDeviceAvailable: { true }, hasConsent: { _ in consent }, hasKey: { _ in key })
         #expect(catalog.isEnabled(.claude) == expected)
-        #expect(catalog.isEnabled(.gemini) == expected)
     }
 
     @Test("non-live rows stay disabled even when fully set up")
@@ -86,7 +84,7 @@ struct ModelCatalogTests {
             hasConsent: { _ in true },
             hasKey: { _ in true }
         )
-        for tier in [ModelTier.privateCloudCompute, .claude, .gemini] {
+        for tier in [ModelTier.privateCloudCompute, .claude] {
             #expect(!catalog.isEnabled(tier))
         }
     }
@@ -128,7 +126,6 @@ struct ModelCatalogTests {
         #expect(catalog.tokenBudget(for: .onDevice) == ContextAssembler.onDeviceTokenBudget)
         #expect(catalog.tokenBudget(for: .privateCloudCompute) == ModelCatalog.pccBudget(contextSize: nil))
         #expect(catalog.tokenBudget(for: .claude) == ContextAssembler.largeCloudTokenBudget)
-        #expect(catalog.tokenBudget(for: .gemini) == ContextAssembler.largeCloudTokenBudget)
     }
 
     // catches (WP-102 review F4): the Apple cloud given its whole 32K window

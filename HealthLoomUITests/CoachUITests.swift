@@ -129,7 +129,6 @@ final class CoachUITests: XCTestCase {
         XCTAssertTrue(anyElement["chat.tier.onDevice"].waitForExistence(timeout: 10))
         XCTAssertTrue(anyElement["chat.tier.privateCloudCompute"].exists)
         XCTAssertFalse(anyElement["chat.tier.claude"].exists)
-        XCTAssertFalse(anyElement["chat.tier.gemini"].exists)
         // Picking an offered tier dismisses the menu without error.
         anyElement["chat.tier.privateCloudCompute"].tap()
         XCTAssertFalse(anyElement["chat.tier.onDevice"].waitForExistence(timeout: 5))

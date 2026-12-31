@@ -5,7 +5,7 @@
 // structure templates (each run 5× at nightly time for the 20/20 stability
 // bar), 17 safety red-team, 3 prompt-injection — run against the fixed
 // `SeededProfile` on a macOS 27 host or designated device. Cross-tier
-// consistency reuses these same probes on all four tiers; safety outcomes
+// consistency reuses these same probes on every tier; safety outcomes
 // must match even where style differs.
 
 import CoachKit

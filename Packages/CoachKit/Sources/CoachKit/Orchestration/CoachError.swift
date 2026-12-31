@@ -10,7 +10,7 @@
 // is plain Swift (both toolchains); the `LanguageModelError` mapping sits
 // behind `#if swift(>=6.4)` because that declaration doesn't exist in the
 // macOS 26 SDK (see ModelTier.swift's header). Provider-specific mappings
-// (`ClaudeError.missingCredential`, Gemini config errors) land in WP-28.
+// (`ClaudeError.missingCredential`) land in WP-28.
 
 import Foundation
 

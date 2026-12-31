@@ -3,7 +3,7 @@
 // WP-34 tier routing for unattended insights (pure). The plan's rule:
 // on-device by default; PCC only when the user enabled that tier *and*
 // separately opted into "insights via Apple cloud"; BYO-key tiers
-// (Claude/Gemini) are chat-only for insights.
+// (Claude) are chat-only for insights.
 //
 // The BYO exclusion is structural, not a branch: this function takes no
 // BYO-key input at all, so no caller can route an unattended insight to

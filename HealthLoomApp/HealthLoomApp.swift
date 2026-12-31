@@ -25,6 +25,7 @@ struct HealthLoomApp: App {
     @Environment(\.scenePhase) private var scenePhase
 
     init() {
+        LaunchConfiguration.ignoreSettingsInArguments()
         NetworkCache.turnOff()
         PrivacyCover.shared.start()
         let environment = AppEnvironment()

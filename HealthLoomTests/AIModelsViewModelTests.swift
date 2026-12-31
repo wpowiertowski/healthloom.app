@@ -280,9 +280,9 @@ struct AIModelsViewModelTests {
     @Test("refusal copy leads with the reason's hint, carries the provider's message and code, and ends not-stored")
     func refusedCopyShape() throws {
         let body = try JSONSerialization.data(withJSONObject: ["error": ["message": "API disabled"]])
-        let lines = KeyCheckCopy.refused(KeyCheckRefusal(statusCode: 403, body: body), .google)
+        let lines = KeyCheckCopy.refused(KeyCheckRefusal(statusCode: 403, body: body), .anthropic)
             .split(separator: "\n").map(String.init)
-        #expect(lines.first == KeyCheckCopy.hint(for: .permission, .google))
+        #expect(lines.first == KeyCheckCopy.hint(for: .permission, .anthropic))
         #expect(lines.dropFirst().first?.contains("API disabled") == true)
         #expect(lines.dropFirst().first?.contains("403") == true)
         #expect(lines.last == KeyCheckCopy.notStored)
@@ -295,10 +295,9 @@ struct AIModelsViewModelTests {
     @Test("the key sheet names the issuer's key for key-gated tiers")
     func keySheetNamesProvider() {
         #expect(KeyCheckCopy.provider(for: .claude) == .anthropic)
-        #expect(KeyCheckCopy.provider(for: .gemini) == .google)
         #expect(KeyCheckCopy.provider(for: .onDevice) == nil)
         #expect(KeyCheckCopy.title(for: .claude) == KeyCheckCopy.Provider.anthropic.keyName)
-        #expect(KeyCheckCopy.intro(for: .gemini).contains(KeyCheckCopy.Provider.google.console))
+        #expect(KeyCheckCopy.intro(for: .claude).contains(KeyCheckCopy.Provider.anthropic.console))
     }
 
     @Test("key deletion drops the effective state but keeps toggle + consent")
@@ -439,14 +438,6 @@ struct AIModelsViewModelTests {
         // dispatch using, a retired model.
         settings.setModelOverride("claude-haiku-4-5-20251001", for: .claude)
         #expect(try row(.claude, in: viewModel).modelID == CloudModelOptions.claudeDefault)
-        // WP-29 F5: the Gemini row is deferred, not absent — pin its
-        // default/options so the undeferral has a failing-then-passing twin.
-        let gemini = try row(.gemini, in: viewModel)
-        #expect(gemini.modelID == CloudModelOptions.geminiDefault)
-        #expect(gemini.modelOptions == CloudModelOptions.geminiOptions)
-        let geminiSecond = try element(CloudModelOptions.geminiOptions, 1, what: "geminiOptions[1]")
-        viewModel.setModel(geminiSecond, for: .gemini)
-        #expect(try row(.gemini, in: viewModel).modelID == geminiSecond)
         #expect(try row(.onDevice, in: viewModel).modelOptions.isEmpty)
         #expect(try row(.privateCloudCompute, in: viewModel).modelOptions.isEmpty)
     }
@@ -490,7 +481,7 @@ struct AIModelsViewModelTests {
             #expect(!(copy?.forgetNote.isEmpty ?? true))
         }
         let destinations = Set(ModelTier.allCases.compactMap { TierConsentCopy.forTier($0)?.destination })
-        #expect(destinations.count == 3, "each off-device tier names its own destination")
+        #expect(destinations.count == 2, "each off-device tier names its own destination")
     }
 
     // catches (WP-93, review F3): the consent sheet understating what a

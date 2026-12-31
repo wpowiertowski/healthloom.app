@@ -4,7 +4,7 @@ iOS app that syncs Fitbit / Fitbit Air / Pixel Watch data from the **Google Heal
 into **Apple HealthKit**, and layers a user-controlled **AI coach** on top, built
 entirely on the iOS 27 Foundation Models framework: the on-device Apple model by
 default, Apple's **Private Cloud Compute** server model as the free bigger-model tier,
-and Claude / Gemini as opt-in bring-your-own-key providers — every tier behind the
+and Claude as an opt-in bring-your-own-key provider — every tier behind the
 framework's `LanguageModel` protocol (D9, D14).
 
 **Target user & wear pattern:** the core user wears a **Fitbit (Air) 24/7** for baseline
@@ -213,14 +213,14 @@ iOS 27 shipped the seam this architecture previously had to own: any model confo
 the public `LanguageModel` protocol backs a `LanguageModelSession`, and streaming,
 `@Generable` guided generation, tool calling, and transcripts work identically across
 providers. HealthLoom therefore defines **no** custom provider protocol, no REST
-clients, and no SSE parsing. The coach runs on four tiers:
+clients, and no SSE parsing. The coach runs on three tiers (a fourth, Gemini, isn't built):
 
 | Tier | Model | Gate / cost |
 |---|---|---|
 | On-device (default) | `SystemLanguageModel.default` | free, offline, fully private; small context (~4K tokens) |
 | Apple cloud | `PrivateCloudComputeLanguageModel` | free via Small Business Program (<2M first-time downloads) + PCC entitlement; 32K context, reasoning levels, per-user daily quota (D14) |
 | Claude | `ClaudeLanguageModel` from Anthropic's official `ClaudeForFoundationModels` package | user's API key (Keychain), billed to the user's Anthropic account; requests go app → `api.anthropic.com` directly |
-| Gemini | Firebase Apple SDK's `LanguageModel` conformance | user's key/config, same consent posture as Claude |
+| Gemini (not built) | Firebase Apple SDK's `LanguageModel` conformance | user's key/config, same consent posture as Claude; the unused key and model code was removed in WP-180 |
 
 What stays app-owned: the `ModelCatalog` (which tiers exist; enablement = consent
 recorded ∧ (no key needed ∨ key in Keychain)), `CoachOrchestrator` (prompt assembly,
@@ -247,9 +247,9 @@ not editable. The Prompt Editor shows the exact final string — nothing hidden.
 - Logs / analytics / crash reports carry counts, types, and timestamps — never health
   values, never tokens.
 - Network egress allowlist: `health.googleapis.com`, `oauth2.googleapis.com`, plus —
-  only for tiers the user enabled — Apple's Private Cloud Compute endpoints,
-  `api.anthropic.com` (Claude, via the official package, no intermediary), or the
-  Firebase/Gemini host (verified in testing, see test plan).
+  only for tiers the user enabled — Apple's Private Cloud Compute endpoints or
+  `api.anthropic.com` (Claude, via the official package, no intermediary) (verified in testing,
+  see test plan).
 - Claude's server-side tools (`.webSearch`, `.webFetch`, `.codeExecution`) are **never
   configured** — health-derived text must not reach search infrastructure.
 - On-device AI is the default; every off-device hop — including Apple's own PCC — is

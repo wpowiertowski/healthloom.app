@@ -214,8 +214,24 @@ struct LaunchConfiguration: Sendable {
     /// stub (real fetch).
     var tipsStub: [TipUITestStub]
 
+    /// Debug builds only (WP-180): a release reads no launch arguments, so
+    /// no one with a cable can start it with stubs. UI tests and
+    /// `make stress` build Debug.
     static var current: LaunchConfiguration {
-        Self.resolve(arguments: ProcessInfo.processInfo.arguments)
+        #if DEBUG
+        resolve(arguments: ProcessInfo.processInfo.arguments)
+        #else
+        resolve(arguments: [])
+        #endif
+    }
+
+    /// `UserDefaults` reads arguments too: `-<key> <value>` stands in for a
+    /// setting. Not in a release either. An empty domain, because removing
+    /// this one does nothing (tried on iOS 27).
+    static func ignoreSettingsInArguments() {
+        #if !DEBUG
+        UserDefaults.standard.setVolatileDomain([:], forName: UserDefaults.argumentDomain)
+        #endif
     }
 
     /// Pure argument decoding, so the flag matrix is unit-testable without

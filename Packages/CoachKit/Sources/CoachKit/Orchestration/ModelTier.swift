@@ -1,7 +1,7 @@
 // ModelTier.swift
 //
 // WP-27 (implementation-plan.md): the coach model ladder (architecture.md
-// D14). Four tiers behind one seam; this WP ships only `.onDevice` live and
+// D14). The tiers behind one seam; this WP ships only `.onDevice` live and
 // WP-28 fills the other rows.
 //
 // Deliberately free of FoundationModels symbols: the `LanguageModel`
@@ -21,7 +21,6 @@ public enum ModelTier: String, Sendable, Hashable, CaseIterable, Identifiable {
     case onDevice
     case privateCloudCompute
     case claude
-    case gemini
 
     public var id: String { rawValue }
 
@@ -30,13 +29,12 @@ public enum ModelTier: String, Sendable, Hashable, CaseIterable, Identifiable {
         case .onDevice: "On-device"
         case .privateCloudCompute: "Apple cloud (PCC)"
         case .claude: "Claude (your key)"
-        case .gemini: "Gemini (your key)"
         }
     }
 
     /// Privacy posture for consent copy: only `.onDevice` never leaves the
-    /// device (D14.1 PCC leaves it for Apple's servers; Claude/Gemini for
-    /// third parties).
+    /// device (D14.1 PCC leaves it for Apple's servers; Claude for
+    /// Anthropic's).
     public var runsOnDevice: Bool {
         self == .onDevice
     }
@@ -45,7 +43,7 @@ public enum ModelTier: String, Sendable, Hashable, CaseIterable, Identifiable {
     /// it can run. PCC needs none (quota is per-iCloud-account, D14.3).
     public var requiresAPIKey: Bool {
         switch self {
-        case .claude, .gemini: true
+        case .claude: true
         case .onDevice, .privateCloudCompute: false
         }
     }
@@ -57,7 +55,6 @@ public enum ModelTier: String, Sendable, Hashable, CaseIterable, Identifiable {
     public var secretKey: SecretKey? {
         switch self {
         case .claude: .claudeAPIKey
-        case .gemini: .geminiAPIKey
         case .onDevice, .privateCloudCompute: nil
         }
     }

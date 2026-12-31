@@ -204,7 +204,7 @@ rows (table-driven test); clinical fields default-excluded.
    `set(_ value: String, for key: SecretKey)`, `delete(_ key: SecretKey)`,
    `deleteAll(matching prefix:)`.
 2. `SecretKey`: enum-backed strings — `google.refreshToken`, `google.accessToken`,
-   `provider.claude.apiKey`, `provider.openai.apiKey`, `provider.gemini.apiKey`.
+   `provider.claude.apiKey`, `provider.openai.apiKey` (`provider.gemini.apiKey` until WP-180).
 3. `kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly` on every item. No iCloud sync.
 4. Never log values; conform errors to a `SecretsError` that carries status codes only.
 **Done when:** round-trip tests pass on simulator.
