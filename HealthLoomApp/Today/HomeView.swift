@@ -68,6 +68,12 @@ enum HomeTab: CaseIterable {
         }
     }
 
+    /// The tabs in the bar. With AI off there is no coach to talk to; what it
+    /// knew stays in You, to be seen and erased.
+    static func shown(isAIOn: Bool) -> [HomeTab] {
+        allCases.filter { isAIOn || $0 != .coach }
+    }
+
     var accessibilityIdentifier: String {
         switch self {
         case .today: return "tabbar.today"
@@ -86,6 +92,8 @@ struct HomeView: View {
     /// The floating bar's measured height -- see `tabBarClearance`.
     @State private var tabBarHeight: CGFloat = 0
 
+    private var isAIOn: Bool { appEnvironment.tierSettingsStore.isAIOn }
+
     init(initialTab: HomeTab = .today) {
         _selection = State(initialValue: initialTab)
     }
@@ -102,7 +110,7 @@ struct HomeView: View {
         // Set on the stack so pushed destinations inherit it too.
         .environment(\.tabBarClearance, tabBarHeight)
         .overlay(alignment: .bottom) {
-            HomeTabBar(selection: $selection)
+            HomeTabBar(tabs: HomeTab.shown(isAIOn: isAIOn), selection: $selection)
                 // Measured, not a constant: the labels scale with Dynamic
                 // Type, and a fixed clearance would under-reserve at AX sizes.
                 .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { tabBarHeight = $0 }
@@ -140,11 +148,12 @@ struct HomeView: View {
 }
 
 struct HomeTabBar: View {
+    let tabs: [HomeTab]
     @Binding var selection: HomeTab
 
     var body: some View {
         HStack(spacing: 0) {
-            ForEach(HomeTab.allCases, id: \.self) { tab in
+            ForEach(tabs, id: \.self) { tab in
                 Button {
                     selection = tab
                 } label: {

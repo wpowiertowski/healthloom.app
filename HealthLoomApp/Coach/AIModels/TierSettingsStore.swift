@@ -18,8 +18,9 @@
 //     toggle stays put, and the row renders the blocker reason.
 //   - model override: the tier's selected model ID for key-gated tiers
 //     ("model picker where applicable"); nil = tier default.
-// Plus one unkeyed value: the chat's last picked tier (WP-86), so the
-// Coach tab reopens on it instead of resetting to on-device every launch.
+// Plus two values of no tier: the chat's last picked tier (WP-86), so the
+// Coach tab reopens on it instead of resetting to on-device every launch;
+// and the main switch, off for no AI at all (WP-176).
 // Defaults: `.onDevice` on, every off-device tier off (opt-in, D11).
 //
 // `@Observable` (not a plain struct) so `AIModelsView` rows and the chat
@@ -50,8 +51,13 @@ final class TierSettingsStore {
     /// The chat tier last picked from the tier menu; nil = never picked.
     /// A preference, not a gate: the chat still clamps to an enabled tier.
     private(set) var chatTier: ModelTier?
+    /// The main switch (WP-176): off, no AI runs anywhere in the app.
+    /// Everything chosen below it is kept for when it's on again.
+    private(set) var isAIOn = true
 
     private static let chatTierKey = "chatTier"
+    /// Stored as "off", so that unset means on.
+    private static let aiOffKey = "aiTurnedOff"
 
     static func consentKey(for tier: ModelTier) -> String {
         "tierConsent.\(tier.rawValue)"
@@ -109,6 +115,12 @@ final class TierSettingsStore {
             }
         }
         chatTier = defaults.string(forKey: Self.chatTierKey).flatMap(ModelTier.init(rawValue:))
+        isAIOn = !defaults.bool(forKey: Self.aiOffKey)
+    }
+
+    func setAIOn(_ isOn: Bool) {
+        defaults.set(!isOn, forKey: Self.aiOffKey)
+        isAIOn = isOn
     }
 
     /// Removes every key this store owns (consent, toggles, model
@@ -124,6 +136,7 @@ final class TierSettingsStore {
             defaults.removeObject(forKey: Self.modelKey(for: tier))
         }
         defaults.removeObject(forKey: Self.chatTierKey)
+        defaults.removeObject(forKey: Self.aiOffKey)
     }
 
     // MARK: - Consent (D11)

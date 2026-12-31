@@ -111,6 +111,21 @@ struct YouViewModelTests {
         #expect(after.context.fields.contains(where: { $0.key == "heart.ecg" }) == false)
     }
 
+    // catches (WP-176): a turned-off fact without data missing from the
+    // screen, or its switch not turning it back on.
+    @Test("a turned-off fact without data can be turned back on")
+    func turnedOffWithoutData() throws {
+        let (viewModel, container, store, _) = try makeViewModel()
+        try seedProfile(in: container)
+        try store.setExcludedFromAI(true, forKey: KnowledgeDerivation.sleepDurationFieldKey)
+        viewModel.load()
+        #expect(viewModel.keptWithoutData.map(\.name) == ["Sleep"])
+        #expect(viewModel.fields.count == 2)
+        viewModel.setExcluded(false, forKey: KnowledgeDerivation.sleepDurationFieldKey)
+        #expect(viewModel.errorMessage == nil)
+        #expect(viewModel.keptWithoutData.isEmpty)
+    }
+
     @Test("a correction pins, persists, and keeps the sharing posture")
     func correctionPins() throws {
         let (viewModel, container, store, factory) = try makeViewModel()

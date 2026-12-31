@@ -35,4 +35,14 @@ struct KnowledgeRefreshTriggerTests {
         let now = last.addingTimeInterval(7200)
         #expect(KnowledgeRefreshThrottle.shouldFire(lastFiredAt: last, now: now, minimumInterval: 3600))
     }
+
+    // catches (WP-176): a sync on a locked iPhone, or with AI off, using up
+    // the hour, so the one after it didn't refresh either.
+    @Test("a refresh that can't run doesn't use up the interval")
+    func blockedRefreshKeepsItsTurn() {
+        var gate = KnowledgeRefreshGate(minimumInterval: 3600)
+        let start = Date(timeIntervalSinceReferenceDate: 0)
+        let fired = [(0, false), (60, true), (120, true), (3660, true)].map { gate.fires(at: start + $0.0, canRefresh: $0.1) }
+        #expect(fired == [false, true, false, true])
+    }
 }

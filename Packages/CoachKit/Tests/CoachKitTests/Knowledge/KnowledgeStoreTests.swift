@@ -350,7 +350,7 @@ struct KnowledgeStoreCorrectionOrderTests {
 @Suite("KnowledgeStore WP-30 exclusion durability + corrections")
 @MainActor
 struct KnowledgeStoreExclusionDurabilityTests {
-    @Test("a toggled exclusion survives the next refresh (flag carry-over)")
+    @Test("a toggled exclusion survives the next refresh")
     func exclusionSurvivesRefresh() async throws {
         let readStore = MockHealthReadStore()
         readStore.steps = [DailyQuantityValue(day: .now, value: 8000)]
@@ -365,6 +365,89 @@ struct KnowledgeStoreExclusionDurabilityTests {
         try store.setExcludedFromAI(false, forKey: KnowledgeDerivation.stepsFieldKey)
         _ = try await store.refresh(now: .now.addingTimeInterval(7200))
         #expect(try store.isAnyExcludedFromAI([KnowledgeDerivation.stepsFieldKey]) == false)
+    }
+
+    // catches (WP-176): a fact the user turned off back with the coach after
+    // a refresh that found no data for it (a locked iPhone, a week without
+    // any), or its tool answering in between.
+    @Test("a choice outlives the data it is about", arguments: [true, false])
+    func choiceOutlivesItsData(isTurnedBackOn: Bool) async throws {
+        let readStore = MockHealthReadStore()
+        readStore.steps = [DailyQuantityValue(day: .now, value: 8000)]
+        let (store, _) = try makeStore(readStore: readStore)
+        let key = KnowledgeDerivation.stepsFieldKey
+
+        _ = try await store.refresh(now: .now)
+        try store.setExcludedFromAI(true, forKey: key)
+        if isTurnedBackOn { try store.setExcludedFromAI(false, forKey: key) }
+        readStore.steps = []
+        let without = try await store.refresh(now: .now.addingTimeInterval(3600))
+        #expect(!without.sections.contains { $0.key == key })
+        #expect(try store.isAnyExcludedFromAI([key]) == !isTurnedBackOn)
+        store.invalidateCachedExclusions()
+        #expect(try store.isAnyExcludedFromAI([key]) == !isTurnedBackOn)
+        readStore.steps = [DailyQuantityValue(day: .now, value: 8000)]
+        let back = try await store.refresh(now: .now.addingTimeInterval(7200))
+        #expect(back.sections.first { $0.key == key }?.excludedFromAI == !isTurnedBackOn)
+    }
+
+    // catches: a turned-off fact whose data is gone with no way to turn it
+    // back on, a choice for one lost, or a correction to it sharing it again.
+    @Test("without data, a choice can still be seen, made and undone")
+    func choicesWithoutData() async throws {
+        let readStore = MockHealthReadStore()
+        let (store, container) = try makeStore(readStore: readStore)
+        let (steps, sleep) = (KnowledgeDerivation.stepsFieldKey, KnowledgeDerivation.sleepDurationFieldKey)
+        try store.setExcludedFromAI(true, forKey: steps)
+        try store.setExcludedFromAI(true, forKey: sleep)
+        try store.setExcludedFromAI(false, forKey: KnowledgeDerivation.workoutsFieldKey)
+        func shown() throws -> [String] {
+            let profile = try #require(try ModelContext(container).fetch(FetchDescriptor<KnowledgeProfile>()).first)
+            return KnowledgeStore.keptWithoutData(in: profile).map(\.name)
+        }
+        #expect(try shown() == ["Sleep", "Steps"])
+        try store.setExcludedFromAI(false, forKey: sleep)
+        #expect(try !store.isAnyExcludedFromAI([sleep]))
+        #expect(try shown() == ["Steps"])
+        try store.pinCorrection(displayText: "~9,000 steps/day", forKey: steps)
+        #expect(try store.isAnyExcludedFromAI([steps]))
+        #expect(try shown().isEmpty)
+    }
+
+    // catches: a fact without a name, which the You tab would leave out.
+    @Test("every fact the profile can hold has a name")
+    func everyFactHasAName() {
+        let keys = [
+            KnowledgeDerivation.stepsFieldKey, KnowledgeDerivation.restingHeartRateFieldKey,
+            KnowledgeDerivation.heartRateVariabilityFieldKey, KnowledgeDerivation.sleepDurationFieldKey,
+            KnowledgeDerivation.sleepStageSplitFieldKey, KnowledgeDerivation.workoutsFieldKey,
+        ] + KnowledgeStore.localOnlyTypes.map {
+            (isClinicalType($0) ? KnowledgeDerivation.clinicalKeyPrefix : KnowledgeDerivation.activityKeyPrefix) + $0.rawValue
+        }
+        let names = keys.map { KnowledgeDerivation.topicName(forKey: $0) }
+        #expect(!names.contains(nil))
+        #expect(Set(names).count == keys.count)
+        #expect(KnowledgeDerivation.topicName(forKey: "user.goal") == nil)
+    }
+
+    // catches: a choice made before the choices were kept apart lost with
+    // the update, for a fact turned off and for a clinical one turned on.
+    @Test("choices made before are taken over")
+    func olderChoicesAreTakenOver() async throws {
+        let readStore = MockHealthReadStore()
+        let (store, container) = try makeStore(readStore: readStore)
+        let context = ModelContext(container)
+        let steps = KnowledgeDerivation.stepsFieldKey
+        context.insert(KnowledgeProfile(sections: [
+            ProfileField(key: steps, displayText: "steps", source: "HealthKit", asOf: .now, excludedFromAI: true),
+            ProfileField(key: "heart.ecg", displayText: "ecg", source: "HealthKit", asOf: .now, excludedFromAI: false, isClinical: true),
+            ProfileField(key: "left.alone", displayText: "x", source: "HealthKit", asOf: .now),
+        ]))
+        try context.save()
+        let profile = try await store.refresh(now: .now)
+        #expect(profile.sections.isEmpty)
+        #expect(profile.keptFromAI == [steps: true, "heart.ecg": false])
+        #expect(try store.isAnyExcludedFromAI([steps]))
     }
 
     @Test("pinCorrection beats re-derivation and keeps the sharing posture")
@@ -438,23 +521,6 @@ struct KnowledgeStoreAboutYouTests {
     }
 }
 
-@Suite("KnowledgeStore exclusion errors")
-@MainActor
-struct KnowledgeStoreExclusionErrorTests {
-    @Test("exclusion of a missing key throws instead of silently dropping")
-    func missingKeyExclusionThrows() throws {
-        // Round-10 item 12: the old silent `return` discarded the
-        // privacy intent (toggle snapped back, no message). A fresh
-        // store has no profile at all — the write path creates one,
-        // then throws the keyed error the You tab banners.
-        let (store, _) = try makeStore()
-        #expect(throws: KnowledgeStoreError.unknownKey("no-such-key")) {
-            try store.setExcludedFromAI(true, forKey: "no-such-key")
-        }
-    }
-}
-
-@MainActor
 @Suite("KnowledgeStore.profileDataSent")
 struct ProfileDataSentTests {
     // catches (stack review F2): the cloud-AI consent sheet's profile list

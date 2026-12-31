@@ -16,6 +16,7 @@ import Foundation
 
 enum InsightTierRouter {
     /// - Parameters:
+    ///   - isAIOn: the main switch in AI Models; off, nothing serves.
     ///   - pccRowOn: the AI-Models row toggle for PCC
     ///     (`TierSettingsStore.isTurnedOn` — rule §15-19). Round-7 item
     ///     2: the catalog input alone served PCC overnight after the
@@ -33,12 +34,14 @@ enum InsightTierRouter {
     ///   - onDeviceAvailable: live on-device availability.
     /// - Returns: the serving tier, or nil when nothing may serve.
     static func route(
+        isAIOn: Bool,
         pccRowOn: Bool,
         pccTierEnabled: Bool,
         viaCloudOptIn: Bool,
         pccQuotaExhausted: Bool,
         onDeviceAvailable: Bool
     ) -> ModelTier? {
+        guard isAIOn else { return nil }
         if pccRowOn && pccTierEnabled && viaCloudOptIn && !pccQuotaExhausted {
             return .privateCloudCompute
         }

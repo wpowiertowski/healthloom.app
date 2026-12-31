@@ -196,15 +196,17 @@ struct TodayView: View {
                         .accessibilityIdentifier("today.emptyHint")
                 }
 
-                CoachPanel(
-                    content: .resolve(
-                        insightText: latestMorningInsight?.text,
-                        insightsEnabled: insightPrefs.morningInsightsEnabled,
-                        gates: insightGates
-                    ),
-                    onOpenCoach: onOpenCoach
-                )
-                .padding(.top, 14)
+                if appEnvironment.tierSettingsStore.isAIOn {
+                    CoachPanel(
+                        content: .resolve(
+                            insightText: latestMorningInsight?.text,
+                            insightsEnabled: insightPrefs.morningInsightsEnabled,
+                            gates: insightGates
+                        ),
+                        onOpenCoach: onOpenCoach
+                    )
+                    .padding(.top, 14)
+                }
             }
             .padding(.horizontal, Theme.Inset.screenGutter).padding(.bottom, 24)
         }
@@ -244,7 +246,7 @@ struct TodayView: View {
     /// can't promise an insight the runner will skip. Only while insights
     /// are on: off says so without reading anything.
     private func refreshInsightGates() async {
-        guard insightPrefs.morningInsightsEnabled else {
+        guard insightPrefs.morningInsightsEnabled, appEnvironment.tierSettingsStore.isAIOn else {
             insightGates = nil
             return
         }

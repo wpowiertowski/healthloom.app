@@ -128,12 +128,12 @@ struct InsightSchedulerTests {
 struct InsightTierRouterTests {
     @Test("PCC needs row toggle, tier, consent-gated enablement, and the separate opt-in")
     func pccNeedsAllFour() {
-        #expect(InsightTierRouter.route(pccRowOn: true, pccTierEnabled: true, viaCloudOptIn: true, pccQuotaExhausted: false, onDeviceAvailable: true)
+        #expect(InsightTierRouter.route(isAIOn: true, pccRowOn: true, pccTierEnabled: true, viaCloudOptIn: true, pccQuotaExhausted: false, onDeviceAvailable: true)
             == .privateCloudCompute)
         // Missing opt-in falls back to on-device — never widens silently.
-        #expect(InsightTierRouter.route(pccRowOn: true, pccTierEnabled: true, viaCloudOptIn: false, pccQuotaExhausted: false, onDeviceAvailable: true)
+        #expect(InsightTierRouter.route(isAIOn: true, pccRowOn: true, pccTierEnabled: true, viaCloudOptIn: false, pccQuotaExhausted: false, onDeviceAvailable: true)
             == .onDevice)
-        #expect(InsightTierRouter.route(pccRowOn: true, pccTierEnabled: false, viaCloudOptIn: true, pccQuotaExhausted: false, onDeviceAvailable: true)
+        #expect(InsightTierRouter.route(isAIOn: true, pccRowOn: true, pccTierEnabled: false, viaCloudOptIn: true, pccQuotaExhausted: false, onDeviceAvailable: true)
             == .onDevice)
     }
 
@@ -143,9 +143,9 @@ struct InsightTierRouterTests {
     // (D14.3).
     @Test("an exhausted PCC quota falls back to on-device")
     func exhaustedQuotaFallsBack() {
-        #expect(InsightTierRouter.route(pccRowOn: true, pccTierEnabled: true, viaCloudOptIn: true, pccQuotaExhausted: true, onDeviceAvailable: true)
+        #expect(InsightTierRouter.route(isAIOn: true, pccRowOn: true, pccTierEnabled: true, viaCloudOptIn: true, pccQuotaExhausted: true, onDeviceAvailable: true)
             == .onDevice)
-        #expect(InsightTierRouter.route(pccRowOn: true, pccTierEnabled: true, viaCloudOptIn: true, pccQuotaExhausted: true, onDeviceAvailable: false)
+        #expect(InsightTierRouter.route(isAIOn: true, pccRowOn: true, pccTierEnabled: true, viaCloudOptIn: true, pccQuotaExhausted: true, onDeviceAvailable: false)
             == nil)
     }
 
@@ -153,19 +153,24 @@ struct InsightTierRouterTests {
     func rowOffRoutesAwayFromPCC() {
         // Round-7 item 2: catalog + opt-in are not enough — a
         // switched-off row serves on-device, never PCC overnight.
-        #expect(InsightTierRouter.route(pccRowOn: false, pccTierEnabled: true, viaCloudOptIn: true, pccQuotaExhausted: false, onDeviceAvailable: true)
+        #expect(InsightTierRouter.route(isAIOn: true, pccRowOn: false, pccTierEnabled: true, viaCloudOptIn: true, pccQuotaExhausted: false, onDeviceAvailable: true)
             == .onDevice)
-        #expect(InsightTierRouter.route(pccRowOn: false, pccTierEnabled: true, viaCloudOptIn: true, pccQuotaExhausted: false, onDeviceAvailable: false)
+        #expect(InsightTierRouter.route(isAIOn: true, pccRowOn: false, pccTierEnabled: true, viaCloudOptIn: true, pccQuotaExhausted: false, onDeviceAvailable: false)
             == nil)
     }
 
     @Test("nothing available routes nowhere")
     func noTier() {
-        #expect(InsightTierRouter.route(pccRowOn: true, pccTierEnabled: false, viaCloudOptIn: false, pccQuotaExhausted: false, onDeviceAvailable: false)
+        #expect(InsightTierRouter.route(isAIOn: true, pccRowOn: true, pccTierEnabled: false, viaCloudOptIn: false, pccQuotaExhausted: false, onDeviceAvailable: false)
             == nil)
         // PCC alone still serves when on-device is down.
-        #expect(InsightTierRouter.route(pccRowOn: true, pccTierEnabled: true, viaCloudOptIn: true, pccQuotaExhausted: false, onDeviceAvailable: false)
+        #expect(InsightTierRouter.route(isAIOn: true, pccRowOn: true, pccTierEnabled: true, viaCloudOptIn: true, pccQuotaExhausted: false, onDeviceAvailable: false)
             == .privateCloudCompute)
+    }
+
+    // catches (WP-176): the morning insight running with AI off.
+    @Test func nothingServesWithAIOff() {
+        #expect(InsightTierRouter.route(isAIOn: false, pccRowOn: true, pccTierEnabled: true, viaCloudOptIn: true, pccQuotaExhausted: false, onDeviceAvailable: true) == nil)
     }
 }
 
@@ -912,6 +917,30 @@ struct MorningInsightRunnerTests {
         #expect(readEntries == 1)
         #expect(notifier.scheduled.count == 1)
     }
+
+    // catches (WP-176): an insight saved and posted after AI was turned off
+    // while it was being written.
+    @Test("AI turned off while an insight is written stops it") func aiTurnedOffMeanwhile() async throws {
+        let container = try CoreModel.makeContainer(inMemory: true)
+        try seedSync(container: container, at: try #require(Self.at("2026-09-08 06:00")))
+        let ephemeral = try Self.makeDefaults()
+        let notifier = StubInsightNotifier(status: .authorized)
+        let ai = AISwitch()
+        let session = ScriptedInsightSession(Self.scriptedInsight())
+        let (runner, prefs) = makeRunner(
+            container: container, defaults: ephemeral.defaults, enabled: true, notifier: notifier, inputs: Self.signalInputs(),
+            // The session is built just before the model writes.
+            factory: CoachSessionFactory(build: { _, _, _ in ai.isOn = false; return session }),
+            catalog: ModelCatalog(onDeviceAvailable: { true }, isAIOn: { ai.isOn }),
+            now: try #require(Self.at("2026-09-08 08:00"))
+        )
+        #expect(await runner.runIfDue() == .skipped(.noTier))
+        #expect(notifier.scheduled.isEmpty)
+        #expect(try ModelContext(container).fetchCount(FetchDescriptor<DerivedInsight>()) == 0)
+        #expect(prefs.lastRun == nil)
+    }
+
+    @MainActor private final class AISwitch { var isOn = true }
 
     @Test("dispatch re-check skips a run completed mid-flight") func dispatchRecheckSkips() async throws {
         // Round-7 item 1, true-once half: runner S parks post-gate at

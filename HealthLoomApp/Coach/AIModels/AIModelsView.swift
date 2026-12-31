@@ -39,7 +39,8 @@ struct AIModelsView: View {
 
     var body: some View {
         ThemedScreen(title: "AI Models", chrome: .pushed) {
-            rows(viewModel: viewModel)
+            mainSwitch
+            if viewModel.isAIOn { rows(viewModel: viewModel) }
         }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("aimodels.screen")
@@ -63,6 +64,28 @@ struct AIModelsView: View {
         }
     }
 
+    static let onNote = "The coach, morning insights, and the profile the coach builds from your health data."
+    static let offNote = "AI is off: nothing runs on your iPhone or in the cloud. Your conversations, keys and choices are kept."
+
+    @ViewBuilder
+    private var mainSwitch: some View {
+        ThemedPanel {
+            ThemedToggleRow(
+                title: "Use AI", accessibilityIdentifier: "aimodels.main",
+                isOn: Binding(get: { viewModel.isAIOn }, set: { viewModel.setAIOn($0) })
+            )
+        }
+        .padding(.top, 20)
+        Text(viewModel.isAIOn ? Self.onNote : Self.offNote)
+            .font(Theme.font(Theme.Step.caption, .regular, relativeTo: .footnote))
+            .foregroundStyle(Theme.secondary)
+            .lineSpacing(3)
+            .fixedSize(horizontal: false, vertical: true)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.top, 10)
+            .accessibilityIdentifier("aimodels.main.note")
+    }
+
     // MARK: - Rows
 
     @ViewBuilder
@@ -70,23 +93,31 @@ struct AIModelsView: View {
         ForEach(viewModel.visibleRows()) { row in
             ThemedSectionHeader(title: row.tier.displayName)
             ThemedPanel {
-                ThemedToggleRow(
-                    title: row.tier.displayName,
-                    isBusy: viewModel.isValidating && viewModel.sheet == .keyEntry(row.tier),
-                    accessibilityIdentifier: "aimodels.toggle.\(row.tier.rawValue)",
-                    isOn: Binding(
-                        get: { row.isTurnedOn },
-                        set: { viewModel.setTurnedOn($0, for: row.tier) }
+                if row.tier == .onDevice {
+                    // No switch of its own: "Use AI" above is it.
+                    Text(row.tier.displayName)
+                        .font(Theme.font(Theme.Step.body, .medium, relativeTo: .subheadline))
+                        .foregroundStyle(Theme.ink)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(.horizontal, 16).padding(.top, 15).padding(.bottom, 8)
+                } else {
+                    ThemedToggleRow(
+                        title: row.tier.displayName,
+                        isBusy: viewModel.isValidating && viewModel.sheet == .keyEntry(row.tier),
+                        accessibilityIdentifier: "aimodels.toggle.\(row.tier.rawValue)",
+                        isOn: Binding(
+                            get: { row.isTurnedOn },
+                            set: { viewModel.setTurnedOn($0, for: row.tier) }
+                        )
                     )
-                )
-                // WP-29 F3, decision (a): on-device has no toggle; non-live
-                // rows keep their "Ships in a later update." status as ladder
-                // documentation with the toggle disabled, so production never
-                // walks the consent sheet for a tier whose gate is
-                // unconditionally false. (Key entry is closed separately:
-                // `beginKeyEntry` guards liveness and the extras section
-                // hides the dead Enter-key button — WP-29 F9.)
-                .disabled(row.tier == .onDevice || !row.isLive)
+                    // Non-live rows keep their "Ships in a later update."
+                    // status with the toggle disabled, so production never
+                    // walks the consent sheet for a tier that can't serve.
+                    // (Key entry is closed separately: `beginKeyEntry`
+                    // guards liveness and the extras section hides the dead
+                    // Enter-key button — WP-29 F9.)
+                    .disabled(!row.isLive)
+                }
                 statusLine(for: row)
                 extras(for: row, viewModel: viewModel)
             }

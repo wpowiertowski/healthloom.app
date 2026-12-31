@@ -50,6 +50,7 @@ Intelligence.
 **AI coach (optional)**
 
 - [x] Runs on your iPhone by default
+- [x] One switch turns all of it off
 - [x] Larger models, only if you turn one on and agree to what is sent: Apple's Private Cloud
       Compute, or Claude with your own API key
 - [x] Sets pace and cadence goals for your runs and shows them on your watch

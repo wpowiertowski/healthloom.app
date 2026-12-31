@@ -23,3 +23,11 @@ public extension Array where Element == ProfileField {
         filter { !$0.excludedFromAI }
     }
 }
+
+extension KnowledgeProfile {
+    /// Keys the coach may not use: the excluded fields, and what the user
+    /// turned off that has no field right now.
+    var excludedKeys: Set<String> {
+        sections.excludedKeys.union(keptFromAI.filter(\.value).keys)
+    }
+}

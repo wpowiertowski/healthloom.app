@@ -47,6 +47,24 @@ public enum KnowledgeRefreshThrottle {
     }
 }
 
+/// Says when a change may refresh the profile, and remembers it. A refresh
+/// that can't run, on a locked iPhone, doesn't use up the interval: the next
+/// change gets its turn.
+struct KnowledgeRefreshGate {
+    let minimumInterval: TimeInterval
+    private var lastFiredAt: Date?
+
+    init(minimumInterval: TimeInterval) { self.minimumInterval = minimumInterval }
+
+    mutating func fires(at now: Date, canRefresh: Bool) -> Bool {
+        guard canRefresh,
+              KnowledgeRefreshThrottle.shouldFire(lastFiredAt: lastFiredAt, now: now, minimumInterval: minimumInterval)
+        else { return false }
+        lastFiredAt = now
+        return true
+    }
+}
+
 #if compiler(>=6.4)
 import CoreModel
 import SwiftData
@@ -70,21 +88,23 @@ import SwiftData
 @MainActor
 public final class KnowledgeRefreshTrigger {
     private let observer: HistoryObserver
-    private let minimumInterval: TimeInterval
+    private var gate: KnowledgeRefreshGate
     private let now: @MainActor () -> Date
+    private let canRefresh: @MainActor () -> Bool
     private let onNeedsRefresh: @MainActor () -> Void
-    private var lastFiredAt: Date?
 
     public init(
         modelContainer: ModelContainer,
         observedModels: [any PersistentModel.Type] = [SyncState.self, LocalSample.self],
         minimumInterval: TimeInterval = 3600,
         now: @escaping @MainActor () -> Date = { .now },
+        canRefresh: @escaping @MainActor () -> Bool,
         onNeedsRefresh: @escaping @MainActor () -> Void
     ) throws {
         self.observer = try HistoryObserver(observedModels: observedModels, modelContainer: modelContainer)
-        self.minimumInterval = minimumInterval
+        gate = KnowledgeRefreshGate(minimumInterval: minimumInterval)
         self.now = now
+        self.canRefresh = canRefresh
         self.onNeedsRefresh = onNeedsRefresh
         observeChanges()
     }
@@ -119,11 +139,7 @@ public final class KnowledgeRefreshTrigger {
     // moment any other write lands.
     private func handleChange() {
         defer { observeChanges() }
-        let current = now()
-        guard KnowledgeRefreshThrottle.shouldFire(lastFiredAt: lastFiredAt, now: current, minimumInterval: minimumInterval) else {
-            return
-        }
-        lastFiredAt = current
+        guard gate.fires(at: now(), canRefresh: canRefresh()) else { return }
         onNeedsRefresh()
     }
 }

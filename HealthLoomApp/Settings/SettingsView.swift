@@ -108,6 +108,7 @@ struct SettingsView: View {
         return "After the first sync past 5am, HealthLoom generates one insight \(source). The lock-screen notification shows the headline only (numbers removed) unless details are on."
     }
 
+    private var isAIOn: Bool { appEnvironment.tierSettingsStore.isAIOn }
     private var pccLive: Bool { appEnvironment.modelCatalog.isLive(.privateCloudCompute) }
 
     var body: some View {
@@ -186,67 +187,69 @@ struct SettingsView: View {
             }
             .padding(.top, 20)
 
-            // WP-34 (implementation-plan.md): morning insights. Enabling
-            // the toggle is the in-context notification-permission moment
-            // (never at launch): a `.notDetermined` status triggers the
-            // system request right here; a denial flips the toggle back
-            // off and the guidance line below points at Settings.
-            ThemedPanel {
-                ThemedToggleRow(
-                    title: "Morning insights",
-                    accessibilityIdentifier: "settings.insights.toggle",
-                    isOn: Binding(
-                        get: { insightPrefs.morningInsightsEnabled },
-                        set: { toggleInsights(isOn: $0) }
+            if isAIOn {
+                // WP-34 (implementation-plan.md): morning insights. Enabling
+                // the toggle is the in-context notification-permission moment
+                // (never at launch): a `.notDetermined` status triggers the
+                // system request right here; a denial flips the toggle back
+                // off and the guidance line below points at Settings.
+                ThemedPanel {
+                    ThemedToggleRow(
+                        title: "Morning insights",
+                        accessibilityIdentifier: "settings.insights.toggle",
+                        isOn: Binding(
+                            get: { insightPrefs.morningInsightsEnabled },
+                            set: { toggleInsights(isOn: $0) }
+                        )
                     )
-                )
-                ThemedRowDivider()
-                ThemedToggleRow(
-                    title: "Show details on lock screen",
-                    accessibilityIdentifier: "settings.insights.fullText",
-                    isOn: $insightPrefs.lockScreenDetails
-                )
-                // WP-94 (review F6): only once Apple cloud (PCC) is live --
-                // before that the toggle would do nothing.
-                if pccLive {
                     ThemedRowDivider()
                     ThemedToggleRow(
-                        title: "Generate via Apple cloud",
-                        accessibilityIdentifier: "settings.insights.viaCloud",
-                        isOn: $insightPrefs.insightsViaCloud
+                        title: "Show details on lock screen",
+                        accessibilityIdentifier: "settings.insights.fullText",
+                        isOn: $insightPrefs.lockScreenDetails
                     )
-                }
-                if insightAuthStatus == .denied {
-                    Text("Notifications are off for HealthLoom — enable them in Settings to receive morning insights.")
-                        .font(Theme.font(Theme.Step.caption, .regular, relativeTo: .caption))
-                        .foregroundStyle(Theme.secondary)
-                        .lineSpacing(3)
-                        .fixedSize(horizontal: false, vertical: true)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .padding(.horizontal, 16).padding(.vertical, 11)
-                        .accessibilityIdentifier("settings.insights.deniedHint")
-                }
-            }
-            .padding(.top, 20)
-
-            Text(Self.insightsFootnote(pccLive: pccLive))
-                .font(Theme.font(Theme.Step.caption, .regular, relativeTo: .caption))
-                .foregroundStyle(Theme.secondary)
-                .lineSpacing(3)
-                .fixedSize(horizontal: false, vertical: true)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(.top, 10)
-                .task {
-                    await refreshInsightAuthStatus()
-                }
-                // N5: the denied hint goes stale if the user grants in
-                // Settings.app — re-read on every foreground return.
-                .onChange(of: scenePhase) { _, phase in
-                    guard phase == .active else { return }
-                    Task {
-                        await refreshInsightAuthStatus()
+                    // WP-94 (review F6): only once Apple cloud (PCC) is live --
+                    // before that the toggle would do nothing.
+                    if pccLive {
+                        ThemedRowDivider()
+                        ThemedToggleRow(
+                            title: "Generate via Apple cloud",
+                            accessibilityIdentifier: "settings.insights.viaCloud",
+                            isOn: $insightPrefs.insightsViaCloud
+                        )
+                    }
+                    if insightAuthStatus == .denied {
+                        Text("Notifications are off for HealthLoom — enable them in Settings to receive morning insights.")
+                            .font(Theme.font(Theme.Step.caption, .regular, relativeTo: .caption))
+                            .foregroundStyle(Theme.secondary)
+                            .lineSpacing(3)
+                            .fixedSize(horizontal: false, vertical: true)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .padding(.horizontal, 16).padding(.vertical, 11)
+                            .accessibilityIdentifier("settings.insights.deniedHint")
                     }
                 }
+                .padding(.top, 20)
+
+                Text(Self.insightsFootnote(pccLive: pccLive))
+                    .font(Theme.font(Theme.Step.caption, .regular, relativeTo: .caption))
+                    .foregroundStyle(Theme.secondary)
+                    .lineSpacing(3)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.top, 10)
+                    .task {
+                        await refreshInsightAuthStatus()
+                    }
+                    // N5: the denied hint goes stale if the user grants in
+                    // Settings.app — re-read on every foreground return.
+                    .onChange(of: scenePhase) { _, phase in
+                        guard phase == .active else { return }
+                        Task {
+                            await refreshInsightAuthStatus()
+                        }
+                    }
+            }
 
             // iCloud sync (private DB: settings and insight prefs only --
             // never HealthKit values or coach chats, WP-91). Status-first surface:
@@ -499,21 +502,23 @@ struct SettingsView: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(.top, 10)
 
-            // WP-26 (implementation-plan.md): the coach prompt editor --
-            // base prompt, token estimate, reset, history restore,
-            // diff-vs-default, and the locked-suffix effective preview.
-            ThemedPanel {
-                ThemedNavRow(
-                    title: "Coach Prompt",
-                    accessibilityIdentifier: "settings.prompt.link"
-                ) {
-                    PromptEditorView(viewModel: PromptEditorViewModel(deps: PromptEditorViewModel.Dependencies(
-                        manager: appEnvironment.promptManager,
-                        factory: appEnvironment.coachSessionFactory
-                    )))
+            if isAIOn {
+                // WP-26 (implementation-plan.md): the coach prompt editor --
+                // base prompt, token estimate, reset, history restore,
+                // diff-vs-default, and the locked-suffix effective preview.
+                ThemedPanel {
+                    ThemedNavRow(
+                        title: "Coach Prompt",
+                        accessibilityIdentifier: "settings.prompt.link"
+                    ) {
+                        PromptEditorView(viewModel: PromptEditorViewModel(deps: PromptEditorViewModel.Dependencies(
+                            manager: appEnvironment.promptManager,
+                            factory: appEnvironment.coachSessionFactory
+                        )))
+                    }
                 }
+                .padding(.top, 20)
             }
-            .padding(.top, 20)
 
             // WP-12b (architecture.md D13.5): watch-priority conflict
             // resolution, default Apple Health (a toggle until WP-66). The

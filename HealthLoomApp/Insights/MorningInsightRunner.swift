@@ -219,6 +219,9 @@ struct MorningInsightRunner {
             guard InsightScheduler.shouldRun(lastRun: deps.prefs.lastRun, now: deps.now(), calendar: deps.calendar) else {
                 return .skipped(.notDue)
             }
+            // AI turned off while it was being written: nothing is kept or
+            // posted.
+            guard deps.catalog.isAIOn() else { return .skipped(.noTier) }
             try Self.persist(insight, tier: tier, fields: context.context.fields, now: now, in: deps.container, calendar: deps.calendar)
             let content = InsightNotificationContent.make(
                 headline: insight.headline,

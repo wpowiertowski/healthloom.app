@@ -1249,7 +1249,7 @@ working notes). Landed as one native GitHub stack, bottom first:
 - **WP-96 — Lows and nits (F9, F11, N1–N4).** Background modes match use; portrait only;
   icon-picker stale-name fix; version 1.0.0.
 
-## iPhone Duo and Apple Watch (WP-147 – WP-175) — draft plan
+## iPhone Duo and Apple Watch (WP-147 – WP-180) — draft plan
 
 WP-146 is this plan. Two additions, the Duo first (owner, 2026-12-20). The owner has no
 Duo, so every Duo check runs in Simulator, driven by the agent. Watch work is checked in
@@ -1505,6 +1505,17 @@ details (height, distance, time in the air)", worked out from sessions they reco
 #### WP-175 · Pause with the watch's buttons
 Asked for by the owner (2026-12-30): "let simultaneous press of the two buttons on the watch
 pause/unpause the activity". For every sport.
+
+#### WP-176 – WP-180 · Before Google's security assessment
+Google asks for an ADA CASA AL1 assessment by 2027-03-30. The owner asked for an audit of the
+whole code base first (2026-12-31), then: "exclude backups and start on all the fixes".
+- *WP-176:* a fact turned off for AI stays off when its data goes away for a while. And one
+  switch for all AI features (owner, 2026-12-31): "right now the on-device one is always on".
+- *WP-177:* the coach starts a new conversation when something is taken from it; the consent
+  text names everything that is sent.
+- *WP-178:* signing out of Google is complete, also offline and after deleting the app.
+- *WP-179:* no health data in network caches or backups, and a wipe that leaves nothing.
+- *WP-180:* no test switches in a release, no unused Gemini code, and a dependency scan.
 
 ### Open questions (decide before the affected WP)
 1. D18: glass capsule kept and made pose-aware, or system `TabView`? (WP-148)
