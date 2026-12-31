@@ -60,7 +60,7 @@ struct ActivitiesView: View {
     @AppStorage(UserDefaultsWatchPriorityPreference.defaultsKey)
     private var watchPriority = UserDefaultsWatchPriorityPreference.defaultEnabled
     /// WP-168, observed so a removed activity leaves at once.
-    @AppStorage(UserDefaultsRemovedActivities.defaultsKey) private var removedData: Data?
+    @State private var removed = StoredRemovedActivities().removedActivities()
     @State private var workouts: [WorkoutSummary] = []
     @State private var hasLoaded = false
     @State private var isShowingBarsHelp = false
@@ -71,7 +71,7 @@ struct ActivitiesView: View {
         return ActivityConsolidator.consolidate(
             workouts: workouts,
             supplements: supplements,
-            removed: UserDefaultsRemovedActivities.decode(removedData),
+            removed: removed,
             foldsByCoverage: watchPriority
         )
     }
@@ -121,6 +121,9 @@ struct ActivitiesView: View {
                     }
                 }
             }
+        }
+        .onReceive(NotificationCenter.default.publisher(for: StoredRemovedActivities.didChange)) { _ in
+            removed = StoredRemovedActivities().removedActivities()
         }
         .sheet(isPresented: $isShowingBarsHelp) {
             ActivityBarsHelp(longest: ActivitySummary.longest(in: entries)?.durationText) { isShowingBarsHelp = false }

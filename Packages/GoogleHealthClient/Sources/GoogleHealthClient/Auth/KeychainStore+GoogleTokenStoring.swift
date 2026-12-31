@@ -21,6 +21,7 @@
 // `GoogleAuthManager`'s actual token-handling behavior is fully covered
 // against `FakeTokenStore`.
 
+import Foundation
 import Secrets
 
 extension KeychainStore: GoogleTokenStoring {
@@ -54,12 +55,15 @@ extension KeychainStore: GoogleTokenStoring {
         }
     }
 
-    public func pendingRevocation() async throws -> String? {
-        try get(.googlePendingRevocation)
+    public func pendingRevocations() async throws -> [PendingRevocation] {
+        try PendingRevocation.list(from: get(.googlePendingRevocation))
     }
 
-    public func setPendingRevocation(_ value: String?) async throws {
-        try store(value, in: .googlePendingRevocation)
+    public func changePendingRevocations(
+        _ change: @Sendable ([PendingRevocation]) -> [PendingRevocation]
+    ) async throws {
+        let changed = try change(PendingRevocation.list(from: get(.googlePendingRevocation)))
+        try store(PendingRevocation.text(of: changed), in: .googlePendingRevocation)
     }
 
     public func accountID() async throws -> String? {
@@ -72,5 +76,18 @@ extension KeychainStore: GoogleTokenStoring {
 
     private func store(_ value: String?, in key: SecretKey) throws {
         if let value { try set(value, for: key) } else { try delete(key) }
+    }
+}
+
+extension PendingRevocation {
+    /// The Keychain's text. WP-178 stored one bare token.
+    nonisolated static func list(from text: String?) -> [PendingRevocation] {
+        guard let text else { return [] }
+        return (try? JSONDecoder().decode([PendingRevocation].self, from: Data(text.utf8)))
+            ?? [PendingRevocation(token: text, accountID: nil)]
+    }
+
+    nonisolated static func text(of list: [PendingRevocation]) throws -> String? {
+        list.isEmpty ? nil : String(decoding: try JSONEncoder().encode(list), as: UTF8.self)
     }
 }

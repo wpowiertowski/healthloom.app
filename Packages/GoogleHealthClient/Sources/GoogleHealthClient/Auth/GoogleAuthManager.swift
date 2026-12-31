@@ -59,9 +59,11 @@ public actor GoogleAuthManager {
     /// An earlier revocation isn't retried meanwhile: arriving at Google
     /// after the new grant, it would end that too.
     private var consentsInFlight = 0
-    /// The retry of an earlier revocation under way, if any: a consent waits
+    /// The retry of earlier revocations under way, if any: a consent waits
     /// for it, whoever started it.
     private var pendingRevocationTask: Task<RevocationOutcome, Error>?
+    /// The one lookup of an older connection's account (WP-181).
+    private var accountLookup: Task<Void, Never>?
 
     public init(
         config: GoogleAuthConfig,
@@ -238,9 +240,14 @@ public actor GoogleAuthManager {
     // MARK: - Consent completion (called by the iOS-only presentation layer,
     // and directly by tests -- see the file header).
 
-    /// Around a whole consent, Google's page included: one last retry of an
+    /// Around a whole consent, Google's page included: whose the stored grant
+    /// is, one last retry of an
     /// earlier revocation, then none until it ends (`consentsInFlight`).
     func consentWillBegin() async {
+        // First, so that this consent can tell another account's apart. No
+        // wait between it and the count: no lookup crosses the consent.
+        await learnAccountID()
+        while let accountLookup { await accountLookup.value }
         consentsInFlight += 1
         _ = try? await retryPendingRevocation()
     }
@@ -315,9 +322,11 @@ public actor GoogleAuthManager {
         applyTokenResponse(decoded)
         do {
             // The user wants the connection again: finishing an earlier
-            // revocation now would end this grant with it. Before the grant
-            // is stored: a revoke that finds the new one keeps its own.
-            try await tokenStore.setPendingRevocation(nil)
+            // revocation of this account would end this grant with it. Before
+            // the grant is stored: a revoke that finds the new one keeps its own.
+            try await tokenStore.changePendingRevocations { [account = info.sub] pending in
+                pending.filter { $0.accountID != nil && account != nil && $0.accountID != account }
+            }
             if let account = info.sub { try await tokenStore.setAccountID(account) }
             try await tokenStore.setRefreshToken(refreshToken)
         } catch {
@@ -351,6 +360,19 @@ public actor GoogleAuthManager {
     /// (CASA 2.2.1), and without the token nobody could. `finishPendingRevocation`
     /// tries again. Callers go on with the wipe after an error.
     public func revokeRefreshToken() async throws(GoogleAuthError) -> RevocationOutcome {
+        revokesInFlight += 1
+        defer { revokesInFlight -= 1 }
+        let isSetAside = try await setGrantAside()
+        // One under way may have read the list before this token was in it.
+        if let pendingRevocationTask { _ = try? await pendingRevocationTask.value }
+        let outcome = try await retryPendingRevocation()
+        return isSetAside ? .revoked : outcome
+    }
+
+    /// Takes the stored grant out of use without the network: it waits to be
+    /// revoked. False when there is none.
+    @discardableResult
+    public func setGrantAside() async throws(GoogleAuthError) -> Bool {
         // First, before any suspension: a refresh or consent in flight
         // from here on drops its answer, no refresh starts until this
         // returns, and the cached token is gone even if the Keychain calls
@@ -363,23 +385,19 @@ public actor GoogleAuthManager {
         cachedAccessToken = nil
         cachedExpiry = nil
         grantedScopes = []
-        let refreshToken: String
         do {
-            guard let stored = try await tokenStore.refreshToken() else {
-                return try await retryPendingRevocation()
+            guard let stored = try await tokenStore.refreshToken() else { return false }
+            let account = try? await tokenStore.accountID()
+            try await tokenStore.changePendingRevocations { pending in
+                pending.filter { $0.token != stored } + [PendingRevocation(token: stored, accountID: account)]
             }
-            refreshToken = stored
-            try await tokenStore.setPendingRevocation(stored)
             try await tokenStore.setRefreshToken(nil)
             try await tokenStore.setAccessToken(nil)
             try await tokenStore.setAccountID(nil)
-        } catch let error as GoogleAuthError {
-            throw error
+            return true
         } catch {
             throw .tokenStorageFailure
         }
-        try await revokePending(refreshToken)
-        return .revoked
     }
 
     /// Finishes a revocation Google hasn't confirmed; `.nothingStored`
@@ -407,25 +425,34 @@ public actor GoogleAuthManager {
     }
 
     private func revokeStoredPending() async throws(GoogleAuthError) -> RevocationOutcome {
-        let pending: String?
+        let pending: [PendingRevocation]
         do {
-            pending = try await tokenStore.pendingRevocation()
+            pending = try await tokenStore.pendingRevocations()
         } catch {
             throw .tokenStorageFailure
         }
-        guard let pending else { return .nothingStored }
-        try await revokePending(pending)
+        guard !pending.isEmpty else { return .nothingStored }
+        // Each one, whatever the others do; then the first failure.
+        var failure: GoogleAuthError?
+        for revocation in pending {
+            do {
+                try await revoke(revocation)
+            } catch {
+                failure = failure ?? error
+            }
+        }
+        if let failure { throw failure }
         return .revoked
     }
 
-    private func revokePending(_ refreshToken: String) async throws(GoogleAuthError) {
-        let (data, response) = try await send(buildRevocationRequest(refreshToken))
+    private func revoke(_ revocation: PendingRevocation) async throws(GoogleAuthError) {
+        let (data, response) = try await send(buildRevocationRequest(revocation.token))
         // A token Google no longer knows is as good as revoked.
         let isUnknown = response.statusCode == 400
             && (try? JSONDecoder().decode(TokenErrorResponse.self, from: data))?.error == "invalid_token"
         guard response.statusCode == 200 || isUnknown else { throw .revocationFailed(status: response.statusCode) }
         do {
-            try await tokenStore.setPendingRevocation(nil)
+            try await tokenStore.changePendingRevocations { $0.filter { $0.token != revocation.token } }
         } catch {
             throw .tokenStorageFailure
         }
@@ -442,6 +469,31 @@ public actor GoogleAuthManager {
         request.setValue("application/x-www-form-urlencoded", forHTTPHeaderField: "Content-Type")
         request.httpBody = Data(Self.formURLEncode(["token": refreshToken]).utf8)
         return request
+    }
+
+    /// Which account a connection made before WP-178 is for: asked once, for
+    /// `completeConsent` to know it. For every opening of the app; a failure
+    /// leaves it for the next.
+    public func learnAccountID() async {
+        guard consentsInFlight == 0 else { return }
+        let lookup = accountLookup ?? Task { [self] in
+            defer { accountLookup = nil }
+            await lookUpAccountID()
+        }
+        accountLookup = lookup
+        await lookup.value
+    }
+
+    private func lookUpAccountID() async {
+        let grantBefore = grantChanges
+        do {
+            guard try await tokenStore.refreshToken() != nil, try await tokenStore.accountID() == nil else { return }
+            let info = try await fetchUserInfo(accessToken: validAccessToken())
+            guard let account = info.sub, grantChanges == grantBefore else { return }
+            try await tokenStore.setAccountID(account)
+            // Signed out during that write: the ID goes too.
+            if grantChanges != grantBefore, lastGrantChange == .revoked { try await tokenStore.setAccountID(nil) }
+        } catch {}
     }
 
     private func fetchUserInfo(accessToken: String) async throws(GoogleAuthError) -> UserInfoResponse {

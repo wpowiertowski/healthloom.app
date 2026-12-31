@@ -346,10 +346,12 @@ struct GoogleAuthManagerTests {
         func accessToken() async throws -> String? { storedAccessToken }
         func setAccessToken(_ value: String?) async throws { storedAccessToken = value }
 
-        private var pending: String?
+        private var pending: [PendingRevocation] = []
         private var account: String?
-        func pendingRevocation() async throws -> String? { pending }
-        func setPendingRevocation(_ value: String?) async throws { pending = value }
+        func pendingRevocations() async throws -> [PendingRevocation] { pending }
+        func changePendingRevocations(_ change: @Sendable ([PendingRevocation]) -> [PendingRevocation]) async throws {
+            pending = change(pending)
+        }
         func accountID() async throws -> String? { account }
         func setAccountID(_ value: String?) async throws { account = value }
     }
@@ -626,7 +628,7 @@ struct GoogleAuthManagerTests {
         // resurrect the credential. It waits to be revoked, no more.
         #expect(try await store.refreshToken() == nil)
         #expect(try await store.accessToken() == nil)
-        #expect(try await store.pendingRevocation() == "refresh-abc")
+        #expect(try await store.pendingRevocations() == [PendingRevocation(token: "refresh-abc", accountID: nil)])
         #expect(await manager.hasStoredRefreshToken() == false)
         await #expect(throws: GoogleAuthError.missingRefreshToken) { try await manager.forceRefresh() }
     }
@@ -646,7 +648,7 @@ struct GoogleAuthManagerTests {
         #expect(try await store.accountID() == nil)
         await #expect(throws: GoogleAuthError.revocationFailed(status: 503)) { try await manager.revokeRefreshToken() }
         #expect(try await manager.finishPendingRevocation() == .revoked)
-        #expect(try await store.pendingRevocation() == nil)
+        #expect(try await store.pendingRevocations().isEmpty)
         #expect(try await manager.finishPendingRevocation() == .nothingStored)
         #expect(await http.requestCount(urlContains: "revoke") == 3)
     }
@@ -671,7 +673,9 @@ struct GoogleAuthManagerTests {
                 }
                 return (Data(#"{"sub":"12345"}"#.utf8), httpResponse(statusCode: 200))
             }
-            let store = FakeTokenStore(refreshToken: "first", pendingRevocation: "old", accountID: known)
+            let store = FakeTokenStore(
+                refreshToken: "first", pending: [PendingRevocation(token: "old", accountID: "12345")], accountID: known
+            )
             let manager = GoogleAuthManager(config: Self.testConfig, httpSession: http, tokenStore: store)
             do {
                 try await manager.completeConsent(code: "c", codeVerifier: "v", redirectURI: "r")
@@ -681,7 +685,7 @@ struct GoogleAuthManagerTests {
             }
             #expect(try await store.refreshToken() == (isRefused ? "first" : "new-refresh"))
             #expect(try await store.accountID() == known)
-            #expect(try await store.pendingRevocation() == (isRefused ? "old" : nil))
+            #expect(try await store.pendingRevocations().map(\.token) == (isRefused ? ["old"] : []))
             #expect(await http.requestCount(urlContains: "revoke") == 0)
         }
     }
@@ -694,7 +698,7 @@ struct GoogleAuthManagerTests {
         let http = RecordingHTTPSession { request, _ in
             (Data(), httpResponse(url: request.url!, statusCode: await answers.next()))
         }
-        let store = FakeTokenStore(pendingRevocation: "old")
+        let store = FakeTokenStore(pending: [PendingRevocation(token: "old", accountID: "12345")])
         let manager = GoogleAuthManager(config: Self.testConfig, httpSession: http, tokenStore: store)
         await manager.consentWillBegin()
         #expect(await http.requestCount(urlContains: "revoke") == 1)
@@ -702,7 +706,178 @@ struct GoogleAuthManagerTests {
         #expect(await http.requestCount(urlContains: "revoke") == 1)
         await manager.consentDidEnd()
         #expect(try await manager.finishPendingRevocation() == .revoked)
-        #expect(try await store.pendingRevocation() == nil)
+        #expect(try await store.pendingRevocations().isEmpty)
+    }
+
+    /// Google for one account: its token and userinfo, and a revoke endpoint
+    /// that answers `revoke`.
+    private static func google(
+        account: String, revoke: @escaping @Sendable () async -> Int
+    ) -> RecordingHTTPSession {
+        let tokenEndpoint = testConfig.tokenEndpoint
+        return RecordingHTTPSession { request, _ in
+            let url = request.url?.absoluteString ?? ""
+            if url == tokenEndpoint {
+                return (tokenResponseJSON(accessToken: "a", refreshToken: "refresh-\(account)"), httpResponse(statusCode: 200))
+            }
+            if url.contains("revoke") { return (Data(), httpResponse(statusCode: await revoke())) }
+            return (Data(#"{"sub":"\#(account)"}"#.utf8), httpResponse(statusCode: 200))
+        }
+    }
+
+    // catches (WP-181): an unfinished sign-out forgotten when another account
+    // connects or signs out after it, leaving the first one's grant alive.
+    @Test("another account doesn't end an unfinished sign-out")
+    func unfinishedSignOutsAreKeptApart() async throws {
+        let answers = AnswerQueue([503, 503, 503, 200, 200])
+        let http = Self.google(account: "B", revoke: { await answers.next() })
+        let store = FakeTokenStore(refreshToken: "refresh-A", accountID: "A")
+        let manager = GoogleAuthManager(config: Self.testConfig, httpSession: http, tokenStore: store)
+        await #expect(throws: GoogleAuthError.revocationFailed(status: 503)) { try await manager.revokeRefreshToken() }
+
+        try await manager.completeConsent(code: "c", codeVerifier: "v", redirectURI: "r")
+        #expect(try await store.pendingRevocations() == [PendingRevocation(token: "refresh-A", accountID: "A")])
+        #expect(try await store.accountID() == "B")
+
+        await #expect(throws: GoogleAuthError.revocationFailed(status: 503)) { try await manager.revokeRefreshToken() }
+        #expect(try await store.pendingRevocations().map(\.token) == ["refresh-A", "refresh-B"])
+        #expect(try await manager.finishPendingRevocation() == .revoked)
+        #expect(try await store.pendingRevocations().isEmpty)
+        #expect(await http.requestCount(urlContains: "revoke") == 5)
+    }
+
+    // catches: one that keeps failing holding up the others.
+    @Test("each unfinished sign-out is tried, whatever the others do")
+    func oneFailureDoesNotHoldUpTheRest() async throws {
+        let answers = AnswerQueue([503, 200])
+        let http = Self.google(account: "B", revoke: { await answers.next() })
+        let store = FakeTokenStore(pending: ["1", "2"].map { PendingRevocation(token: $0, accountID: $0) })
+        let manager = GoogleAuthManager(config: Self.testConfig, httpSession: http, tokenStore: store)
+        await #expect(throws: GoogleAuthError.revocationFailed(status: 503)) { try await manager.finishPendingRevocation() }
+        #expect(try await store.pendingRevocations().map(\.token) == ["1"])
+    }
+
+    // catches (WP-181): a connection from before WP-178 never learning whose
+    // it is, so that another account is accepted over its data; asking again
+    // each time; or an ID left after signing out.
+    @Test("an older connection learns whose it is, once")
+    func anOlderConnectionLearnsItsAccount() async throws {
+        let http = Self.google(account: "A", revoke: { 200 })
+        let store = FakeTokenStore(refreshToken: "refresh-A")
+        let manager = GoogleAuthManager(config: Self.testConfig, httpSession: http, tokenStore: store)
+        await manager.learnAccountID()
+        #expect(try await store.accountID() == "A")
+        await manager.learnAccountID()
+        #expect(await http.requestCount(urlContains: "userinfo") == 1)
+
+        _ = try await manager.revokeRefreshToken()
+        await manager.learnAccountID()
+        #expect(try await store.accountID() == nil)
+        #expect(await http.requestCount(urlContains: "userinfo") == 1)
+    }
+
+    // catches (WP-181): a sign-in while the app asks whose the stored one is:
+    // another account accepted over its data, or the wrong ID written last.
+    // Also whether a sign-in asks at all when nothing did before it.
+    @Test("a consent knows whose the older connection is", arguments: [false, true])
+    func aConsentWaitsForTheLookup(isLookupUnderWay: Bool) async throws {
+        let tokenEndpoint = Self.testConfig.tokenEndpoint
+        let held = HeldResponse()
+        let http = RecordingHTTPSession { request, earlier in
+            if request.url?.absoluteString == tokenEndpoint {
+                return (Self.tokenResponseJSON(accessToken: "a", refreshToken: "refresh-B"), httpResponse(statusCode: 200))
+            }
+            // The first question is about the stored grant, the next about the new one.
+            if earlier.filter({ $0.url?.absoluteString.contains("userinfo") == true }).count > 1 {
+                return (Data(#"{"sub":"B"}"#.utf8), httpResponse(statusCode: 200))
+            }
+            await held.enter()
+            return (Data(#"{"sub":"A"}"#.utf8), httpResponse(statusCode: 200))
+        }
+        let store = FakeTokenStore(refreshToken: "refresh-A")
+        let manager = GoogleAuthManager(config: Self.testConfig, httpSession: http, tokenStore: store)
+        let lookup = isLookupUnderWay ? Task { await manager.learnAccountID() } : nil
+        if isLookupUnderWay { await held.waitUntilEntered() }
+        let consent = Task {
+            await manager.consentWillBegin()
+            try await manager.completeConsent(code: "c", codeVerifier: "v", redirectURI: "r")
+        }
+        await held.waitUntilEntered()
+        await held.open()
+        await #expect(throws: GoogleAuthError.differentAccount) { try await consent.value }
+        await lookup?.value
+        #expect(try await store.accountID() == "A")
+        await manager.consentDidEnd()
+    }
+
+    // catches (WP-181): an ID written for a grant signed out meanwhile.
+    @Test("signing out during the lookup leaves no account")
+    func signingOutDuringTheLookup() async throws {
+        let tokenEndpoint = Self.testConfig.tokenEndpoint
+        let held = HeldResponse()
+        let http = RecordingHTTPSession { request, _ in
+            let url = request.url?.absoluteString ?? ""
+            if url == tokenEndpoint { return (Self.tokenResponseJSON(accessToken: "a"), httpResponse(statusCode: 200)) }
+            if url.contains("userinfo") { await held.enter() }
+            return (Data(#"{"sub":"A"}"#.utf8), httpResponse(statusCode: 200))
+        }
+        let store = FakeTokenStore(refreshToken: "refresh-A")
+        let manager = GoogleAuthManager(config: Self.testConfig, httpSession: http, tokenStore: store)
+        let lookup = Task { await manager.learnAccountID() }
+        await held.waitUntilEntered()
+        #expect(try await manager.revokeRefreshToken() == .revoked)
+        await held.open()
+        await lookup.value
+        #expect(try await store.accountID() == nil)
+    }
+
+    // catches (WP-181): a sign-out during a retry of an earlier one, which has
+    // read its list already, reported as done without asking Google.
+    @Test("a sign-out during a retry is told to Google too")
+    func signingOutDuringARetry() async throws {
+        let held = HeldResponse()
+        let http = RecordingHTTPSession { request, earlier in
+            if earlier.count == 1 { await held.enter() }
+            return (Data(), httpResponse(url: request.url!, statusCode: 200))
+        }
+        let store = FakeTokenStore(
+            refreshToken: "refresh-B", pending: [PendingRevocation(token: "refresh-A", accountID: "A")], accountID: "B"
+        )
+        let manager = GoogleAuthManager(config: Self.testConfig, httpSession: http, tokenStore: store)
+        let retry = Task { try await manager.finishPendingRevocation() }
+        await held.waitUntilEntered()
+        let signOut = Task { try await manager.revokeRefreshToken() }
+        while try await store.refreshToken() != nil { await Task.yield() }
+        await held.open()
+        #expect(try await signOut.value == .revoked)
+        _ = try await retry.value
+        #expect(try await store.pendingRevocations().isEmpty)
+        let told = await http.requests.map { Self.parseFormBody($0.httpBody ?? Data())["token"] }
+        #expect(told == ["refresh-A", "refresh-B"])
+    }
+
+    // catches: the reinstall's first opening waiting for the network, or
+    // losing whose sign-in it was.
+    @Test("a grant is set aside without the network")
+    func setAsideNeedsNoNetwork() async throws {
+        let http = RecordingHTTPSession { _, _ in fatalError("no network expected") }
+        let store = FakeTokenStore(refreshToken: "refresh-A", accountID: "A")
+        let manager = GoogleAuthManager(config: Self.testConfig, httpSession: http, tokenStore: store)
+        #expect(try await manager.setGrantAside())
+        #expect(try await store.refreshToken() == nil)
+        #expect(try await store.accountID() == nil)
+        #expect(try await store.pendingRevocations() == [PendingRevocation(token: "refresh-A", accountID: "A")])
+        #expect(try await !manager.setGrantAside())
+    }
+
+    // catches: the token a WP-178 build stored as bare text read as nothing.
+    @Test("the Keychain's text reads back, WP-178's too")
+    func pendingRevocationText() throws {
+        let list = [PendingRevocation(token: "1//a", accountID: "A"), PendingRevocation(token: "1//b", accountID: nil)]
+        #expect(try PendingRevocation.list(from: PendingRevocation.text(of: list)) == list)
+        #expect(try PendingRevocation.text(of: []) == nil)
+        #expect(PendingRevocation.list(from: nil).isEmpty)
+        #expect(PendingRevocation.list(from: "1//bare") == [PendingRevocation(token: "1//bare", accountID: nil)])
     }
 
     // catches (WP-178): a work account picked by mistake signing the

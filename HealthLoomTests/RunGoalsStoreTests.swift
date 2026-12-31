@@ -12,8 +12,9 @@ import Testing
 
     // catches: goals gone after a relaunch, or cleared goals coming back.
     @Test func goalsOutliveTheApp() throws {
-        let ephemeral = try EphemeralDefaults(prefix: "runGoals")
-        func store() -> RunGoalsStore { RunGoalsStore(defaults: ephemeral.defaults, isWiping: { false }) }
+        let file = temporaryKeptFile()
+        defer { file.delete() }
+        func store() -> RunGoalsStore { RunGoalsStore(file: file, isWiping: { false }) }
         let goals = RunGoals(pace: .init(320, 340), cadence: nil)
         store().set(goals)
         #expect(store().goals == goals)
@@ -24,16 +25,17 @@ import Testing
     // catches: a reply that outlives "Disconnect & wipe" writing goals back,
     // or the wipe unable to clear them.
     @Test func aWipeClearsGoalsForGood() throws {
-        let ephemeral = try EphemeralDefaults(prefix: "runGoals")
+        let file = temporaryKeptFile()
+        defer { file.delete() }
         let wipe = Wipe()
-        let store = RunGoalsStore(defaults: ephemeral.defaults, isWiping: { wipe.hasStarted })
+        let store = RunGoalsStore(file: file, isWiping: { wipe.hasStarted })
         let goals = RunGoals(pace: nil, cadence: .init(165, 175))
         store.set(goals)
         wipe.hasStarted = true
         store.set(nil)
         store.set(goals)
         #expect(store.goals == nil)
-        #expect(RunGoalsStore(defaults: ephemeral.defaults).goals == nil)
+        #expect(RunGoalsStore(file: file).goals == nil)
     }
 
     // catches: goals, the sets of a strength session (WP-158) or the jumps of a kite session (WP-174), lost between

@@ -147,8 +147,8 @@ Only a session the workout covered at least half of counts as its copy, so delet
 workout stopped by mistake after a minute leaves the full Fitbit run, and one that also belongs
 to another recording stays with that. The right to write routes, which deleting them needs,
 is part of the app's one Apple Health request.
-The list lives in the app's settings on the iPhone; Disconnect & wipe clears it, and it isn't
-synced, so after reinstalling the app a Google session deleted before can come back.
+The list is a file beside the store on the iPhone; Disconnect & wipe deletes it, and it isn't
+synced or backed up, so after reinstalling the app a Google session deleted before can come back.
 Existence checks are **batched**: one HK query per (type, time window) collects present
 external IDs into a `Set`, then the page is diffed in memory — never one query per sample.
 The set grows with every write and carries across the run's day spans (WP-58): day-keyed

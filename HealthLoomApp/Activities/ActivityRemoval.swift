@@ -67,7 +67,7 @@ struct ActivityRemover {
     var deleteRecording: (UUID) async throws -> Void
     var deleteImport: (_ sessionID: String, _ start: Date, _ end: Date) async throws -> Void
     var deleteStoredSessions: (Set<String>) throws -> Void
-    var removed = UserDefaultsRemovedActivities()
+    var removed = StoredRemovedActivities()
 
     func remove(_ entry: ActivityEntry) async throws {
         guard let removal = entry.removal else { return }
@@ -82,7 +82,8 @@ struct ActivityRemover {
         }
         // Once it's gone, not before: the list drops the row, and the screen
         // a refusal would be shown on with it.
-        removed.add(activity)
+        // Not behind a wipe, which has deleted the list.
+        if !WipeQuiesce.isLatched { removed.add(activity) }
         // Left behind, they'd still be out of sight.
         try? deleteStoredSessions(activity.sessionIDs)
     }

@@ -11073,3 +11073,20 @@ Settings has a Feedback section with two links (owner), above the export.
 - **CI's actions are pinned to commits.** A tag can be moved to other code.
 - **A vulnerability check** (`scripts/check-dependencies.sh`) asks OSV about every package the app is
   built with, on each PR. Today that is one, with none known.
+
+## WP-181 — What an independent review found
+
+A reviewer without knowledge of the first audit went over the merged fixes (2026-12-31). No
+exploitable hole; these gaps:
+
+- **The deleted activities and the run goals were still in backups.** They are files beside the store
+  now, moved there at launch, before the first sync. On a new phone, a workout deleted in HealthLoom
+  can therefore come back from Google.
+- **An unfinished sign-out was forgotten when another account connected.** Each waits on its own now,
+  with its account (`PendingRevocation`); only the same account's new connection drops it.
+- **Connections from before WP-178 had no account ID,** so another account was accepted over their data.
+  The app asks Google once which account it is (`learnAccountID`), at the latest before a new sign-in.
+- **A reinstall deleted the old sign-in without telling Google.** It is set aside to be revoked first
+  (`setGrantAside`).
+- **An export left behind** when the app was closed on Settings is deleted at the next launch.
+- **A chat erased just as its reply was being saved** could keep the reply.

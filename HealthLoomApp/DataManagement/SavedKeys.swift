@@ -11,7 +11,7 @@ import Secrets
 enum SavedKeys {
     private static let knownInstallKey = "com.healthloom.install.known"
 
-    /// All but a revocation Google hasn't confirmed: without that token it
+    /// All but the revocations Google hasn't confirmed: without the tokens they
     /// could never be finished (`GoogleAuthManager.finishPendingRevocation`).
     static let deletable = SecretKey.allCases.filter { $0 != .googlePendingRevocation }
 
@@ -33,13 +33,19 @@ enum SavedKeys {
     /// install, told by a mark that goes with the app, and never for one that has
     /// been set up. Only with the iPhone unlocked: before its first
     /// unlock the mark can't be read, and every install would look fresh.
+    /// The Google sign-in is set aside first (`setGrantAside`, no network), to be
+    /// ended at Google too.
     static func clearLeftovers(
-        in keys: any CloudKeyStoring, defaults: UserDefaults = .standard, isOnboarded: Bool, isUnlocked: Bool
+        in keys: any CloudKeyStoring, defaults: UserDefaults = .standard, isOnboarded: Bool, isUnlocked: Bool,
+        setGoogleAside: () async throws -> Void
     ) async -> Bool {
         guard isUnlocked, !defaults.bool(forKey: knownInstallKey) else { return false }
         if !isOnboarded {
             // Not marked after a failure: the next opening tries again.
-            do { try await deleteAll(in: keys) } catch { return false }
+            do {
+                try await setGoogleAside()
+                try await deleteAll(in: keys)
+            } catch { return false }
         }
         defaults.set(true, forKey: knownInstallKey)
         return !isOnboarded

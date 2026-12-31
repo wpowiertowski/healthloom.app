@@ -56,13 +56,51 @@ import Testing
 
     // catches: the list lost between launches, or one deletion replacing the last.
     @Test func theListIsStored() throws {
-        let suite = "removed-\(UUID().uuidString)"
-        let defaults = try #require(UserDefaults(suiteName: suite))
-        defer { defaults.removePersistentDomain(forName: suite) }
-        let stored = UserDefaultsRemovedActivities(defaults: defaults)
+        let file = FileManager.default.temporaryDirectory.appending(path: "removed-\(UUID().uuidString).json")
+        defer { try? FileManager.default.removeItem(at: file) }
+        let stored = StoredRemovedActivities(fileURL: file)
+        #expect(stored.removedActivities().all.isEmpty)
         stored.add(Self.imported)
         stored.add(Self.recording)
-        #expect(UserDefaultsRemovedActivities(defaults: defaults).removedActivities().all == [Self.imported, Self.recording])
+        #expect(StoredRemovedActivities(fileURL: file).removedActivities().all == [Self.imported, Self.recording])
+    }
+
+    // catches (WP-181): deleted workouts coming back after the update -- the
+    // list lost when it couldn't be moved, or when a workout was deleted
+    // before it was -- or the list left in the settings, and so in backups.
+    @Test func theListInTheSettingsIsAddedOnce() throws {
+        let suite = "removed-\(UUID().uuidString)"
+        let settings = try #require(UserDefaults(suiteName: suite))
+        defer { settings.removePersistentDomain(forName: suite) }
+        let key = StoredRemovedActivities.retiredDefaultsKey
+        settings.set(try JSONEncoder().encode([Self.imported]), forKey: key)
+
+        StoredRemovedActivities(fileURL: URL(fileURLWithPath: "/no/such/directory/list.json")).takeOver(from: settings)
+        #expect(settings.data(forKey: key) != nil)
+
+        let file = FileManager.default.temporaryDirectory.appending(path: "removed-\(UUID().uuidString).json")
+        defer { try? FileManager.default.removeItem(at: file) }
+        let stored = StoredRemovedActivities(fileURL: file)
+        stored.add(Self.recording)
+        stored.takeOver(from: settings)
+        #expect(stored.removedActivities().all == [Self.imported, Self.recording])
+        #expect(settings.data(forKey: key) == nil)
+        stored.takeOver(from: settings)
+        #expect(stored.removedActivities().all == [Self.imported, Self.recording])
+    }
+
+    // catches: the Activities list keeping a deleted workout on screen.
+    @Test func aDeletionIsAnnouncedOnceItIsStored() async throws {
+        let file = FileManager.default.temporaryDirectory.appending(path: "removed-\(UUID().uuidString).json")
+        defer { try? FileManager.default.removeItem(at: file) }
+        let stored = StoredRemovedActivities(fileURL: file)
+        await confirmation(expectedCount: 1...) { announced in
+            let token = NotificationCenter.default.addObserver(forName: StoredRemovedActivities.didChange, object: nil, queue: nil) { _ in
+                if stored.removedActivities().all == [Self.recording] { announced() }
+            }
+            stored.add(Self.recording)
+            NotificationCenter.default.removeObserver(token)
+        }
     }
 
     private struct Fixed: RemovedActivitiesReading {

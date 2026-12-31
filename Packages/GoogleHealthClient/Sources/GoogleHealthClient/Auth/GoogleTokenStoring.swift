@@ -25,11 +25,27 @@ nonisolated public protocol GoogleTokenStoring: Sendable {
     nonisolated func accessToken() async throws -> String?
     nonisolated func setAccessToken(_ value: String?) async throws
 
-    /// A token out of use that Google hasn't confirmed as revoked.
-    nonisolated func pendingRevocation() async throws -> String?
-    nonisolated func setPendingRevocation(_ value: String?) async throws
+    /// Tokens out of use that Google hasn't confirmed as revoked.
+    nonisolated func pendingRevocations() async throws -> [PendingRevocation]
+    /// Read and written in one step, so that two changes can't lose one.
+    nonisolated func changePendingRevocations(
+        _ change: @Sendable ([PendingRevocation]) -> [PendingRevocation]
+    ) async throws
 
     /// The account the stored grant is for (`sub`).
     nonisolated func accountID() async throws -> String?
     nonisolated func setAccountID(_ value: String?) async throws
+}
+
+/// A refresh token to be revoked, and whose it is: an account's own new
+/// connection drops it, another account's leaves it (WP-181).
+nonisolated public struct PendingRevocation: Codable, Equatable, Sendable {
+    public var token: String
+    /// Nil for a connection made before WP-178.
+    public var accountID: String?
+
+    public init(token: String, accountID: String?) {
+        self.token = token
+        self.accountID = accountID
+    }
 }

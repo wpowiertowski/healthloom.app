@@ -109,7 +109,7 @@ final class CoachWorkoutReader {
         return ActivityConsolidator.consolidate(
             workouts: workouts,
             supplements: supplements,
-            removed: UserDefaultsRemovedActivities().removedActivities(),
+            removed: StoredRemovedActivities().removedActivities(),
             foldsByCoverage: UserDefaultsWatchPriorityPreference().isWatchPriorityEnabled()
         )
     }

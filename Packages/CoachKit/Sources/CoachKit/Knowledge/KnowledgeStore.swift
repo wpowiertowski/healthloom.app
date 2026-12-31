@@ -159,7 +159,7 @@ public final class KnowledgeStore {
         healthReadStore: HealthReadStore,
         calendar: Calendar = .current,
         watchPriority: any WatchPriorityPreferenceReading = UserDefaultsWatchPriorityPreference(),
-        removedActivities: any RemovedActivitiesReading = UserDefaultsRemovedActivities(),
+        removedActivities: any RemovedActivitiesReading = StoredRemovedActivities(),
         isQuiesced: @escaping () -> Bool = { false }
     ) {
         self.isQuiesced = isQuiesced

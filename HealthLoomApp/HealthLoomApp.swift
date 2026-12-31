@@ -28,6 +28,8 @@ struct HealthLoomApp: App {
         LaunchConfiguration.ignoreSettingsInArguments()
         NetworkCache.turnOff()
         PrivacyCover.shared.start()
+        // An export left behind when the app was closed on Settings.
+        _ = try? StoreDeleter.deleteExportFiles()
         let environment = AppEnvironment()
         _appEnvironment = State(initialValue: environment)
 
@@ -139,6 +141,7 @@ struct HealthLoomApp: App {
                 CloudSyncBackgroundFlush.run(appEnvironment.cloudSync)
             }
             guard phase == .active else { return }
+            if !appEnvironment.launchConfiguration.isUITest { AppEnvironment.moveListsOutOfSettings() }
             Task { await appEnvironment.settleSavedKeys() }
             let foregroundSync = appEnvironment.foregroundSync
             let isUITest = appEnvironment.launchConfiguration.isUITest
