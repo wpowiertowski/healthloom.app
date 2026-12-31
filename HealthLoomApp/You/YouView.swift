@@ -49,8 +49,21 @@ struct YouView: View {
         _viewModel = State(initialValue: viewModel)
     }
 
+    static let aiOffNote =
+        "AI is off, so none of this is used. You can still erase your chats and insights below. Turn AI on in Settings, under AI Models."
+
     var body: some View {
         ThemedScreen(title: "You") {
+            if !viewModel.isAIOn {
+                Text(Self.aiOffNote)
+                    .font(Theme.font(Theme.Step.caption, .regular, relativeTo: .footnote))
+                    .foregroundStyle(Theme.secondary)
+                    .lineSpacing(3)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.top, 18)
+                    .accessibilityIdentifier("you.aiOff")
+            }
             AboutYouSection(drafts: $aboutYouDrafts, saved: viewModel.aboutYou) {
                 viewModel.saveAboutYou(aboutYouDrafts)
                 // Keep what was typed if the save failed.
@@ -120,9 +133,9 @@ struct YouView: View {
             .foregroundStyle(Theme.secondary)
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(.bottom, 10)
-        if viewModel.fields.isEmpty {
+        if viewModel.fields.isEmpty, viewModel.keptWithoutData.isEmpty {
             ThemedPanel {
-                Text("Nothing here yet. Chat with the coach and your profile will appear.")
+                Text(viewModel.isAIOn ? "Nothing here yet. Chat with the coach and your profile will appear." : "Nothing here.")
                     .font(Theme.font(Theme.Step.body, .regular, relativeTo: .body))
                     .foregroundStyle(Theme.secondary)
                     .padding(.horizontal, 16)
@@ -130,7 +143,9 @@ struct YouView: View {
                     .accessibilityIdentifier("you.empty")
             }
         } else {
-            ProfileFactsPanel(fields: viewModel.fields, setExcluded: viewModel.setExcluded) { field in
+            ProfileFactsPanel(
+                fields: viewModel.fields, keptWithoutData: viewModel.keptWithoutData, setExcluded: viewModel.setExcluded
+            ) { field in
                 correctionDraft = field.displayText
                 editingKey = field.key
             }

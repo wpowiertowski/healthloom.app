@@ -322,27 +322,15 @@ public final class KnowledgeStore {
                 .map { ($0.key, $0) },
             uniquingKeysWith: { first, _ in first }
         )
-        // WP-30 (durable exclusion): carry each key's previous
-        // `excludedFromAI` forward onto this cycle's rebuilt derived field.
-        // Without this, a You-tab toggle would be wiped by the next
-        // `refresh()`, which rebuilds every non-correction field from
-        // scratch. Correction-sourced fields keep their own flags untouched
-        // (taken as-is below); brand-new keys fall back to the derivation
-        // defaults (D8). A field absent for a cycle then re-derived loses
-        // its flag — accepted and documented on `setExcludedFromAI`.
-        let previousFlags = Dictionary(
-            profile.sections.map { ($0.key, $0.excludedFromAI) },
-            uniquingKeysWith: { first, _ in first }
-        )
+        // The user's choices beat the derivation's defaults (D8).
+        Self.adoptChoices(in: profile)
         let merged = derived.map { fresh -> ProfileField in
             if let pinned = corrections[fresh.key] {
                 return pinned
             }
-            var carried = fresh
-            if let previous = previousFlags[fresh.key] {
-                carried.excludedFromAI = previous
-            }
-            return carried
+            var field = fresh
+            field.excludedFromAI = profile.keptFromAI[fresh.key] ?? fresh.excludedFromAI
+            return field
         }
         let derivedKeys = Set(derived.map(\.key))
         // Code review (2026-09-01): read from the already-deduped `corrections`
@@ -366,8 +354,16 @@ public final class KnowledgeStore {
         // old, reopening the fail-open leak the gate exists to close. On
         // throw the previous generation's set (matching the still-persisted
         // row) simply stays put.
-        cachedExcludedKeys = profile.sections.excludedKeys
+        cachedExcludedKeys = profile.excludedKeys
         return profile
+    }
+
+    /// Takes choices made before `keptFromAI` existed from the fields that
+    /// carried them: a flag that isn't its kind's default was the user's.
+    private static func adoptChoices(in profile: KnowledgeProfile) {
+        for field in profile.sections where profile.keptFromAI[field.key] == nil && field.excludedFromAI != field.isClinical {
+            profile.keptFromAI[field.key] = field.excludedFromAI
+        }
     }
 
     /// Drops the cached exclusion set; the next gate check re-reads it.
@@ -405,12 +401,9 @@ public final class KnowledgeStore {
     /// refreshed) means no exclusions known -- tools answer normally and
     /// the summaries' own "no data" fallbacks apply.
     ///
-    /// Write-path note (WP-30 design): `refresh()` carries each key's
-    /// previous `excludedFromAI` onto the rebuilt derived field, so a
-    /// settings toggle survives refreshes. The one gap is a field absent
-    /// for a cycle then re-derived (its flag resets to the derivation
-    /// default) -- accepted: the next `refresh()` after a re-toggle
-    /// re-carries it.
+    /// A key the user turned off counts even while there is no field for it:
+    /// the workout tools read Apple Health themselves, and may well find data
+    /// the profile has none of.
     public func isAnyExcludedFromAI(_ keys: [String]) throws -> Bool {
         guard !keys.isEmpty else { return false }
         if let cachedExcludedKeys {
@@ -424,7 +417,7 @@ public final class KnowledgeStore {
             cachedExcludedKeys = []
             return false
         }
-        let excluded = profile.sections.excludedKeys
+        let excluded = profile.excludedKeys
         cachedExcludedKeys = excluded
         return keys.contains(where: excluded.contains)
     }
@@ -433,23 +426,30 @@ public final class KnowledgeStore {
     /// never flips flags on the row directly): mutates the key's field,
     /// persists, and refreshes the exclusion cache in the same breath, so
     /// the gate and `ContextAssembler`'s live read agree immediately.
-    /// Durable across `refresh()` cycles via flag carry-over (see
-    /// `performRefresh`); a field absent for a cycle then re-derived resets
-    /// to the derivation default.
+    /// Durable: the choice is kept apart from the field (`keptFromAI`), so
+    /// it outlives any `refresh()` that finds no data for it.
     public func setExcludedFromAI(_ excluded: Bool, forKey key: String) throws {
         let context = ModelContext(modelContainer)
-        // Round-10 item 12: fetch-or-create (a first-run user has no
-        // profile yet) and THROW on a missing key — the old silent
-        // `return` discarded the privacy intent (toggle snapped back,
-        // no message). The You tab surfaces this through its existing
-        // error banner.
+        // Fetch-or-create: a first-run user has no profile yet. A key
+        // without a field is fine, too: its data may be gone for now, and
+        // the choice must hold, and be undoable, all the same.
         let profile = try fetchOrCreateProfile(context: context)
-        guard let index = profile.sections.firstIndex(where: { $0.key == key }) else {
-            throw KnowledgeStoreError.unknownKey(key)
+        if let index = profile.sections.firstIndex(where: { $0.key == key }) {
+            profile.sections[index].excludedFromAI = excluded
         }
-        profile.sections[index].excludedFromAI = excluded
+        profile.keptFromAI[key] = excluded
         try context.save()
-        cachedExcludedKeys = profile.sections.excludedKeys
+        cachedExcludedKeys = profile.excludedKeys
+    }
+
+    /// What the user turned off that has no field right now, named, so the
+    /// You tab can offer to turn it back on.
+    public static func keptWithoutData(in profile: KnowledgeProfile) -> [(key: String, name: String)] {
+        let present = Set(profile.sections.map(\.key))
+        return profile.keptFromAI
+            .filter { $0.value && !present.contains($0.key) }
+            .compactMap { entry in KnowledgeDerivation.topicName(forKey: entry.key).map { (entry.key, $0) } }
+            .sorted { $0.name < $1.name }
     }
 
     /// Pins a user correction for `key` (WP-30 "Correct"): inserts or
@@ -469,7 +469,7 @@ public final class KnowledgeStore {
             displayText: trimmed,
             source: Self.correctionSourceLabel,
             asOf: .now,
-            excludedFromAI: existing?.excludedFromAI,
+            excludedFromAI: profile.keptFromAI[key] ?? existing?.excludedFromAI,
             isClinical: existing?.isClinical ?? false
         )
         if let index = profile.sections.firstIndex(where: { $0.key == key }) {
@@ -478,7 +478,7 @@ public final class KnowledgeStore {
             profile.sections.append(pinned)
         }
         try context.save()
-        cachedExcludedKeys = profile.sections.excludedKeys
+        cachedExcludedKeys = profile.excludedKeys
     }
 
     /// Saves what the user wrote for `field` on the You tab (WP-61): trimmed
@@ -495,7 +495,7 @@ public final class KnowledgeStore {
         let profile = try fetchOrCreateProfile(context: context)
         profile.sections.removeAll { $0.key == field.key }
         try context.save()
-        cachedExcludedKeys = profile.sections.excludedKeys
+        cachedExcludedKeys = profile.excludedKeys
     }
 
     private func fetchOrCreateProfile(context: ModelContext) throws -> KnowledgeProfile {
@@ -586,21 +586,5 @@ public final class KnowledgeStore {
         ].compactMap { $0 }
         guard !fields.isEmpty else { return "No recent vitals available." }
         return joinedDisplayText(fields)
-    }
-}
-
-/// Errors from the funneled KnowledgeStore write paths (round-10 item
-/// 12): never silent — the You tab renders these through its existing
-/// error banner instead of snapping the toggle back with no message.
-public enum KnowledgeStoreError: Error, Equatable, Sendable, LocalizedError {
-    /// Exclusion targeted a field key the profile doesn't have (a
-    /// first-run profile is empty until the first refresh/sync).
-    case unknownKey(String)
-
-    public var errorDescription: String? {
-        switch self {
-        case .unknownKey:
-            return "That health field isn't in your profile yet — sync first, then try again."
-        }
     }
 }

@@ -10,6 +10,8 @@ import SwiftUI
 
 struct ProfileFactsPanel: View {
     let fields: [ProfileField]
+    /// Turned off, with no data right now (`KnowledgeStore.keptWithoutData`).
+    let keptWithoutData: [(key: String, name: String)]
     /// Whether to keep a fact from the coach, and the fact's key.
     let setExcluded: (Bool, String) -> Void
     let edit: (ProfileField) -> Void
@@ -25,6 +27,26 @@ struct ProfileFactsPanel: View {
                 row(for: field)
                     .accessibilityElement(children: .contain)
                     .accessibilityIdentifier("you.row.\(field.key)")
+            }
+            ForEach(Array(keptWithoutData.enumerated()), id: \.element.key) { index, kept in
+                if index > 0 || !fields.isEmpty { ThemedRowDivider() }
+                HStack(spacing: 8) {
+                    VStack(alignment: .leading, spacing: 8) {
+                        Text(kept.name)
+                            .font(Theme.font(Theme.Step.body, .medium, relativeTo: .subheadline))
+                            .foregroundStyle(Theme.ink)
+                        Text("No recent data")
+                            .font(Theme.mono(Theme.Step.micro, .regular, relativeTo: .caption))
+                            .foregroundStyle(Theme.secondary)
+                    }
+                    .fixedSize(horizontal: false, vertical: true)
+                    Spacer(minLength: 8)
+                    aiSwitch(isOn: false, key: kept.key)
+                        .accessibilityLabel("Use \(kept.name) for AI replies")
+                }
+                .padding(.horizontal, 16).padding(.vertical, 10)
+                .accessibilityElement(children: .contain)
+                .accessibilityIdentifier("you.row.\(kept.key)")
             }
         }
     }
@@ -97,21 +119,10 @@ struct ProfileFactsPanel: View {
     @ViewBuilder
     private func controls(for field: ProfileField) -> some View {
         HStack(spacing: 12) {
-            Toggle(
-                "Use for AI replies",
-                isOn: Binding(
-                    get: { !field.excludedFromAI },
-                    set: { setExcluded(!$0, field.key) }
-                )
-            )
-            .labelsHidden()
-            .tint(Theme.accent)
-            .frame(minWidth: 44, minHeight: 44)
-            .contentShape(Rectangle())
             // The visible label is gone, so the control states its job here
             // or VoiceOver reads six unnamed switches.
-            .accessibilityLabel("Use for AI replies")
-            .accessibilityIdentifier("you.ai.\(field.key)")
+            aiSwitch(isOn: !field.excludedFromAI, key: field.key)
+                .accessibilityLabel("Use for AI replies")
 
             Button("Edit") { edit(field) }
             .font(Theme.font(Theme.Step.caption, .medium, relativeTo: .caption))
@@ -122,5 +133,14 @@ struct ProfileFactsPanel: View {
             .accessibilityLabel("Edit \(field.displayText)")
             .accessibilityIdentifier("you.edit.\(field.key)")
         }
+    }
+
+    private func aiSwitch(isOn: Bool, key: String) -> some View {
+        Toggle("Use for AI replies", isOn: Binding(get: { isOn }, set: { setExcluded(!$0, key) }))
+            .labelsHidden()
+            .tint(Theme.accent)
+            .frame(minWidth: 44, minHeight: 44)
+            .contentShape(Rectangle())
+            .accessibilityIdentifier("you.ai.\(key)")
     }
 }

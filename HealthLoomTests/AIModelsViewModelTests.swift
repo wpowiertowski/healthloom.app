@@ -62,6 +62,7 @@ struct AIModelsViewModelTests {
         let gates = CloudGateCache()
         let catalog = ModelCatalog(
             onDeviceAvailable: { true },
+            isAIOn: { settings.isAIOn },
             hasConsent: { gates.hasConsent($0) },
             hasKey: { gates.hasKey($0) },
             pccAvailable: { pccAvailable },
@@ -76,6 +77,52 @@ struct AIModelsViewModelTests {
             validator: StubCloudKeyValidator(result: validatorResult)
         ))
         return (viewModel, settings, gates)
+    }
+
+    // catches (WP-176): a tier still answering with AI off, the choices below
+    // the switch lost by it, or the switch forgotten at the next launch.
+    @Test("the main switch turns every tier off and keeps their choices")
+    func mainSwitch() async throws {
+        let ephemeral = try makeSuite()
+        let (viewModel, settings, _) = makeViewModel(suite: ephemeral.defaults)
+        await viewModel.refresh()
+        viewModel.setTurnedOn(true, for: .privateCloudCompute)
+        viewModel.acceptConsent()
+        #expect(viewModel.isAIOn)
+        #expect(viewModel.rows().filter(\.effectivelyOn).map(\.tier) == [.onDevice, .privateCloudCompute])
+
+        viewModel.setAIOn(false)
+        #expect(viewModel.rows().allSatisfy { !$0.effectivelyOn && $0.availability == .unavailable(reason: TierAvailability.aiOff) })
+        #expect(viewModel.coachSwitchOffer == nil)
+        #expect(!TierSettingsStore(defaults: ephemeral.defaults).isAIOn)
+        #expect(settings.isTurnedOn(.privateCloudCompute) && settings.hasConsent(for: .privateCloudCompute))
+
+        viewModel.setAIOn(true)
+        #expect(viewModel.rows().filter(\.effectivelyOn).map(\.tier) == [.onDevice, .privateCloudCompute])
+        #expect(TierSettingsStore(defaults: ephemeral.defaults).isAIOn)
+    }
+
+    // catches: the profile staying as old as the switch-off once AI is back.
+    @Test("turning AI on refreshes the profile, once")
+    func turningOnRefreshes() throws {
+        let ephemeral = try makeSuite()
+        var refreshes = 0
+        let settings = TierSettingsStore(defaults: ephemeral.defaults)
+        let viewModel = AIModelsViewModel(deps: AIModelsViewModel.Dependencies(
+            catalog: ModelCatalog(onDeviceAvailable: { true }, isAIOn: { settings.isAIOn }), settings: settings,
+            gates: CloudGateCache(), keys: InMemoryCloudKeyStore(), validator: StubCloudKeyValidator(result: .valid),
+            onAITurnedOn: { refreshes += 1 }
+        ))
+        for isOn in [true, false, false, true, true] { viewModel.setAIOn(isOn) }
+        #expect(refreshes == 1)
+    }
+
+    // catches: the Coach tab left without a coach, or You gone with it, where
+    // what the coach knew is erased.
+    @Test("AI off takes the Coach tab away, and only it")
+    func coachTab() {
+        #expect(HomeTab.shown(isAIOn: true) == HomeTab.allCases)
+        #expect(HomeTab.shown(isAIOn: false) == [.today, .you, .data, .activities, .settings])
     }
 
     @Test("PCC enable without consent presents the sheet and stays off")

@@ -205,6 +205,7 @@ final class AIModelsViewModel {
         var gates: CloudGateCache
         var keys: any CloudKeyStoring
         var validator: any CloudKeyValidating
+        var onAITurnedOn: @MainActor () -> Void = {}
     }
 
     /// One rendered row. `effectivelyOn` (toggle AND gate) is the source of
@@ -329,6 +330,23 @@ final class AIModelsViewModel {
         // UI-test snapshots.
         if cachedQuota != quota {
             cachedQuota = quota
+        }
+    }
+
+    // MARK: - Main switch (WP-176)
+
+    var isAIOn: Bool { deps.settings.isAIOn }
+
+    /// Off keeps everything chosen here: tiers, consents, keys.
+    func setAIOn(_ isOn: Bool) {
+        guard isOn != isAIOn else { return }
+        deps.settings.setAIOn(isOn)
+        if isOn {
+            cachedQuota = deps.catalog.pccQuota()
+            deps.onAITurnedOn()
+        } else {
+            dismissSheet()
+            pendingOffer = nil
         }
     }
 

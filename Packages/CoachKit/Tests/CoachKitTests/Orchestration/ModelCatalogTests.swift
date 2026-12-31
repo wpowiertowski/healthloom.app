@@ -13,17 +13,32 @@ import Testing
 @Suite("ModelCatalog gating")
 @MainActor
 struct ModelCatalogTests {
+    // catches (WP-176): a tier that answers with the main switch off.
+    @Test("AI off closes every tier, whatever else is set")
+    func aiOff() {
+        let catalog = ModelCatalog(
+            onDeviceAvailable: { true }, isAIOn: { false }, hasConsent: { _ in true }, hasKey: { _ in true },
+            pccAvailable: { true }, liveTiers: Set(ModelTier.allCases)
+        )
+        for tier in ModelTier.allCases {
+            #expect(!catalog.isEnabled(tier))
+            #expect(catalog.availability(for: tier) == .unavailable(reason: TierAvailability.aiOff))
+        }
+    }
+
     // catches (WP-125 review N1): the live catalog asking Apple's servers
     // for PCC's quota while the tier isn't live -- every AI Models visit
     // and every overnight insight run of an unentitled build would.
-    @Test("a tier that isn't live reads its PCC quota without asking Apple")
+    // WP-176: nor with AI off.
+    @Test("a tier that isn't live, or AI off, reads its PCC quota without asking Apple")
     @MainActor
     func pccQuotaIsUnreadWhileNotLive() {
         var reads = 0
         let exhausted = PCCQuota.exhausted(resetDate: nil)
-        #expect(ModelCatalog.pccQuota(liveTiers: [.onDevice, .claude]) { reads += 1; return exhausted } == .ok)
+        #expect(ModelCatalog.pccQuota(isAIOn: true, liveTiers: [.onDevice, .claude]) { reads += 1; return exhausted } == .ok)
+        #expect(ModelCatalog.pccQuota(isAIOn: false, liveTiers: [.onDevice, .privateCloudCompute]) { reads += 1; return exhausted } == .ok)
         #expect(reads == 0)
-        #expect(ModelCatalog.pccQuota(liveTiers: [.onDevice, .privateCloudCompute]) { reads += 1; return exhausted } == exhausted)
+        #expect(ModelCatalog.pccQuota(isAIOn: true, liveTiers: [.onDevice, .privateCloudCompute]) { reads += 1; return exhausted } == exhausted)
         #expect(reads == 1)
     }
 

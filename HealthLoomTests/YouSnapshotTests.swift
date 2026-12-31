@@ -32,7 +32,9 @@ struct YouSnapshotTests {
         ] {
             // Hosted: the switches are UIKit's, which `ImageRenderer` can't draw.
             SnapshotAssert.assertHosted(
-                ProfileFactsPanel(fields: fields, setExcluded: { _, _ in }, edit: { _ in })
+                ProfileFactsPanel(
+                    fields: fields, keptWithoutData: [("vitals.heartRateVariability", "Heart rate variability")], setExcluded: { _, _ in }, edit: { _ in }
+                )
                     .padding().background(Theme.canvas).tint(Theme.accent)
                     .environment(\.locale, Locale(identifier: "en_US"))
                     .environment(\.calendar, calendar)

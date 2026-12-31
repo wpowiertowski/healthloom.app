@@ -10977,3 +10977,25 @@ Settings has a Feedback section with two links (owner), above the export.
   which nothing answered until now. The notes and a test comment took it for granted.
 - **A press after End does nothing:** the workout is waiting to be saved or discarded.
 - **To check on a watch:** the simulator can't press both. Also with Water Lock on.
+
+## WP-176 — AI choices that stay
+
+- **A fact turned off for AI could turn itself back on.** The choice lived on the derived field.
+  A refresh that found no data for it, on a locked iPhone or after a week without any, dropped the
+  field, and the next one brought it back with its default. Found in the CASA audit.
+- **Choices are kept apart now** (`KnowledgeProfile.keptFromAI`), on and off, and beat the
+  defaults. The tools' gate stays closed while there is no field. Choices made before are taken
+  over from the fields.
+- **A locked iPhone no longer refreshes the profile:** it can't read Apple Health, so a refresh
+  only dropped facts.
+- **Checked:** a store written by the version before opens with this one and keeps its data.
+- **A turned-off fact without data has a row in You** ("No recent data"), so it can be turned
+  back on. The review found that it couldn't, while the vitals tool kept refusing.
+- **A refresh that can't run no longer uses up the hour** until the next one.
+- **"Use AI", one switch for all of it** (owner: "the option to completely disable AI features"),
+  at the top of AI Models. Off, `ModelCatalog` closes every tier, the insight router serves
+  nothing and the profile isn't refreshed. The Coach tab, the coach's panel on Today, morning
+  insights and the coach prompt are gone; You stays, to see and erase what the coach knew.
+  The watch gets no run goals, an insight being written is dropped, and Apple isn't asked for
+  its quota.
+  Everything chosen below the switch is kept.

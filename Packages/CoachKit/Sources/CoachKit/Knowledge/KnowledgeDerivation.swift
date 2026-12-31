@@ -394,6 +394,23 @@ nonisolated public enum KnowledgeDerivation {
         return ProfileField(key: activityKeyPrefix + dataType.rawValue, displayText: text, source: source, asOf: asOf)
     }
 
+    /// What a derived field is about, in words; nil for a key that isn't one.
+    @MainActor
+    static func topicName(forKey key: String) -> String? {
+        switch key {
+        case stepsFieldKey: return "Steps"
+        case restingHeartRateFieldKey: return "Resting heart rate"
+        case heartRateVariabilityFieldKey: return "Heart rate variability"
+        case sleepDurationFieldKey: return "Sleep"
+        case sleepStageSplitFieldKey: return "Sleep stages"
+        case workoutsFieldKey: return "Workouts"
+        default:
+            return KnowledgeStore.localOnlyTypes
+                .first { key == (isClinicalType($0) ? clinicalKeyPrefix : activityKeyPrefix) + $0.rawValue }
+                .map(localOnlyDisplayName)
+        }
+    }
+
     private static func localOnlyDisplayName(_ type: GoogleDataType) -> String {
         switch type {
         case .electrocardiogram: return "ECG"

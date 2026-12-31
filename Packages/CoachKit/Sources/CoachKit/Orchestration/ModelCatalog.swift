@@ -39,6 +39,7 @@ extension TierAvailability {
     public static let needsConsent = "Requires opt-in consent."
     public static let needsKey = "Requires an API key."
     public static let modelUnavailable = "Apple Intelligence is unavailable."
+    public static let aiOff = "AI is off."
 }
 
 /// The tier table. Value type with injected seams: the catalog never touches
@@ -53,6 +54,9 @@ public struct ModelCatalog: Sendable {
     /// evaluates in a nonisolated context, so it couldn't read the gate --
     /// callers wanting the live wiring use `live()` instead.
     public var onDeviceAvailable: @MainActor @Sendable () -> Bool
+    /// The user's main switch (WP-176). Off, no tier serves, on the device or
+    /// off it, whatever else is on.
+    public var isAIOn: @MainActor @Sendable () -> Bool
     /// Whether opt-in consent is recorded for a tier (D11). Defaults to
     /// false -- no tier is consented until the app records it.
     public var hasConsent: @Sendable (ModelTier) -> Bool
@@ -91,6 +95,7 @@ public struct ModelCatalog: Sendable {
 
     public init(
         onDeviceAvailable: @MainActor @Sendable @escaping () -> Bool,
+        isAIOn: @MainActor @Sendable @escaping () -> Bool = { true },
         hasConsent: @Sendable @escaping (ModelTier) -> Bool = { _ in false },
         hasKey: @Sendable @escaping (ModelTier) -> Bool = { _ in false },
         pccAvailable: @MainActor @Sendable @escaping () -> Bool = { false },
@@ -101,6 +106,7 @@ public struct ModelCatalog: Sendable {
         preparePCCContextSize: @MainActor @Sendable @escaping () async -> Void = {}
     ) {
         self.onDeviceAvailable = onDeviceAvailable
+        self.isAIOn = isAIOn
         self.hasConsent = hasConsent
         self.hasKey = hasKey
         self.pccAvailable = pccAvailable
@@ -117,6 +123,7 @@ public struct ModelCatalog: Sendable {
     /// Explicit `@MainActor` (see `isEnabled`).
     @MainActor
     public static func live(
+        isAIOn: @MainActor @Sendable @escaping () -> Bool = { true },
         hasConsent: @Sendable @escaping (ModelTier) -> Bool = { _ in false },
         hasKey: @Sendable @escaping (ModelTier) -> Bool = { _ in false },
         liveTiers: Set<ModelTier> = [.onDevice]
@@ -124,10 +131,11 @@ public struct ModelCatalog: Sendable {
         let pccWindow = PCCContextSizeCache(read: Self.livePCCContextSize)
         return ModelCatalog(
             onDeviceAvailable: { AvailabilityGate.current() == .available },
+            isAIOn: isAIOn,
             hasConsent: hasConsent,
             hasKey: hasKey,
             pccAvailable: { Self.livePCCAvailability() },
-            pccQuota: { Self.pccQuota(liveTiers: liveTiers, read: Self.livePCCQuota) },
+            pccQuota: { Self.pccQuota(isAIOn: isAIOn(), liveTiers: liveTiers, read: Self.livePCCQuota) },
             liveTiers: liveTiers,
             onDeviceContextSize: { Self.liveOnDeviceContextSize() },
             pccContextSize: { Self.pccContextSize(liveTiers: liveTiers, cache: pccWindow) },
@@ -167,8 +175,8 @@ public struct ModelCatalog: Sendable {
     /// servers -- an unentitled build has no business reading the quota,
     /// from AI Models or the overnight insight router. `read` runs only for
     /// a live tier.
-    static func pccQuota(liveTiers: Set<ModelTier>, read: () -> PCCQuota) -> PCCQuota {
-        liveTiers.contains(.privateCloudCompute) ? read() : .ok
+    static func pccQuota(isAIOn: Bool, liveTiers: Set<ModelTier>, read: () -> PCCQuota) -> PCCQuota {
+        isAIOn && liveTiers.contains(.privateCloudCompute) ? read() : .ok
     }
 
     /// WP-138: like the quota (N1 above), a PCC tier that isn't live never
@@ -240,7 +248,8 @@ public struct ModelCatalog: Sendable {
     /// background insights) must see the hop without reading Package.swift.
     @MainActor
     public func isEnabled(_ tier: ModelTier) -> Bool {
-        switch tier {
+        guard isAIOn() else { return false }
+        return switch tier {
         case .onDevice:
             onDeviceAvailable()
         case .privateCloudCompute:
@@ -259,6 +268,7 @@ public struct ModelCatalog: Sendable {
     /// Explicit `@MainActor` (see `isEnabled`).
     @MainActor
     public func availability(for tier: ModelTier) -> TierAvailability {
+        guard isAIOn() else { return .unavailable(reason: TierAvailability.aiOff) }
         switch tier {
         case .onDevice:
             if onDeviceAvailable() {

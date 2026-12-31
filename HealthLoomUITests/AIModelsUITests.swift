@@ -176,6 +176,34 @@ final class AIModelsUITests: XCTestCase {
         XCTAssertTrue(anyElement["aimodels.quota.pcc"].label.contains("included"))
     }
 
+    // WP-176: the main switch, and what goes and stays with it.
+    @MainActor
+    func testTurningAIOffTakesTheCoachAway() throws {
+        let app = XCUIApplication()
+        app.launchArguments = ["-UITestAIModels"]
+        app.launch()
+        let anyElement = openAIModels(app)
+        let main = anyElement["aimodels.main"]
+        XCTAssertTrue(main.waitForExistence(timeout: 10))
+        XCTAssertEqual(main.value as? String, "1")
+        XCTAssertTrue(anyElement["tabbar.coach"].exists)
+
+        waitUntilHittable(main)
+        pressSwitch(main)
+        XCTAssertTrue(anyElement["tabbar.coach"].waitForNonExistence(timeout: 10))
+        XCTAssertFalse(anyElement["aimodels.toggle.privateCloudCompute"].exists)
+        anyElement["tabbar.you"].tap()
+        XCTAssertTrue(anyElement["you.aiOff"].waitForExistence(timeout: 10))
+        anyElement["tabbar.today"].tap()
+        XCTAssertFalse(app.staticTexts["Coach"].waitForExistence(timeout: 2))
+
+        anyElement["tabbar.settings"].tap()
+        _ = openAIModels(app)
+        waitUntilHittable(main)
+        pressSwitch(main)
+        XCTAssertTrue(anyElement["tabbar.coach"].waitForExistence(timeout: 10))
+    }
+
     // WP-109: turning a cloud tier on offers it to the coach; taking the
     // offer makes it the tier the coach header names.
     @MainActor

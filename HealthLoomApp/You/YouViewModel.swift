@@ -30,6 +30,8 @@ final class YouViewModel {
         /// tool set, neither of which a wipe changes), so the wipe path
         /// resets it explicitly — mirroring `PromptEditorViewModel`.
         var factory: CoachSessionFactory
+        /// Off: nothing here is used, but it can still be seen and erased.
+        var isAIOn = true
     }
 
     private let deps: Dependencies
@@ -38,6 +40,9 @@ final class YouViewModel {
     /// profile exists yet — the view renders the empty state). The
     /// About-you entries are left out: they have their own section.
     var fields: [ProfileField] = []
+    /// Turned off for AI, with no data right now: named, so each can be turned
+    /// back on (WP-176).
+    var keptWithoutData: [(key: String, name: String)] = []
     /// What the user wrote about themselves (WP-61), by field; a missing
     /// key is an empty entry.
     var aboutYou: [AboutYouField: String] = [:]
@@ -54,6 +59,8 @@ final class YouViewModel {
     init(deps: Dependencies) {
         self.deps = deps
     }
+
+    var isAIOn: Bool { deps.isAIOn }
 
     // MARK: - Reads
 
@@ -78,8 +85,10 @@ final class YouViewModel {
                     uniquingKeysWith: { first, _ in first }
                 )
                 updatedAt = profile.updatedAt
+                keptWithoutData = KnowledgeStore.keptWithoutData(in: profile)
             } else {
                 fields = []
+                keptWithoutData = []
                 aboutYou = [:]
                 updatedAt = nil
             }
@@ -90,8 +99,8 @@ final class YouViewModel {
 
     // MARK: - Profile (toggle + correct)
 
-    /// Per-field AI-context toggle. Durable across `refresh()` cycles via
-    /// the store's flag carry-over (WP-30 design — see `KnowledgeStore`).
+    /// Per-field AI-context toggle. The store keeps the choice until it is
+    /// changed again (WP-176).
     func setExcluded(_ excluded: Bool, forKey key: String) {
         errorMessage = nil
         do {
@@ -133,7 +142,7 @@ final class YouViewModel {
                 try deps.store.setAboutYou(draft, for: field)
             }
             load()
-            notice = "Saved. The coach uses this from your next message."
+            notice = isAIOn ? "Saved. The coach uses this from your next message." : "Saved."
         } catch {
             errorMessage = "Couldn't save: \(error.localizedDescription)"
         }

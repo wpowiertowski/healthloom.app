@@ -33,6 +33,7 @@ import os
 import Secrets
 import SwiftData
 import SyncKit
+import UIKit
 
 @MainActor
 @Observable
@@ -266,12 +267,17 @@ final class AppEnvironment {
     static func makeRefreshTrigger(
         modelContainer: ModelContainer,
         knowledgeStore: KnowledgeStore,
-        isUITest: Bool
+        isUITest: Bool,
+        isAIOn: @escaping @MainActor () -> Bool = { true }
     ) -> KnowledgeRefreshTrigger? {
         guard !isUITest else { return nil }
-        return try? KnowledgeRefreshTrigger(modelContainer: modelContainer) { [weak knowledgeStore] in
-            Task { _ = try? await knowledgeStore?.refresh() }
-        }
+        return try? KnowledgeRefreshTrigger(
+            modelContainer: modelContainer,
+            // The profile is the coach's. And a locked iPhone reads nothing
+            // from Apple Health: a refresh would only drop facts.
+            canRefresh: { isAIOn() && UIApplication.shared.isProtectedDataAvailable },
+            onNeedsRefresh: { [weak knowledgeStore] in Task { _ = try? await knowledgeStore?.refresh() } }
+        )
     }
     #endif
     /// The chat session factory, shared by the chat view model and the
@@ -378,7 +384,12 @@ final class AppEnvironment {
             defaults: launchConfiguration.isUITest ? UserDefaults(suiteName: "uitest.\(UUID().uuidString)") ?? .standard : .standard
         )
         self.runGoals = runGoals
-        self.watchLink = WatchLink { WatchSettings(units: unitSettings.preferences, goals: runGoals.goals) }
+        let tierSettings = TierSettingsStore()
+        // The coach's goals, so with AI off the watch has none. They come
+        // back with it.
+        self.watchLink = WatchLink {
+            WatchSettings(units: unitSettings.preferences, goals: tierSettings.isAIOn ? runGoals.goals : nil)
+        }
         if !launchConfiguration.isUITest { watchLink.start() }
         self.dataTabValues = DataTabValues(defaults: launchConfiguration.isUITest ? nil : .standard)
 
@@ -529,7 +540,8 @@ final class AppEnvironment {
         self.refreshTrigger = Self.makeRefreshTrigger(
             modelContainer: container,
             knowledgeStore: knowledgeStore,
-            isUITest: launchConfiguration.isUITest
+            isUITest: launchConfiguration.isUITest,
+            isAIOn: { tierSettings.isAIOn }
         )
         #endif
         if launchConfiguration.seedYouTab {
@@ -544,11 +556,12 @@ final class AppEnvironment {
         // in-memory keys, scrubbed preferences + scenario seed) so the
         // consent/key flows are deterministic on a simulator where the real
         // gates never pass; production reads the live stores.
-        let tierSettings = TierSettingsStore()
         // `UserDefaults.standard` outlives UI-test launches: a tier one
-        // test picked must not become the next test's serving tier.
+        // test picked must not become the next test's serving tier, nor AI
+        // turned off by one stay off for the rest.
         if launchConfiguration.isUITest {
             tierSettings.setChatTier(nil)
+            tierSettings.setAIOn(true)
         }
         self.tierSettingsStore = tierSettings
         let gates = CloudGateCache()
@@ -574,6 +587,7 @@ final class AppEnvironment {
             }
             modelCatalog = ModelCatalog(
                 onDeviceAvailable: { true },
+                isAIOn: { tierSettings.isAIOn },
                 hasConsent: { gates.hasConsent($0) },
                 hasKey: { gates.hasKey($0) },
                 pccAvailable: { true },
@@ -598,6 +612,7 @@ final class AppEnvironment {
                 gates.setConsent(tierSettings.hasConsent(for: tier), for: tier)
             }
             modelCatalog = ModelCatalog.live(
+                isAIOn: { tierSettings.isAIOn },
                 hasConsent: { gates.hasConsent($0) },
                 hasKey: { gates.hasKey($0) },
                 liveTiers: Self.productionLiveTiers
@@ -694,6 +709,7 @@ final class AppEnvironment {
         let insightNotify = self.insightNotifier
         let routeInsightTier: () async -> ModelTier? = {
             InsightTierRouter.route(
+                isAIOn: tierSettings.isAIOn,
                 // Round-7 item 2: AND the AI-Models row toggle —
                 // catalog-only input served PCC after switch-off.
                 pccRowOn: tierSettings.isTurnedOn(.privateCloudCompute),
@@ -781,7 +797,9 @@ final class AppEnvironment {
     /// Fresh You-tab view model per presentation (an in-flight correction
     /// draft from a previous visit must never reappear).
     func youViewModel() -> YouViewModel {
-        YouViewModel(container: modelContainer, store: knowledgeStore, factory: coachSessionFactory)
+        YouViewModel(deps: YouViewModel.Dependencies(
+            container: modelContainer, store: knowledgeStore, factory: coachSessionFactory, isAIOn: tierSettingsStore.isAIOn
+        ))
     }
 
     /// Seeds one `KnowledgeProfile` spanning every render state the WP-30
@@ -833,7 +851,13 @@ final class AppEnvironment {
             settings: tierSettingsStore,
             gates: gateCache,
             keys: cloudKeys,
-            validator: keyValidator
+            validator: keyValidator,
+            onAITurnedOn: { [knowledgeStore, launchConfiguration] in
+                // Nothing kept the profile current while AI was off. A UI
+                // test's has facts of its own, which a refresh would drop.
+                guard !launchConfiguration.isUITest else { return }
+                Task { _ = try? await knowledgeStore.refresh() }
+            }
         ))
     }
 

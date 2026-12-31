@@ -31,6 +31,7 @@ struct ActivityDetailView: View {
                     try await ActivityRemover.live(modelContainer: appEnvironment.modelContainer).remove(entry)
                     dismiss()
                     // What the coach was told about recent workouts.
+                    guard appEnvironment.tierSettingsStore.isAIOn else { return }
                     _ = try? await appEnvironment.knowledgeStore.refresh()
                 }
             }
