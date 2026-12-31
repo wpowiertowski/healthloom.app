@@ -10,6 +10,7 @@
 
 import CoreModel
 import Foundation
+import SyncKit
 
 enum StoreDeleter {
     /// Every file the wipe must remove for the store step (round-6
@@ -21,7 +22,7 @@ enum StoreDeleter {
     /// directory — health-adjacent history that must not survive a
     /// "cannot be undone" wipe; owned explicitly here since no other
     /// wipe step covers it), and the values kept beside the store
-    /// (`KeptFile`).
+    /// (`KeptFile`, `StoredRemovedActivities`).
     static func storeFileURLs() throws -> [URL] {
         let main = try CoreModel.productionStoreURL()
         let directory = main.deletingLastPathComponent()
@@ -33,6 +34,8 @@ enum StoreDeleter {
             directory.appending(path: "SyncLog.json", directoryHint: .notDirectory),
             directory.appending(path: KeptFile.dataTabName, directoryHint: .notDirectory),
             directory.appending(path: KeptFile.readinessScoresName, directoryHint: .notDirectory),
+            directory.appending(path: KeptFile.runGoalsName, directoryHint: .notDirectory),
+            StoredRemovedActivities.fileURL,
         ]
     }
 

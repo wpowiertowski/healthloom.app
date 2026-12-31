@@ -87,7 +87,7 @@ import Testing
     private struct Refused: Error {}
 
     private static func remover(
-        _ calls: Calls, _ removed: UserDefaultsRemovedActivities, refuses: Bool = false, losesSessions: Bool = false
+        _ calls: Calls, _ removed: StoredRemovedActivities, refuses: Bool = false, losesSessions: Bool = false
     ) -> ActivityRemover {
         ActivityRemover(
             deleteRecording: { uuid in
@@ -106,11 +106,10 @@ import Testing
         )
     }
 
-    private static func withStore(_ body: (UserDefaultsRemovedActivities) async throws -> Void) async throws {
-        let suite = "removal-\(UUID().uuidString)"
-        let defaults = try #require(UserDefaults(suiteName: suite))
-        defer { defaults.removePersistentDomain(forName: suite) }
-        try await body(UserDefaultsRemovedActivities(defaults: defaults))
+    private static func withStore(_ body: (StoredRemovedActivities) async throws -> Void) async throws {
+        let file = temporaryKeptFile()
+        defer { file.delete() }
+        try await body(StoredRemovedActivities(fileURL: file.url))
     }
 
     // catches: a deleted workout not remembered, so the next sync brings it

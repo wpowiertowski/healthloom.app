@@ -23,9 +23,36 @@ struct WhatStaysOnDiskTests {
     // the wipe failing on them as files it doesn't know.
     @Test func theKeptValuesAreBesideTheStoreAndInTheWipe() throws {
         let wiped = Set(try StoreDeleter.storeFileURLs().map(\.path))
-        for file in [KeptFile.dataTab, KeptFile.readinessScores] {
+        for file in [KeptFile.dataTab, KeptFile.readinessScores, KeptFile.runGoals] {
             #expect(wiped.contains(try #require(file).url.path))
         }
+        let store = try CoreModel.productionStoreURL()
+        #expect(wiped.contains(StoredRemovedActivities.fileURL.path))
+        #expect(StoredRemovedActivities.fileURL.deletingLastPathComponent().path == store.deletingLastPathComponent().path)
+    }
+
+    // catches (WP-181): the run goals lost with the update, left in the
+    // settings, and so in backups, or an old set written over a newer one.
+    @Test func theRunGoalsMoveOnce() throws {
+        let ephemeral = try EphemeralDefaults(prefix: "takeover")
+        let settings = ephemeral.defaults
+        let key = RunGoalsStore.retiredDefaultsKey
+        let old = RunGoals(pace: .init(320, 340), cadence: nil)
+        settings.set(try JSONEncoder().encode(old), forKey: key)
+
+        KeptFile(url: URL(fileURLWithPath: "/no/such/directory/goals.json")).takeOver(key, from: settings)
+        #expect(settings.data(forKey: key) != nil)
+
+        let file = temporaryKeptFile()
+        defer { file.delete() }
+        file.takeOver(key, from: settings)
+        #expect(RunGoalsStore(file: file).goals == old)
+        #expect(settings.data(forKey: key) == nil)
+
+        settings.set(try JSONEncoder().encode(RunGoals(pace: nil, cadence: .init(165, 175))), forKey: key)
+        file.takeOver(key, from: settings)
+        #expect(RunGoalsStore(file: file).goals == old)
+        #expect(settings.data(forKey: key) == nil)
     }
 
     // catches: the store's directory going into backups.

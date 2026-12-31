@@ -476,6 +476,8 @@ final class CoachChatViewModel {
                         // is still the PREVIOUS turn's, and stamping it
                         // would name the wrong model.
                         let modelID = finished && !Task.isCancelled ? await servedModelID() : nil
+                        // Again: the chat may have been erased in that wait.
+                        guard !isReplyDiscarded else { break }
                         do {
                             // Provider stamps the ACTUAL serving tier
                             // (quota fallback answers on-device) — the

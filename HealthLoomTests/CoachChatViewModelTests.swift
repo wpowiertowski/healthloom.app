@@ -292,6 +292,46 @@ struct CoachChatViewModelTests {
         }
     }
 
+    /// Replies, then runs `whenAskedForItsModel`: the last wait before the
+    /// reply is saved.
+    private final class ErasedSession: CoachSession {
+        var whenAskedForItsModel: () -> Void = {}
+        var isResponding: Bool { false }
+        func prewarm() {}
+        func contextFit(adding prompt: String) async -> ContextFit? { nil }
+        func servedModelID() async -> String? {
+            whenAskedForItsModel()
+            return nil
+        }
+        func respond(to prompt: String) async throws -> String { "" }
+        func respond<Content: Generable>(to prompt: String, generating type: Content.Type) async throws -> Content {
+            throw CancellationError()
+        }
+        func stream(to prompt: String) -> AsyncThrowingStream<String, Error> {
+            AsyncThrowingStream { $0.yield("hello"); $0.finish() }
+        }
+    }
+
+    // catches (WP-181): a reply saved into a chat erased in the last moment
+    // before it is.
+    @Test("a chat erased just before the reply is saved stays erased")
+    func erasedJustBeforeSaving() async throws {
+        let container = try CoreModel.makeContainer(inMemory: true)
+        let session = ErasedSession()
+        let coachFixture = try makeCoachViewModel(session: session, container: container)
+        var wasAsked = false
+        session.whenAskedForItsModel = { [factory = coachFixture.factory] in
+            wasAsked = true
+            factory.forget(discardingReply: true)
+        }
+        #expect(coachFixture.viewModel.send("hi") == true)
+        try await waitForCondition({ !coachFixture.viewModel.isResponding })
+        let replies = try ModelContext(container).fetch(FetchDescriptor<ChatTurn>()).filter { $0.role == "assistant" }
+        #expect(wasAsked)
+        #expect(replies.isEmpty)
+        #expect(coachFixture.viewModel.draft.isEmpty)
+    }
+
     // catches (WP-177): a reply stopped before its request still sent, or an
     // error shown for what the user did.
     @Test("a reply stopped before it is sent isn't sent, without an error")

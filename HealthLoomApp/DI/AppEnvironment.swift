@@ -161,6 +161,14 @@ final class AppEnvironment {
         return true
     }
 
+    /// WP-181: what an earlier build kept in the app's settings, which are in
+    /// every backup. At launch, and again at each opening in case that failed:
+    /// always before a sync, which would bring deleted workouts back.
+    static func moveListsOutOfSettings() {
+        StoredRemovedActivities().takeOver()
+        KeptFile.runGoals?.takeOver(RunGoalsStore.retiredDefaultsKey)
+    }
+
     /// WP-179: a phone set up from a backup has the app's settings but not
     /// its store, which backups leave out. What the settings say was already
     /// fetched into it isn't there, and would never be fetched again.
@@ -359,6 +367,7 @@ final class AppEnvironment {
 
         if !launchConfiguration.isUITest {
             Self.forgetAMissingStore(at: try? CoreModel.productionStoreURL())
+            Self.moveListsOutOfSettings()
         }
         let container: ModelContainer
         let ephemeral: Bool
@@ -391,9 +400,7 @@ final class AppEnvironment {
         let unitSettings = UnitSettings()
         self.unitSettings = unitSettings
         // A UI test gets goals of its own, so no launch inherits another's.
-        let runGoals = RunGoalsStore(
-            defaults: launchConfiguration.isUITest ? UserDefaults(suiteName: "uitest.\(UUID().uuidString)") ?? .standard : .standard
-        )
+        let runGoals = RunGoalsStore(file: launchConfiguration.isUITest ? nil : .runGoals)
         self.runGoals = runGoals
         let tierSettings = TierSettingsStore()
         // The coach's goals, so with AI off the watch has none. They come
@@ -456,7 +463,7 @@ final class AppEnvironment {
                     writer: syncWriter,
                     preference: UserDefaultsWatchPriorityPreference()
                 ),
-                removed: UserDefaultsRemovedActivities(),
+                removed: StoredRemovedActivities(),
                 watchPriority: UserDefaultsWatchPriorityPreference()
             ),
             runRecorder: SyncEngineLogRecorder(store: syncLogStore),
@@ -492,7 +499,7 @@ final class AppEnvironment {
                     writer: backfillWriter,
                     preference: UserDefaultsWatchPriorityPreference()
                 ),
-                removed: UserDefaultsRemovedActivities(),
+                removed: StoredRemovedActivities(),
                 watchPriority: UserDefaultsWatchPriorityPreference()
             ),
             // Round-4-sync item 4: the coordinator consults the live
@@ -513,7 +520,7 @@ final class AppEnvironment {
         if launchConfiguration.seedDashboardData {
             // The seeded activities come back even if an earlier test
             // removed them (WP-168).
-            UserDefaults.standard.removeObject(forKey: UserDefaultsRemovedActivities.defaultsKey)
+            try? FileManager.default.removeItem(at: StoredRemovedActivities.fileURL)
             Self.seedDashboardFixtures(in: container)
         }
 
@@ -789,10 +796,12 @@ final class AppEnvironment {
         guard !launchConfiguration.isUITest else { return }
         let isCleared = await SavedKeys.clearLeftovers(
             in: cloudKeys, isOnboarded: OnboardingCompletion().isCompleted,
-            isUnlocked: UIApplication.shared.isProtectedDataAvailable
+            isUnlocked: UIApplication.shared.isProtectedDataAvailable,
+            setGoogleAside: { [googleAuthManager] in try await googleAuthManager.setGrantAside() }
         )
         if isCleared { await Self.fillKeyPresence(keys: cloudKeys, gates: gateCache) }
         _ = try? await googleAuthManager.finishPendingRevocation()
+        await googleAuthManager.learnAccountID()
     }
 
     private static func fillKeyPresence(

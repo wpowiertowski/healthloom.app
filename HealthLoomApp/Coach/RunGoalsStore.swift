@@ -2,7 +2,8 @@
 //
 // WP-156: the run goals the coach set, on this iPhone. The coach's tool
 // writes them, the Coach tab shows them, and `WatchLink` sends them to the
-// watch. Device-local: they are not in iCloud's settings record.
+// watch. Device-local: they are not in iCloud's settings record, nor in
+// backups (`KeptFile`, WP-181).
 
 import CoreModel
 import Foundation
@@ -11,16 +12,18 @@ import Observation
 @MainActor
 @Observable
 final class RunGoalsStore {
-    static let defaultsKey = "coach.runGoals"
+    /// Where they were before WP-181.
+    static let retiredDefaultsKey = "coach.runGoals"
 
-    private let defaults: UserDefaults
+    private let file: KeptFile?
     private let isWiping: @MainActor () -> Bool
     private(set) var goals: RunGoals?
 
-    init(defaults: UserDefaults = .standard, isWiping: @escaping @MainActor () -> Bool = { WipeQuiesce.isLatched }) {
-        self.defaults = defaults
+    /// `file` nil keeps them in memory only, for UI tests.
+    init(file: KeptFile? = .runGoals, isWiping: @escaping @MainActor () -> Bool = { WipeQuiesce.isLatched }) {
+        self.file = file
         self.isWiping = isWiping
-        goals = defaults.data(forKey: Self.defaultsKey).flatMap { try? JSONDecoder().decode(RunGoals.self, from: $0) }
+        goals = file?.read(RunGoals.self)
     }
 
     /// Clearing always works. New goals are refused once a wipe has started:
@@ -29,6 +32,6 @@ final class RunGoalsStore {
     func set(_ goals: RunGoals?) {
         guard goals == nil || !isWiping() else { return }
         self.goals = goals
-        defaults.set(goals.flatMap { try? JSONEncoder().encode($0) }, forKey: Self.defaultsKey)
+        if let goals { try? file?.write(goals) } else { file?.delete() }
     }
 }

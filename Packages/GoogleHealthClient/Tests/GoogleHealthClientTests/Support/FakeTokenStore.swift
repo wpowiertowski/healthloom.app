@@ -9,11 +9,11 @@ import GoogleHealthClient
 actor FakeTokenStore: GoogleTokenStoring {
     private var storedRefreshToken: String?
     private var storedAccessToken: String?
-    private var pending: String?
+    private var pending: [PendingRevocation]
     private var account: String?
 
-    init(refreshToken: String? = nil, accessToken: String? = nil, pendingRevocation: String? = nil, accountID: String? = nil) {
-        pending = pendingRevocation
+    init(refreshToken: String? = nil, accessToken: String? = nil, pending: [PendingRevocation] = [], accountID: String? = nil) {
+        self.pending = pending
         account = accountID
         self.storedRefreshToken = refreshToken
         self.storedAccessToken = accessToken
@@ -25,8 +25,10 @@ actor FakeTokenStore: GoogleTokenStoring {
     func accessToken() async throws -> String? { storedAccessToken }
     func setAccessToken(_ value: String?) async throws { storedAccessToken = value }
 
-    func pendingRevocation() async throws -> String? { pending }
-    func setPendingRevocation(_ value: String?) async throws { pending = value }
+    func pendingRevocations() async throws -> [PendingRevocation] { pending }
+    func changePendingRevocations(_ change: @Sendable ([PendingRevocation]) -> [PendingRevocation]) async throws {
+        pending = change(pending)
+    }
 
     func accountID() async throws -> String? { account }
     func setAccountID(_ value: String?) async throws { account = value }

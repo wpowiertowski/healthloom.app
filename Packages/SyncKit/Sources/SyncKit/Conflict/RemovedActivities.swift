@@ -90,29 +90,47 @@ nonisolated public struct NoRemovedActivities: RemovedActivitiesReading {
     public nonisolated func removedActivities() -> RemovedActivities { RemovedActivities() }
 }
 
-/// The stored list. Read anew at each use, never cached, so nothing survives
-/// Disconnect & wipe, which clears the defaults it lives in.
-nonisolated public struct UserDefaultsRemovedActivities: RemovedActivitiesReading {
-    /// Public so a view can observe it (`@AppStorage`).
-    public static let defaultsKey = "com.healthloom.activities.removed"
+/// The stored list: a file beside the store, so it stays out of backups
+/// (WP-181). Read anew at each use, never cached, so nothing survives
+/// Disconnect & wipe, which deletes it.
+nonisolated public struct StoredRemovedActivities: RemovedActivitiesReading {
+    public static let fileURL = FileSyncLogPersistence.defaultFileURL()
+        .deletingLastPathComponent().appending(path: "RemovedActivities.json", directoryHint: .notDirectory)
+    /// Where the list was before WP-181.
+    public static let retiredDefaultsKey = "com.healthloom.activities.removed"
+    /// Posted after `add`, for a list on screen.
+    public static let didChange = Notification.Name("com.healthloom.activities.removed.didChange")
 
-    nonisolated(unsafe) private let defaults: UserDefaults
+    private let fileURL: URL
 
-    public init(defaults: UserDefaults = .standard) {
-        self.defaults = defaults
+    public init(fileURL: URL = Self.fileURL) {
+        self.fileURL = fileURL
     }
 
     public nonisolated func removedActivities() -> RemovedActivities {
-        Self.decode(defaults.data(forKey: Self.defaultsKey))
-    }
-
-    public nonisolated static func decode(_ data: Data?) -> RemovedActivities {
-        RemovedActivities(data.flatMap { try? JSONDecoder().decode([RemovedActivity].self, from: $0) } ?? [])
+        let data = try? Data(contentsOf: fileURL)
+        return RemovedActivities(data.flatMap { try? JSONDecoder().decode([RemovedActivity].self, from: $0) } ?? [])
     }
 
     public func add(_ activity: RemovedActivity) {
-        guard let data = try? JSONEncoder().encode(removedActivities().all + [activity]) else { return }
-        defaults.set(data, forKey: Self.defaultsKey)
+        try? write(removedActivities().all + [activity])
+        NotificationCenter.default.post(name: Self.didChange, object: nil)
+    }
+
+    /// Adds the list an earlier build kept in the app's settings, and removes
+    /// it there once it is saved here. Added, not only moved: after a failed
+    /// try there can be newer deletions in the file already.
+    public func takeOver(from defaults: UserDefaults = .standard) {
+        guard let data = defaults.data(forKey: Self.retiredDefaultsKey) else { return }
+        let current = removedActivities().all
+        let earlier = (try? JSONDecoder().decode([RemovedActivity].self, from: data)) ?? []
+        guard (try? write(earlier.filter { !current.contains($0) } + current)) != nil else { return }
+        defaults.removeObject(forKey: Self.retiredDefaultsKey)
+    }
+
+    private func write(_ list: [RemovedActivity]) throws {
+        try JSONEncoder().encode(list)
+            .write(to: fileURL, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
     }
 }
 

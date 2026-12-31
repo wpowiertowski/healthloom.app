@@ -19,18 +19,29 @@ import Testing
     }
 
     // catches: a new install starting with the Google sign-in and AI keys of
-    // the one before it; an update, or a locked iPhone, signing the user out;
+    // the one before it, or the sign-in dropped without telling Google; an update, or a locked iPhone, signing the user out;
     // or a sign-in made in this install deleted at a later opening.
     @Test("only a fresh install clears what was left, once")
     func freshInstall() async throws {
         let ephemeral = try EphemeralDefaults(prefix: "savedkeys")
+        var setAside: [String?] = []
+        var cannotSetAside = false
         func clear(_ keys: InMemoryCloudKeyStore, isOnboarded: Bool, isUnlocked: Bool = true) async -> Bool {
-            await SavedKeys.clearLeftovers(in: keys, defaults: ephemeral.defaults, isOnboarded: isOnboarded, isUnlocked: isUnlocked)
+            await SavedKeys.clearLeftovers(in: keys, defaults: ephemeral.defaults, isOnboarded: isOnboarded, isUnlocked: isUnlocked, setGoogleAside: {
+                if cannotSetAside { throw GoogleAuthError.tokenStorageFailure }
+                setAside.append(try await keys.get(.googleRefreshToken))
+            })
         }
         let keys = filled()
         #expect(await !clear(keys, isOnboarded: false, isUnlocked: false))
         #expect(try await left(in: keys) == SecretKey.allCases)
+        // Nothing is deleted that Google hasn't to be told about first.
+        cannotSetAside = true
+        #expect(await !clear(keys, isOnboarded: false))
+        #expect(try await left(in: keys) == SecretKey.allCases)
+        cannotSetAside = false
         #expect(await clear(keys, isOnboarded: false))
+        #expect(setAside == ["x"])
         #expect(try await left(in: keys) == [.googlePendingRevocation])
         // Signed in since, the app opened again before onboarding is over.
         try await keys.set("new", for: .googleRefreshToken)
@@ -39,7 +50,9 @@ import Testing
 
         let updated = try EphemeralDefaults(prefix: "savedkeys")
         let theirs = filled()
-        #expect(await !SavedKeys.clearLeftovers(in: theirs, defaults: updated.defaults, isOnboarded: true, isUnlocked: true))
+        #expect(await !SavedKeys.clearLeftovers(in: theirs, defaults: updated.defaults, isOnboarded: true, isUnlocked: true, setGoogleAside: {
+            Issue.record("an update signed the user out")
+        }))
         #expect(try await left(in: theirs) == SecretKey.allCases)
     }
 

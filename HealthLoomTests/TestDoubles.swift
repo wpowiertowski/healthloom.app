@@ -267,8 +267,7 @@ enum EphemeralDefaultsError: Error {
 extension RunGoalsStore {
     /// Goals nothing else reads, kept only as long as the test.
     static func ephemeral() -> RunGoalsStore {
-        let defaults = (try? EphemeralDefaults(prefix: "runGoals"))?.defaults
-        return RunGoalsStore(defaults: defaults ?? .standard, isWiping: { false })
+        RunGoalsStore(file: nil, isWiping: { false })
     }
 }
 
