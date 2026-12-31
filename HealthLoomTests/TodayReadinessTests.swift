@@ -52,59 +52,63 @@ struct ReadinessAssembleTests {
 
 @Suite("ReadinessScoreHistory")
 struct ReadinessScoreHistoryTests {
-    private func makeDefaults() throws -> EphemeralDefaults {
-        try EphemeralDefaults(prefix: "readiness")
-    }
-
     private func day(_ offset: Int) -> Date {
         Calendar.current.date(byAdding: .day, value: offset, to: Date())!
     }
 
-    // catches: pre-WP-57 scores (sleep double-counted) feeding the
-    // "vs 30-day average" caption for a month after the fix, and the
-    // launch cleanup not removing them.
-    @Test func scoresFromTheRetiredKeyAreDropped() throws {
-        let ephemeral = try makeDefaults()
-        ephemeral.defaults.set([[ReadinessScoreHistory.dayString(day(-1)), "95"]], forKey: ReadinessScoreHistory.retiredDefaultsKey)
-        let history = ReadinessScoreHistory(defaults: ephemeral.defaults)
-        #expect(history.recentScores(today: day(0)).isEmpty)
-        ReadinessScoreHistory.removeRetiredHistory(defaults: ephemeral.defaults)
-        #expect(ephemeral.defaults.object(forKey: ReadinessScoreHistory.retiredDefaultsKey) == nil)
+    // catches (WP-179): the scores an earlier build kept in the app's
+    // settings lost, winning over newer ones, or left there for backups --
+    // or gone when they couldn't be saved.
+    @Test func scoresInTheSettingsMoveToTheFileOnce() throws {
+        let ephemeral = try EphemeralDefaults(prefix: "readiness")
+        let settings = ephemeral.defaults
+        func row(_ offset: Int, _ score: Int) -> [String] { [ReadinessScoreHistory.dayString(day(offset)), String(score)] }
+        settings.set([row(-3, 70), row(-1, 60)], forKey: ReadinessScoreHistory.retiredDefaultsKey)
+        settings.set([row(-2, 95)], forKey: ReadinessScoreHistory.incomparableDefaultsKey)
+
+        let nowhere = KeptFile(url: URL(fileURLWithPath: "/no/such/directory/scores.json"))
+        #expect(throws: (any Error).self) { try ReadinessScoreHistory(file: nowhere).takeOver(from: settings) }
+        #expect(settings.object(forKey: ReadinessScoreHistory.retiredDefaultsKey) != nil)
+
+        let history = ReadinessScoreHistory(file: temporaryKeptFile())
+        history.record(score: 80, today: day(-1))
+        try history.takeOver(from: settings)
+        #expect(history.recentScores(today: day(0)) == [70, 80])
+        #expect(settings.object(forKey: ReadinessScoreHistory.retiredDefaultsKey) == nil)
+        #expect(settings.object(forKey: ReadinessScoreHistory.incomparableDefaultsKey) == nil)
+        try history.takeOver(from: settings)
+        #expect(history.recentScores(today: day(0)) == [70, 80])
     }
 
-    // catches: the init writing defaults again. TodayView builds one per
-    // render; a write posts a change notification mid-render, which fed the
-    // render loop that got the app killed by the watchdog (WP-69).
-    @Test func buildingAHistoryWritesNothing() throws {
-        let ephemeral = try makeDefaults()
-        ephemeral.defaults.set([["2026-09-01", "80"]], forKey: ReadinessScoreHistory.retiredDefaultsKey)
-        nonisolated final class Posts: @unchecked Sendable { var count = 0 }
-        let posts = Posts()
-        let token = NotificationCenter.default.addObserver(
-            forName: UserDefaults.didChangeNotification, object: ephemeral.defaults, queue: nil
-        ) { _ in posts.count += 1 }
-        defer { NotificationCenter.default.removeObserver(token) }
-        _ = ReadinessScoreHistory(defaults: ephemeral.defaults)
-        #expect(posts.count == 0)
-        #expect(ephemeral.defaults.object(forKey: ReadinessScoreHistory.retiredDefaultsKey) != nil)
+    // catches: the init writing. TodayView builds one per render; a write to
+    // the settings there fed the render loop that got the app killed by the
+    // watchdog (WP-69).
+    @Test func buildingAHistoryWritesNothing() {
+        let file = temporaryKeptFile()
+        _ = ReadinessScoreHistory(file: file)
+        #expect(!FileManager.default.fileExists(atPath: file.url.path))
     }
 
-    @Test func emptyHistoryYieldsNoRecentScores() throws {
-        let ephemeral1 = try makeDefaults()
-        #expect(ReadinessScoreHistory(defaults: ephemeral1.defaults).recentScores().isEmpty)
+    // catches: a refresh landing after "Delete all data" writing a score back.
+    @Test func nothingIsRecordedOnceAWipeLatched() {
+        let file = temporaryKeptFile()
+        ReadinessScoreHistory(file: file, isQuiesced: { true }).record(score: 80)
+        #expect(!FileManager.default.fileExists(atPath: file.url.path))
+    }
+
+    @Test func emptyHistoryYieldsNoRecentScores() {
+        #expect(ReadinessScoreHistory(file: temporaryKeptFile()).recentScores().isEmpty)
     }
 
     @Test func todayIsExcludedFromRecentScores() throws {
-        let ephemeral2 = try makeDefaults()
-        let history = ReadinessScoreHistory(defaults: ephemeral2.defaults)
+        let history = ReadinessScoreHistory(file: temporaryKeptFile())
         history.record(score: 80, today: day(-1))
         history.record(score: 90, today: day(0))
         #expect(history.recentScores(today: day(0)) == [80])
     }
 
     @Test func sameDayRecordReplacesInsteadOfDuplicating() throws {
-        let ephemeral3 = try makeDefaults()
-        let history = ReadinessScoreHistory(defaults: ephemeral3.defaults)
+        let history = ReadinessScoreHistory(file: temporaryKeptFile())
         history.record(score: 80, today: day(0))
         history.record(score: 82, today: day(0))
         #expect(history.recentScores(today: day(1)) == [82])
@@ -113,8 +117,7 @@ struct ReadinessScoreHistoryTests {
     @Test func staleEntriesExcludedFromAverageWindow() throws {
         // Round-8 item 14: a 60-day-old score must not enter the
         // "30-day average" — the ring alone kept everything.
-        let ephemeral5 = try makeDefaults()
-        let history = ReadinessScoreHistory(defaults: ephemeral5.defaults)
+        let history = ReadinessScoreHistory(file: temporaryKeptFile())
         history.record(score: 90, today: day(-60))
         history.record(score: 80, today: day(-10))
         #expect(history.recentScores(today: day(0)) == [80])
@@ -126,8 +129,7 @@ struct ReadinessScoreHistoryTests {
         // signals and NO MorningInsightRunner anywhere — history
         // accumulates from Today opens alone and the delta appears,
         // independent of the morning-insights toggle.
-        let ephemeral6 = try makeDefaults()
-        let history = ReadinessScoreHistory(defaults: ephemeral6.defaults)
+        let history = ReadinessScoreHistory(file: temporaryKeptFile())
         let inputs = ReadinessInputsProvider.assemble(ReadinessAggregates(
             hrvLatestMs: 60, hrvBaselineMs: 50,
             restingHRLatestBpm: 62, restingHRBaselineBpm: 60,
@@ -149,8 +151,7 @@ struct ReadinessScoreHistoryTests {
         // must cover exactly the 30 promised (today excluded, oldest
         // in-window day kept). Pre-fix the 30-cap dropped the oldest
         // in-window day and the average covered 29.
-        let ephemeral5 = try makeDefaults()
-        let history = ReadinessScoreHistory(defaults: ephemeral5.defaults)
+        let history = ReadinessScoreHistory(file: temporaryKeptFile())
         for offset in (-30)...0 {
             history.record(score: 70 + offset, today: day(offset))
         }
@@ -161,8 +162,7 @@ struct ReadinessScoreHistoryTests {
     }
 
     @Test func ringCapsAtThirty() throws {
-        let ephemeral4 = try makeDefaults()
-        let history = ReadinessScoreHistory(defaults: ephemeral4.defaults)
+        let history = ReadinessScoreHistory(file: temporaryKeptFile())
         for offset in (-40)...(-1) {
             history.record(score: 70, today: day(offset))
         }

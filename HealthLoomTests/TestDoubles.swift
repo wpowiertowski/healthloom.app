@@ -271,3 +271,9 @@ extension RunGoalsStore {
         return RunGoalsStore(defaults: defaults ?? .standard, isWiping: { false })
     }
 }
+
+/// A `KeptFile` of its own, in the temporary directory.
+@MainActor
+func temporaryKeptFile() -> KeptFile {
+    KeptFile(url: FileManager.default.temporaryDirectory.appending(path: "kept-\(UUID().uuidString).json"))
+}

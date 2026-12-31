@@ -17,6 +17,7 @@ import HealthKit
 import SyncKit
 import SwiftData
 import SwiftUI
+import UserNotifications
 
 struct WipeFlowView: View {
     @Environment(AppEnvironment.self) private var appEnvironment
@@ -246,6 +247,14 @@ struct WipeFlowView: View {
             quiesceWriters: {
                 WipeQuiesce.latch()
                 await appEnvironment.backfillCoordinator.stop()
+                // WP-179: a sync or a coach's reply under way would save
+                // into what the next steps delete.
+                appEnvironment.coachSessionFactory.forget(discardingReply: true)
+                await appEnvironment.syncEngine.stopAll()
+                // An insight can quote health numbers, and stays in
+                // Notification Center until it is cleared.
+                UNUserNotificationCenter.current().removeAllPendingNotificationRequests()
+                UNUserNotificationCenter.current().removeAllDeliveredNotifications()
             },
             // Revocation failure is recorded in the ledger, never thrown
             // out: the keychain step clears the same secrets locally

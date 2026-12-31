@@ -168,8 +168,17 @@ nonisolated public final class UserDefaultsBackfillHorizonRecordStore: BackfillH
         self.defaults = defaults
     }
 
+    private static let prefix = "com.healthloom.backfill."
+
+    /// Forgets every type's records: they describe a store that isn't there.
+    public static func removeAll(from defaults: UserDefaults = .standard) {
+        for key in defaults.dictionaryRepresentation().keys where key.hasPrefix(prefix) {
+            defaults.removeObject(forKey: key)
+        }
+    }
+
     private func key(for type: GoogleDataType) -> String {
-        "com.healthloom.backfill.completedHorizon.\(type.rawValue)"
+        "\(Self.prefix)completedHorizon.\(type.rawValue)"
     }
 
     public func completedHorizon(for type: GoogleDataType) -> BackfillHorizon? {
@@ -187,7 +196,7 @@ nonisolated public final class UserDefaultsBackfillHorizonRecordStore: BackfillH
     }
 
     private func restartKey(for type: GoogleDataType) -> String {
-        "com.healthloom.backfill.restartPending.\(type.rawValue)"
+        "\(Self.prefix)restartPending.\(type.rawValue)"
     }
 
     public func isRestartPending(for type: GoogleDataType) -> Bool {

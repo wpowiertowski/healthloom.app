@@ -797,7 +797,7 @@ UI test for edit mode; accessibility audit (test plan §6).
 `DailyInsight` (on-device by default; PCC allowed if the user enabled that tier *and*
 "insights via Apple cloud" separately — still no third-party hop for unattended
 generation; BYO-key tiers are chat-only for insights), post a local notification
-(headline only — no health values on the lock screen by default; toggle for full text).
+(nothing of the insight on the lock screen by default, WP-179; toggle for full text).
 Request notification permission in context, not at launch.
 **Tests:** scheduling logic (pure function: last-run + clock → should-run); notification
 content redaction; UI test for permission flow.

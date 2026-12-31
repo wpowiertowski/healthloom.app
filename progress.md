@@ -11036,3 +11036,28 @@ Settings has a Feedback section with two links (owner), above the export.
   account's: that would end the connection its owner may have on a phone of their own.
 - **No earlier revocation is retried while the user is connecting;** it could end the new grant.
 - **The access token is no longer stored.** Nothing read it.
+
+## WP-179 — What stays on the phone, and what a wipe leaves
+
+- **No backups** (the owner's choice). The store's directory is excluded, so iCloud and computer
+  backups hold no health data. After moving to a new phone, the app reads it from Apple Health and
+  Google again. The coach's chat, the corrections and own words in You, and an edited coach prompt
+  don't move: iCloud sync carries only the sync and insight settings.
+- **Health values left the app's settings,** which are in every backup and can't be excluded: the
+  Data tab's last numbers and the readiness scores are small files beside the store (`KeptFile`),
+  deleted by the wipe. The scores are moved over once; the numbers fill in again. Two things stay in
+  the settings: the run goals, and the list of deleted activities (IDs and times), without which
+  those would come back from Google on a new phone.
+- **A phone set up from a backup** has the settings but no store, so what they say was already
+  fetched from Google is forgotten. Recent data comes with the next sync, older history once the
+  Backfill screen is opened.
+- **Nothing cached from the network.** Google's replies could be written to `Cache.db`, with the
+  request's sign-in token beside them, when a reply's headers allow it. Requests use a session
+  without a cache or cookies (`URLSession.uncached`), and each launch deletes the old cache.
+- **The wipe waits for writers:** a sync under way, the app's or a background refresh's
+  (`SyncEngine.stopAll`). It stops a coach's reply and clears the app's notifications, and an
+  insight being written or a profile being refreshed is dropped.
+- **The lock screen** only says that the insight is ready, unless details are on. A headline
+  without its numbers still said whether something was up or down.
+- **The app switcher shows a plain screen** (`PrivacyCover`), sheets included.
+- Three error texts in the system log are private now.

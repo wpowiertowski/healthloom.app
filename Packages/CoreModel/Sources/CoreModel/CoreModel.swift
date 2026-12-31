@@ -117,12 +117,23 @@ public enum CoreModel {
             create: true
         )
         let directory = base.appending(path: "HealthLoom", directoryHint: .isDirectory)
+        try prepareStoreDirectory(directory)
+        return directory.appending(path: "CoreModel.store", directoryHint: .notDirectory)
+    }
+
+    /// Creates the store's directory, protected and left out of backups.
+    static func prepareStoreDirectory(_ directory: URL) throws {
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         // Round-6 item 12: stamp the DIRECTORY (SQLite-correct — see
         // `makeContainer`'s doc): files SQLite creates later inside it
         // (-wal/-shm on checkpoint restarts) INHERIT this class.
         try applyStoreFileProtectionIfPresent(at: directory)
-        return directory.appending(path: "CoreModel.store", directoryHint: .notDirectory)
+        // WP-179 (the owner's choice): no health data in iCloud or computer
+        // backups. On the directory, so it holds for every file in it.
+        var values = URLResourceValues()
+        values.isExcludedFromBackup = true
+        var directory = directory
+        try directory.setResourceValues(values)
     }
 
     /// The protection class every store file gets (round-6 item 12, third-party

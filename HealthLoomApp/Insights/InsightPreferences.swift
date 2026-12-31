@@ -13,7 +13,7 @@
 //   ever runs opt-in — and enabling it is the in-context moment the
 //   notification-permission request hangs off (never at launch).
 // - `lockScreenDetails` (default OFF): full headline + suggestions on the
-//   lock screen. OFF posts the redacted headline only.
+//   lock screen. OFF only says that the insight is ready.
 // - `insightsViaCloud` (default OFF): the plan's separate PCC opt-in.
 //   Useless without the PCC tier enabled — the router still requires
 //   `catalog.isEnabled(.privateCloudCompute)` — so it can never widen
@@ -79,7 +79,7 @@ final class InsightPreferences {
     /// `morningInsightsEnabled` fires `didSet→persist()`, writing the
     /// STALE in-memory details/viaCloud/lastRun OVER the stored values
     /// before they are read back (only `morningInsightsEnabled` ever
-    /// actually reloaded — concretely broke lock-screen redaction and
+    /// actually reloaded — concretely showed details on the lock screen and
     /// duped insights after cloud pulls).
     func reload() {
         suppressPersist = true

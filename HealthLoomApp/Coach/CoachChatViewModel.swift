@@ -332,7 +332,7 @@ final class CoachChatViewModel {
                     lastWarmupRefreshAt = .now
                 } catch {
                     Self.logger.warning(
-                        "Coach warm-up refresh failed: \(error.localizedDescription, privacy: .public)"
+                        "Coach warm-up refresh failed: \(error.localizedDescription, privacy: .private)"
                     )
                 }
             }
@@ -347,7 +347,7 @@ final class CoachChatViewModel {
                     ).prewarm()
                 } catch {
                     Self.logger.warning(
-                        "Coach warm-up prompt fetch failed: \(error.localizedDescription, privacy: .public)"
+                        "Coach warm-up prompt fetch failed: \(error.localizedDescription, privacy: .private)"
                     )
                 }
             }

@@ -93,6 +93,8 @@ struct MorningInsightRunner {
         /// The inputs without what the user keeps from AI; nil when that is
         /// none of them (`KnowledgeStore`).
         let sharedWithAI: (ReadinessInputs) throws -> ReadinessInputs?
+        /// A wipe has begun (`WipeQuiesce`).
+        let isWiping: () -> Bool
         let now: () -> Date
         let calendar: Calendar
     }
@@ -109,7 +111,7 @@ struct MorningInsightRunner {
         // F4: a persistent failure (PCC pre-flip, assembler regression)
         // would otherwise be invisible — daily, silent, unmeasured.
         if case .failed(let message) = outcome {
-            Self.logger.error("morning insight failed: \(message, privacy: .public)")
+            Self.logger.error("morning insight failed: \(message, privacy: .private)")
         }
         // WP-102 (review R2-3): a prompt too long for the window skips every
         // day until it's shortened -- log it as loudly as a failure.
@@ -231,6 +233,8 @@ struct MorningInsightRunner {
             // AI turned off while it was being written: nothing is kept or
             // posted.
             guard deps.catalog.isAIOn() else { return .skipped(.noTier) }
+            // Nor when a wipe began meanwhile.
+            guard !deps.isWiping() else { return .skipped(.disabled) }
             try Self.persist(insight, tier: tier, fields: context.context.fields, now: now, in: deps.container, calendar: deps.calendar)
             let content = InsightNotificationContent.make(
                 headline: insight.headline,

@@ -259,19 +259,18 @@ final class ReadinessInputsProvider {
     }
 }
 
-// MARK: - Score history (UserDefaults ring for the delta caption)
+// MARK: - Score history (a small file, for the delta caption)
 
 /// The last-30 scored mornings, day-stamped so a same-day refresh replaces
-/// instead of duplicating. Mirrors `TodayMetricPreferences`' conventions
-/// (DI'd defaults, pure load/record logic testable without them).
+/// instead of duplicating. In a file beside the store (`KeptFile`, WP-179),
+/// which the wipe deletes with it.
 @MainActor
 struct ReadinessScoreHistory {
-    /// `.v2` (WP-59): scores recorded before WP-57 counted a night two
-    /// devices recorded twice, so their sleep subscore -- and the score --
-    /// differs from today's math. Comparing against them inflated the
-    /// "vs 30-day average" caption for a month; the history restarts.
-    private static let defaultsKey = "com.healthloom.settings.readinessScores.v2"
-    static let retiredDefaultsKey = "com.healthloom.settings.readinessScores"
+    /// Where the scores were before WP-179 (`takeOver`).
+    static let retiredDefaultsKey = "com.healthloom.settings.readinessScores.v2"
+    /// Before WP-59: these counted a night two devices recorded twice, so
+    /// they aren't comparable and are only deleted.
+    static let incomparableDefaultsKey = "com.healthloom.settings.readinessScores"
     // Round-4-sync item 13: fixed format DEMANDS `en_US_POSIX` (a
     // fixed-format formatter under a non-POSIX locale U-turns digits
     // and separators) AND an explicit Gregorian calendar (under a
@@ -286,21 +285,33 @@ struct ReadinessScoreHistory {
         return formatter
     }()
 
-    private let defaults: UserDefaults
+    private let file: KeptFile?
+    private let isQuiesced: () -> Bool
 
     /// Side-effect free (WP-69): `TodayView` builds one on every render,
     /// and a defaults write here posted a change notification mid-render --
     /// the iCloud monitor's handler then fed a render loop that hung the app
-    /// until the watchdog killed it. The retired key is removed once, at
-    /// launch (`removeRetiredHistory`).
-    init(defaults: UserDefaults = .standard) {
-        self.defaults = defaults
+    /// until the watchdog killed it. Settings are moved over once, at launch
+    /// (`takeOver`).
+    init(file: KeptFile? = .readinessScores, isQuiesced: @escaping () -> Bool = { WipeQuiesce.isLatched }) {
+        self.file = file
+        self.isQuiesced = isQuiesced
     }
 
-    /// Deletes the pre-WP-59 history (`retiredDefaultsKey`). A one-time
-    /// launch task; never from a view.
-    static func removeRetiredHistory(defaults: UserDefaults = .standard) {
-        defaults.removeObject(forKey: retiredDefaultsKey)
+    /// Moves the scores an earlier build kept in the app's settings here,
+    /// under the ones already recorded. A one-time launch task; never from a
+    /// view. Throws, with the settings untouched, when they can't be saved.
+    func takeOver(from defaults: UserDefaults = .standard) throws {
+        let earlier = (defaults.array(forKey: Self.retiredDefaultsKey) as? [[String]] ?? []).compactMap { pair in
+            pair.count == 2 ? Int(pair[1]).map { Entry(day: pair[0], score: $0) } : nil
+        }
+        if !earlier.isEmpty, !isQuiesced(), let file {
+            let own = load()
+            let moved = earlier.filter { entry in !own.contains { $0.day == entry.day } }
+            try file.write((moved + own).sorted { $0.day < $1.day })
+        }
+        defaults.removeObject(forKey: Self.retiredDefaultsKey)
+        defaults.removeObject(forKey: Self.incomparableDefaultsKey)
     }
 
     /// 30-day WINDOW, not just 30 entries (round-8 item 14): the delta
@@ -327,12 +338,13 @@ struct ReadinessScoreHistory {
     func recentScores(today: Date = Date()) -> [Int] {
         let todayString = Self.dayString(today)
         let cutoff = Self.cutoffString(today: today)
-        return Self.load(from: defaults)
+        return load()
             .filter { $0.day != todayString && $0.day >= cutoff }
             .map(\.score)
     }
 
     func record(score: Int, today: Date = Date()) {
+        guard !isQuiesced() else { return }
         let todayString = Self.dayString(today)
         let cutoff = Self.cutoffString(today: today)
         // Same-day replace + age prune + 31-entry cap. The cap is 31,
@@ -342,12 +354,12 @@ struct ReadinessScoreHistory {
         // window (not the cap) is the semantic; the cap only bounds a
         // pathological clock (31 rows max, one per day by construction
         // — same-day replaces, so 31 distinct days is the ceiling).
-        var entries = Self.load(from: defaults).filter { $0.day != todayString && $0.day >= cutoff }
+        var entries = load().filter { $0.day != todayString && $0.day >= cutoff }
         entries.append(Entry(day: todayString, score: score))
-        defaults.set(Array(entries.suffix(31)).map { [$0.day, String($0.score)] }, forKey: Self.defaultsKey)
+        try? file?.write(Array(entries.suffix(31)))
     }
 
-    private struct Entry: Equatable {
+    private struct Entry: Codable {
         var day: String
         var score: Int
     }
@@ -358,11 +370,7 @@ struct ReadinessScoreHistory {
         dayFormatter.string(from: date)
     }
 
-    private static func load(from defaults: UserDefaults) -> [Entry] {
-        guard let raw = defaults.array(forKey: defaultsKey) as? [[String]] else { return [] }
-        return raw.compactMap { pair in
-            guard pair.count == 2, let score = Int(pair[1]) else { return nil }
-            return Entry(day: pair[0], score: score)
-        }
+    private func load() -> [Entry] {
+        file?.read([Entry].self) ?? []
     }
 }

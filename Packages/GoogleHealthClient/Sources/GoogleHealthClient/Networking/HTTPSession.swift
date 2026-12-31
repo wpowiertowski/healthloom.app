@@ -17,11 +17,26 @@ nonisolated public protocol HTTPSession: Sendable {
     nonisolated func send(_ request: URLRequest) async throws -> (Data, HTTPURLResponse)
 }
 
+nonisolated public extension URLSession {
+    /// Keeps nothing (WP-179): no cache, no cookies, no credentials. The
+    /// shared session writes a reply to disk when its headers allow it, with
+    /// the request's `Authorization` header beside it.
+    static let uncached: URLSession = {
+        let configuration = URLSessionConfiguration.ephemeral
+        configuration.urlCache = nil
+        configuration.requestCachePolicy = .reloadIgnoringLocalCacheData
+        configuration.httpCookieStorage = nil
+        configuration.httpShouldSetCookies = false
+        configuration.urlCredentialStorage = nil
+        return URLSession(configuration: configuration)
+    }()
+}
+
 /// Production `HTTPSession` backed by a real `URLSession`.
 nonisolated public struct URLSessionHTTPSession: HTTPSession {
     private let session: URLSession
 
-    public init(session: URLSession = .shared) {
+    public init(session: URLSession = .uncached) {
         self.session = session
     }
 

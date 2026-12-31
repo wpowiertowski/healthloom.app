@@ -178,27 +178,15 @@ struct InsightTierRouterTests {
 
 @Suite("InsightNotificationContent")
 struct InsightNotificationContentTests {
-    @Test("headline-only mode carries no numeric tokens")
-    func headlineOnlyRedacts() {
-        let built = InsightNotificationContent.make(
-            headline: "Resting heart rate is down 4 bpm on 8,240 steps",
-            suggestions: ["Walk after lunch."],
-            fullText: false
-        )
-        #expect(built.title == "Your morning insight is ready")
-        #expect(!built.body.contains(where: { $0.isNumber }))
-        #expect(built.body.contains("Resting heart rate is down"))
-    }
-
-    @Test("prose commas survive; grouped numbers redact as one token")
-    func proseCommasSurvive() {
-        // Round-6 item 15: commas are redacted only inside digit
-        // groups — headline prose keeps its punctuation.
-        #expect(InsightNotificationContent.redacted("Good morning, it's time to review 8,240 steps")
-            == "Good morning, it's time to review • steps")
-        #expect(InsightNotificationContent.redacted("down 4, rest well, walk 1,200")
-            == "down •, rest well, walk •")
-        #expect(InsightNotificationContent.redacted("resting 72.5 bpm") == "resting • bpm")
+    // catches (WP-179): anything of the insight on a lock screen that isn't
+    // meant to show it.
+    @Test("without details it only says that the insight is ready")
+    func withoutDetailsNothingOfTheInsight() {
+        func built(_ headline: String) -> InsightNotificationContent.Built {
+            InsightNotificationContent.make(headline: headline, suggestions: ["Walk after lunch."], fullText: false)
+        }
+        #expect(built("Resting heart rate is down 4 bpm") == built("You slept badly"))
+        #expect(built("You slept badly").title == "Your morning insight is ready")
     }
 
     @Test("full-text mode is verbatim")
@@ -210,12 +198,6 @@ struct InsightNotificationContentTests {
         )
         #expect(built.title == "Your morning insight")
         #expect(built.body.contains("8,240"))
-    }
-
-    @Test("redaction treats comma numbers as one token")
-    func commaNumbers() {
-        #expect(InsightNotificationContent.redacted("8,240 steps") == "• steps")
-        #expect(InsightNotificationContent.redacted("172.4 lb") == "• lb")
     }
 }
 
@@ -406,6 +388,8 @@ struct MorningInsightRunnerTests {
         sharedWithAI: @escaping (ReadinessInputs) throws -> ReadinessInputs? = { _ in nil },
         factory: CoachSessionFactory? = nil,
         catalog: ModelCatalog = MorningInsightRunnerTests.testCatalog(),
+        history: ReadinessScoreHistory = ReadinessScoreHistory(file: temporaryKeptFile()),
+        isWiping: @escaping () -> Bool = { false },
         now: Date
     ) -> (MorningInsightRunner, InsightPreferences) {
         let prefs = prefs ?? makePrefs(in: defaults, enabled: enabled)
@@ -417,7 +401,7 @@ struct MorningInsightRunnerTests {
             factory: factory ?? CoachSessionFactory(build: { _, _, _ in session }),
             assembler: ContextAssembler(modelContainer: container),
             promptManager: PromptManager(modelContainer: container),
-            history: ReadinessScoreHistory(defaults: defaults),
+            history: history,
             availability: FixedCoachAvailabilityChecker(availability: .available),
             catalog: catalog,
             // No script means on-device; a scripted nil stays nil (a
@@ -431,6 +415,7 @@ struct MorningInsightRunnerTests {
             // closure parks the run mid-flight for overlap tests.
             readInputs: readInputs ?? { await MainActor.run { inputs ?? ReadinessInputs() } },
             sharedWithAI: sharedWithAI,
+            isWiping: isWiping,
             now: { now },
             calendar: .current
         ))
@@ -660,7 +645,7 @@ struct MorningInsightRunnerTests {
         #expect(try ModelContext(container).fetch(FetchDescriptor<DerivedInsight>()).isEmpty)
     }
 
-    @Test("full run persists, notifies redacted, and records") func fullRun() async throws {
+    @Test("full run persists, notifies without details, and records") func fullRun() async throws {
         let container = try CoreModel.makeContainer(inMemory: true)
         let ephemeral1 = try Self.makeDefaults()
         let defaults = ephemeral1.defaults
@@ -678,9 +663,9 @@ struct MorningInsightRunnerTests {
         let insights = try context.fetch(FetchDescriptor<DerivedInsight>())
         #expect(insights.count == 1)
         #expect(insights.first?.sourceProvider.hasPrefix("morningInsight") == true)
-        // Headline-only default: numbers redacted on the lock-screen body.
+        // By default the notification says nothing of the insight.
         let body = try #require(notifier.scheduled.first?.body)
-        #expect(!body.contains(where: { $0.isNumber }))
+        #expect(!body.contains(Self.scriptedInsight().headline))
         #expect(prefs.lastRun != nil)
         // Once-daily: a second call skips.
         #expect(await runner.runIfDue() == .skipped(.notDue))
@@ -929,12 +914,12 @@ struct MorningInsightRunnerTests {
             try seedSync(container: container, at: try #require(Self.at("2026-09-08 06:00")))
             let ephemeral = try Self.makeDefaults()
             let now = try #require(Self.at("2026-09-08 08:00"))
-            let history = ReadinessScoreHistory(defaults: ephemeral.defaults)
+            let history = ReadinessScoreHistory(file: temporaryKeptFile())
             history.record(score: 50, today: now - 86_400)
             let session = ScriptedInsightSession(Self.scriptedInsight())
             let (runner, _) = makeRunner(
                 container: container, defaults: ephemeral.defaults, enabled: true, notifier: StubInsightNotifier(status: .authorized),
-                inputs: Self.signalInputs(), sharedWithAI: shared, factory: CoachSessionFactory(build: { _, _, _ in session }), now: now
+                inputs: Self.signalInputs(), sharedWithAI: shared, factory: CoachSessionFactory(build: { _, _, _ in session }), history: history, now: now
             )
             return (await runner.runIfDue(), session.generated.first, history.recentScores(today: now + 86_400))
         }
@@ -976,6 +961,23 @@ struct MorningInsightRunnerTests {
     }
 
     @MainActor private final class AISwitch { var isOn = true }
+
+    // catches (WP-179): an insight saved and posted after a wipe began while
+    // it was being written.
+    @Test("a wipe begun while an insight is written stops it") func wipeBegunMeanwhile() async throws {
+        let container = try CoreModel.makeContainer(inMemory: true)
+        try seedSync(container: container, at: try #require(Self.at("2026-09-08 06:00")))
+        let ephemeral = try Self.makeDefaults()
+        let notifier = StubInsightNotifier(status: .authorized)
+        let (runner, prefs) = makeRunner(
+            container: container, defaults: ephemeral.defaults, enabled: true, notifier: notifier,
+            inputs: Self.signalInputs(), isWiping: { true }, now: try #require(Self.at("2026-09-08 08:00"))
+        )
+        #expect(await runner.runIfDue() == .skipped(.disabled))
+        #expect(notifier.scheduled.isEmpty)
+        #expect(prefs.lastRun == nil)
+        #expect(try ModelContext(container).fetchCount(FetchDescriptor<DerivedInsight>()) == 0)
+    }
 
     @Test("dispatch re-check skips a run completed mid-flight") func dispatchRecheckSkips() async throws {
         // Round-7 item 1, true-once half: runner S parks post-gate at

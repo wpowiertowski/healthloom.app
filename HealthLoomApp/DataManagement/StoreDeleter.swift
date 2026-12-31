@@ -20,15 +20,19 @@ enum StoreDeleter {
     /// `SyncLog.json` (SyncKit's on-disk sync log lives in this same
     /// directory — health-adjacent history that must not survive a
     /// "cannot be undone" wipe; owned explicitly here since no other
-    /// wipe step covers it).
+    /// wipe step covers it), and the values kept beside the store
+    /// (`KeptFile`).
     static func storeFileURLs() throws -> [URL] {
         let main = try CoreModel.productionStoreURL()
+        let directory = main.deletingLastPathComponent()
         return [
             main,
             URL(fileURLWithPath: main.path + "-wal"),
             URL(fileURLWithPath: main.path + "-shm"),
             URL(fileURLWithPath: main.path + "-journal"),
-            main.deletingLastPathComponent().appending(path: "SyncLog.json", directoryHint: .notDirectory),
+            directory.appending(path: "SyncLog.json", directoryHint: .notDirectory),
+            directory.appending(path: KeptFile.dataTabName, directoryHint: .notDirectory),
+            directory.appending(path: KeptFile.readinessScoresName, directoryHint: .notDirectory),
         ]
     }
 
