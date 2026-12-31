@@ -24,4 +24,12 @@ nonisolated public protocol GoogleTokenStoring: Sendable {
 
     nonisolated func accessToken() async throws -> String?
     nonisolated func setAccessToken(_ value: String?) async throws
+
+    /// A token out of use that Google hasn't confirmed as revoked.
+    nonisolated func pendingRevocation() async throws -> String?
+    nonisolated func setPendingRevocation(_ value: String?) async throws
+
+    /// The account the stored grant is for (`sub`).
+    nonisolated func accountID() async throws -> String?
+    nonisolated func setAccountID(_ value: String?) async throws
 }

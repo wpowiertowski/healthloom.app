@@ -161,7 +161,7 @@ final class WipeCoordinator {
         // 1. Revoke first: the only step that needs a live secret.
         await perform(.revokeGoogle) {
             let outcome = try await self.deps.revokeGoogle()
-            return outcome == .revoked ? "access revoked" : "nothing stored"
+            return outcome == .revoked ? "access revoked" : "not connected"
         }
 
         // 2. Keychain: Google tokens + every provider key (WP-29 rows
@@ -215,6 +215,12 @@ final class WipeCoordinator {
         }
     }
 
+    static let notRevoked =
+        "Google didn't confirm. HealthLoom no longer uses the sign-in and tries again each time you open it. To be sure, remove HealthLoom from your Google account's connections."
+
+    static let notAsked =
+        "The saved sign-in couldn't be changed, so Google may not have been told. Remove HealthLoom from your Google account's connections."
+
     private func perform(_ step: Step, work: () async throws -> String) async {
         states[step] = .running
         do {
@@ -222,6 +228,11 @@ final class WipeCoordinator {
         } catch let wipeError as WipeError {
             // Human retry guidance, never enum-debug (F5).
             states[step] = .failed(wipeError.stepDetail)
+        } catch GoogleAuthError.tokenStorageFailure {
+            states[step] = .failed(Self.notAsked)
+        } catch is GoogleAuthError {
+            // Only the Google step throws one. Its token is out of use here.
+            states[step] = .failed(Self.notRevoked)
         } catch let cloudError as CloudSyncError {
             // WP-103: the iCloud step in the same words, not the enum.
             states[step] = .failed(CloudSyncCopy.wipeStepDetail(for: cloudError))

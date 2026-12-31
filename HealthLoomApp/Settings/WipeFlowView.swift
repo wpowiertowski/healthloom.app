@@ -14,7 +14,6 @@
 import CoreModel
 import GoogleHealthClient
 import HealthKit
-import Secrets
 import SyncKit
 import SwiftData
 import SwiftUI
@@ -215,6 +214,13 @@ struct WipeFlowView: View {
                     .foregroundStyle(Theme.secondary)
                     .padding(.horizontal, Theme.Inset.screenGutter)
                     .padding(.top, 8)
+                if coordinator?.failedSteps.contains(.revokeGoogle) == true {
+                    Link("Your Google account's connections", destination: AppLinks.googleConnections)
+                        .font(Theme.font(Theme.Step.body, .medium, relativeTo: .subheadline))
+                        .frame(minHeight: 44)
+                        .padding(.horizontal, Theme.Inset.screenGutter)
+                        .accessibilityIdentifier("wipe.googleConnections")
+                }
             }
             Text("Restart HealthLoom now — the data store was removed while open.")
                 .font(Theme.font(Theme.Step.caption, .regular, relativeTo: .footnote))
@@ -247,24 +253,7 @@ struct WipeFlowView: View {
             revokeGoogle: {
                 try await authManager.revokeRefreshToken()
             },
-            // F6: continue-all per key (the coordinator preaches it;
-            // the loop practices it). First failure rethrown after the
-            // loop so one transient can't strand the rest.
-            deleteAllKeys: {
-                var firstError: (any Error)?
-                for key in SecretKey.allCases {
-                    do {
-                        try await keys.delete(key)
-                    } catch {
-                        if firstError == nil {
-                            firstError = error
-                        }
-                    }
-                }
-                if let firstError {
-                    throw firstError
-                }
-            },
+            deleteAllKeys: { try await SavedKeys.deleteAll(in: keys) },
             // N3: no copy loop — the deleter dict returns directly.
             deleteHealthKit: {
                 let types = try HealthKitSourceDeleter.wipeableTypes().map { $0 as HKObjectType }

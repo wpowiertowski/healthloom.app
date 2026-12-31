@@ -352,9 +352,7 @@ struct WipeCoordinatorTests {
                     return .revoked
                 },
                 deleteAllKeys: {
-                    for key in SecretKey.allCases {
-                        try await keys.delete(key)
-                    }
+                    try await SavedKeys.deleteAll(in: keys)
                 },
                 deleteHealthKit: {
                     hkCalls += 1

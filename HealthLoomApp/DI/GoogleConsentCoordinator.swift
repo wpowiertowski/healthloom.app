@@ -115,6 +115,8 @@ final class LiveGoogleConsentCoordinator: NSObject, GoogleConsentCoordinating {
         switch error {
         case .workspaceAccountUnsupported: return .workspaceUnsupported
         case .consentCancelled: return .cancelled
+        case .differentAccount:
+            return .failure("That's a different Google account. The data here is from the first one. To switch, use Disconnect & wipe in Settings, then connect the other account. During setup, choose Continue without Google to get there.")
         case .consentUnavailable: return .failure("Google's sign-in didn't open. Try again.")
         default: return .failure(error.description)
         }

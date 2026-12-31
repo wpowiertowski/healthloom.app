@@ -16,6 +16,10 @@ nonisolated public enum GoogleAuthError: Error, Sendable, Equatable, CustomStrin
     /// already been cleared.
     case workspaceAccountUnsupported
 
+    /// The account that signed in isn't the one the data here is from
+    /// (WP-178). Its grant was dropped, and the first one is untouched.
+    case differentAccount
+
     /// No refresh token is stored (never consented, or storage was wiped).
     case missingRefreshToken
 
@@ -24,7 +28,8 @@ nonisolated public enum GoogleAuthError: Error, Sendable, Equatable, CustomStrin
     case tokenExchangeFailed(status: Int)
 
     /// The revocation endpoint returned a non-200 (WP-35 disconnect).
-    /// Carries only the HTTP status — local state was still cleared.
+    /// Carries only the HTTP status. The token is out of use here all the same, and
+    /// is tried again (`finishPendingRevocation`).
     case revocationFailed(status: Int)
 
     /// The userinfo endpoint returned something other than a decodable 200.
@@ -56,6 +61,7 @@ nonisolated public enum GoogleAuthError: Error, Sendable, Equatable, CustomStrin
         switch self {
         case .reconsentRequired: return "GoogleAuthError.reconsentRequired"
         case .workspaceAccountUnsupported: return "GoogleAuthError.workspaceAccountUnsupported"
+        case .differentAccount: return "GoogleAuthError.differentAccount"
         case .missingRefreshToken: return "GoogleAuthError.missingRefreshToken"
         case .tokenExchangeFailed(let status): return "GoogleAuthError.tokenExchangeFailed(status: \(status))"
         case .revocationFailed(let status): return "GoogleAuthError.revocationFailed(status: \(status))"

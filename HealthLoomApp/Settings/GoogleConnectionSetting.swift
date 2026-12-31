@@ -20,7 +20,7 @@
 import Foundation
 
 struct GoogleConnectionSetting {
-    private static let skippedKey = "com.healthloom.settings.googleSkipped"
+    nonisolated private static let skippedKey = "com.healthloom.settings.googleSkipped"
 
     private let defaults: UserDefaults
 
@@ -31,6 +31,17 @@ struct GoogleConnectionSetting {
     /// Whether the user explicitly skipped Google connection during onboarding.
     var isSkipped: Bool {
         defaults.bool(forKey: Self.skippedKey)
+    }
+
+    /// `isSkipped` in the app's own settings, for code off the main actor.
+    nonisolated static var isSkippedNow: Bool {
+        UserDefaults.standard.bool(forKey: skippedKey)
+    }
+
+    /// WP-178: whether a stored sign-in may be used in the background. Only
+    /// for someone who set this install up and connected Google.
+    static func allowsBackgroundSync(defaults: UserDefaults = .standard) -> Bool {
+        OnboardingCompletion(defaults: defaults).isCompleted && !GoogleConnectionSetting(defaults: defaults).isSkipped
     }
 
     /// Records the explicit skip (onboarding only).

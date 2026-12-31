@@ -11016,3 +11016,23 @@ Settings has a Feedback section with two links (owner), above the export.
   the coach's instructions, the names of watches and apps, jumps, the insight's readiness score.
   For Claude it says that Anthropic may not train on it, as its commercial terms do (read
   2026-12-31).
+
+## WP-178 — Signing out of Google, all the way
+
+- **A sign-out Google hasn't confirmed is finished later.** The wipe took the token out of use
+  and then told Google; offline, nothing was left to tell it with, and a second wipe reported
+  success. The token now waits in a Keychain slot that only the revocation reads
+  (`finishPendingRevocation`, at every opening), and the wipe says so, with a link to the Google
+  account's connections. Connecting again drops it: revoking one of an account's tokens
+  ends them all.
+- **A fresh install starts without the last one's keys.** iOS keeps an app's Keychain when it is
+  deleted, so a reinstall, perhaps another person's, had the old Google sign-in, and the background sync
+  used it even if Google was skipped. `SavedKeys.clearLeftovers` deletes them, told by a mark that
+  goes with the app. An update of a set-up install only gets the mark.
+- **Background sync and the backfill** need onboarding done, and Google not skipped.
+- **Another Google account is refused** while the first one's data is here; its data would be
+  mixed in. The account's opaque ID is kept in the Keychain, from the next sign-in on.
+- **A grant that isn't kept is given back:** a work account's, or one made during a wipe. Not another
+  account's: that would end the connection its owner may have on a phone of their own.
+- **No earlier revocation is retried while the user is connecting;** it could end the new grant.
+- **The access token is no longer stored.** Nothing read it.

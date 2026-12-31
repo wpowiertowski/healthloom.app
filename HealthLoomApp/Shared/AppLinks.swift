@@ -13,6 +13,9 @@ enum AppLinks {
     static let privacyPolicy = URL(string: "https://healthloom.app/privacy/")!
     static let privacyPolicyTitle = "Privacy Policy"
 
+    /// Where a Google account lists, and removes, the apps connected to it.
+    static let googleConnections = URL(string: "https://myaccount.google.com/connections")!
+
     /// WP-166: the repository's two issue forms (`.github/ISSUE_TEMPLATE`).
     /// A form adds its own label, so an issue arrives as a bug or as a
     /// feature. A `labels` parameter in the link would be simpler, but GitHub

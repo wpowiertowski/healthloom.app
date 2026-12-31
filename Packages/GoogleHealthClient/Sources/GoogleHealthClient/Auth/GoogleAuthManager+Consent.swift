@@ -24,6 +24,22 @@ extension GoogleAuthManager {
         scopes: [GoogleDataType.Scope],
         presentationContextProvider: any ASWebAuthenticationPresentationContextProviding
     ) async throws(GoogleAuthError) {
+        // Before a new grant, which would end with the old one (WP-178).
+        await consentWillBegin()
+        do {
+            try await consent(scopes: scopes, presentationContextProvider: presentationContextProvider)
+        } catch {
+            await consentDidEnd()
+            throw error
+        }
+        await consentDidEnd()
+    }
+
+    @MainActor
+    private func consent(
+        scopes: [GoogleDataType.Scope],
+        presentationContextProvider: any ASWebAuthenticationPresentationContextProviding
+    ) async throws(GoogleAuthError) {
         let verifier = PKCE.generateCodeVerifier()
         let challenge = PKCE.codeChallenge(for: verifier)
         let state = PKCE.generateState()
