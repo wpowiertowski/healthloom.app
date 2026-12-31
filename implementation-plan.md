@@ -1522,6 +1522,11 @@ whole code base first (2026-12-31), then: "exclude backups and start on all the 
 - *WP-183:* a second review's list: what a workout tells the coach, goals only by the user's tap,
   outside names as data, a wipe that tries every file, lock-screen details per iPhone.
 
+#### WP-184 – WP-187 · Faster sync, import and tabs
+A review of the whole code for speed and reuse (2026-12-31) found no slow algorithm; the owner
+chose its first four points.
+- *WP-184:* Google's timestamps are read a thousand times faster, to the same bit.
+
 ### Open questions (decide before the affected WP)
 1. D18: glass capsule kept and made pose-aware, or system `TabView`? (WP-148)
 2. Runtimes: when to install, and when to bump the runner image. (WP-147, WP-155)

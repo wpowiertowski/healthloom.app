@@ -163,6 +163,21 @@ struct GoogleHealthRequestTests {
         #expect(Set(first).count == 2)
     }
 
+    // catches: a new way of reading times giving points already in Apple
+    // Health a new ID, and so a second copy (WP-184). These are the IDs as
+    // they have always been made; .002, .009 and .160 come out one lower with
+    // `Date.ISO8601FormatStyle`.
+    @Test(arguments: [
+        ("2026-07-01T08:00:00Z", 1_782_892_800_000), ("2026-07-01T10:00:00+02:00", 1_782_892_800_000),
+        ("2026-07-01T08:00:00.002Z", 1_782_892_800_002), ("2026-07-01T08:00:00.009Z", 1_782_892_800_009),
+        ("2026-07-01T08:00:00.160Z", 1_782_892_800_160), ("2026-07-01T08:00:00.123999Z", 1_782_892_800_123), ("2026-07-01T08:00:00.999Z", 1_782_892_800_999),
+    ])
+    func derivedIDsKeepTheirMilliseconds(time: String, milliseconds: Int) throws {
+        let body = Data(#"{"dataPoints":[{"heartRate":{"sampleTime":{"physicalTime":"\#(time)"},"beatsPerMinute":"58"}}]}"#.utf8)
+        let id = try TestClientFactory.inertClient().decodePage(body, type: .heartRate).points.first?.id
+        #expect(id == "\(GoogleDataType.heartRate.rawValue)/\(milliseconds)-\(milliseconds)")
+    }
+
     // catches: listed points (which do carry a source) losing the device name
     // the Activities view shows ("Fitbit Air").
     @Test func listedPointsKeepTheirSource() throws {

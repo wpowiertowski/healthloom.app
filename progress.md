@@ -11118,3 +11118,16 @@ from its list, with the owner's go-ahead:
   Health. On paired simulators the wipe's own call deleted all 21 of the watch's workouts and all
   4 routes: HealthKit files the watch app's data under the iPhone app. A real watch is still to be
   checked.
+
+## WP-184 — Reading Google's timestamps
+
+A day of heart rate is tens of thousands of timestamps, and `ISO8601DateFormatter` took 216 µs for
+each, 437 µs with a fraction. `ISO8601Formatting.utcDate` reads the shapes the API sends in 0.16 µs;
+any other string still goes to the formatters.
+
+- **The dates are the same to the last bit,** on purpose: point IDs are made from them. Apple's fast
+  replacement (`Date.ISO8601FormatStyle`) is one millisecond off for 1 in 9 timestamps with
+  milliseconds, and those points would be written to Apple Health a second time. A test pins the IDs.
+- Compared once with the formatters for every day from 1970 to 2100 and every millisecond of a
+  second. The suite keeps a short version: 40 s of formatters starved other suites.
+- The sleep decoder had its own copy of the two formatters; it uses the shared reader.
