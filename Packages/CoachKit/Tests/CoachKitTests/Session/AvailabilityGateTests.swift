@@ -188,10 +188,8 @@ struct AvailabilityGateTests {
         #expect(builds.received.map(\.configuration) == ["opus"])
         #expect(builds.received.map(\.instructions) == ["base"])
         #expect(builds.received.map(\.tools) == [["steps"]])
-        for tier in [ModelTier.privateCloudCompute, .gemini] {
-            let session = factory.makeSession(for: .oneShot, instructions: "base", tier: tier)
-            #expect((session as? UnwiredTierSession)?.tier == tier)
-        }
+        let session = factory.makeSession(for: .oneShot, instructions: "base", tier: .privateCloudCompute)
+        #expect((session as? UnwiredTierSession)?.tier == .privateCloudCompute)
         #expect(builds.received.count == 1)
     }
 

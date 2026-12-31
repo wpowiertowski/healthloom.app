@@ -50,7 +50,7 @@ struct KeychainStoreTests {
     @Test("delete is idempotent when nothing is stored")
     func deleteOnMissingKeyDoesNotThrow() async throws {
         let store = makeStore()
-        try await store.delete(.geminiAPIKey)
+        try await store.delete(.openAIAPIKey)
     }
 
     @Test("get on a key that was never set returns nil")
@@ -60,7 +60,7 @@ struct KeychainStoreTests {
         #expect(value == nil)
     }
 
-    @Test("full round-trip across all five keys, independently")
+    @Test("full round-trip across all keys, independently")
     func allKeysRoundTripIndependently() async throws {
         let store = makeStore()
         for key in SecretKey.allCases {
@@ -84,7 +84,6 @@ struct KeychainStoreTests {
         // Every provider.* key is gone.
         #expect(try await store.get(.claudeAPIKey) == nil)
         #expect(try await store.get(.openAIAPIKey) == nil)
-        #expect(try await store.get(.geminiAPIKey) == nil)
 
         // Both google.* keys are untouched.
         #expect(try await store.get(.googleRefreshToken) == "value-for-google.refreshToken")
@@ -105,7 +104,6 @@ struct KeychainStoreTests {
 
         #expect(try await store.get(.claudeAPIKey) == "value-for-provider.claude.apiKey")
         #expect(try await store.get(.openAIAPIKey) == "value-for-provider.openai.apiKey")
-        #expect(try await store.get(.geminiAPIKey) == "value-for-provider.gemini.apiKey")
     }
 
     @Test("prefix delete with a prefix matching nothing is a no-op")
@@ -121,7 +119,7 @@ struct KeychainStoreTests {
 struct SecretKeyNamespacingTests {
     @Test("every provider key's raw value starts with provider.")
     func providerKeysShareNamespace() {
-        let providerKeys: [SecretKey] = [.claudeAPIKey, .openAIAPIKey, .geminiAPIKey]
+        let providerKeys: [SecretKey] = [.claudeAPIKey, .openAIAPIKey]
         for key in providerKeys {
             #expect(key.rawValue.hasPrefix("provider."))
         }

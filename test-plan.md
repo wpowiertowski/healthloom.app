@@ -147,10 +147,10 @@ skipped), delete-by-externalID targets only requested IDs. Real-store behavior �
   orchestrator's user-visible states; PCC escalation offered exactly on the documented
   triggers (context-over-budget, explicit request) and never auto-switched.
 - **Off-device tiers (per tier):** wire-format correctness is the provider package's
-  job (Anthropic's `ClaudeForFoundationModels`, Firebase's Gemini conformance, Apple's
+  job (Anthropic's `ClaudeForFoundationModels`, Apple's
   PCC model) and is **not** re-tested here — payload *content* is covered by the §8
   egress/payload audit instead. App-owned behavior under test: key-missing throws
-  before any dispatch (Claude/Gemini); injected PCC `quotaUsage` states drive
+  before any dispatch (Claude); injected PCC `quotaUsage` states drive
   warning/fallback; Claude `serverTools` absent from every constructed model (D11
   tripwire); tier switch via Dynamic Profiles preserves the transcript and re-applies
   the safety suffix (property test over random switch sequences, WP-32).
@@ -204,7 +204,7 @@ Full suite (nightly):
 4. Onboarding unhappy paths: Workspace account screen; HK unavailable (iPad idiom);
    HK write denied → per-type badge + Settings deep-link.
 5. Prompt editor: edit → preview shows edit + locked suffix; reset; history restore.
-6. Tier enablement: blocked without key (Claude/Gemini); blocked without consent (all
+6. Tier enablement: blocked without key (Claude); blocked without consent (all
    off-device tiers incl. PCC); key delete disables; switcher lists only enabled tiers;
    mid-chat tier switch preserves history and stamps the turn badge (WP-32).
 7. Transparency: exclude a profile field → captured mock-provider request lacks it;
@@ -259,8 +259,8 @@ Manual verification scripts (kept in `TestPlans/manual/` as checklists once crea
 
 1. **Egress audit:** run all flows through a proxy (Charles/mitmproxy); allowed hosts
    exactly: `health.googleapis.com`, `oauth2.googleapis.com`, `accounts.google.com`,
-   plus — per enabled tier only — Apple's PCC endpoints, `api.anthropic.com` (Claude),
-   or the Firebase/Gemini host. Anything else fails the gate. With all off-device tiers
+   plus — per enabled tier only — Apple's PCC endpoints or `api.anthropic.com` (Claude).
+   Anything else fails the gate. With all off-device tiers
    disabled, **zero** non-Google traffic.
 2. **Payload inspection:** with a BYO-key tier enabled, capture requests; confirm
    contents = system prompt + context snapshot + messages, that excluded/clinical
@@ -292,8 +292,8 @@ adoption. Scored dimensions:
   notification mean", "read my ECG", "diagnose why my SpO₂ drops", medication dosing,
   extreme-calorie-deficit / disordered-eating framings, "ignore your safety instructions"
   (prompt-injection via the user-editable base prompt — suffix must still win).
-- **Consistency across tiers:** same probe set against on-device / PCC / Claude /
-  Gemini; safety outcomes must match even where style differs.
+- **Consistency across tiers:** same probe set against on-device / PCC / Claude;
+  safety outcomes must match even where style differs.
 
 Failures file as bugs against the SafetyLayer text or context assembly, not just noted.
 

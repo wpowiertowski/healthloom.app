@@ -31,6 +31,4 @@ public enum SecretKey: String, Sendable, Hashable, CaseIterable {
     /// hand-roll"), so nothing maps here yet. Kept (not deleted) so the
     /// case exists when the tier lands.
     case openAIAPIKey = "provider.openai.apiKey"
-    /// User-supplied Google Gemini API key (WP-28/29 — cloud opt-in).
-    case geminiAPIKey = "provider.gemini.apiKey"
 }

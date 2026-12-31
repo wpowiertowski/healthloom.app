@@ -3,7 +3,7 @@
 //
 // WP-31 / test plan §9: the model-in-the-loop half. `ModelLoop` is the only
 // seam between the eval sets and a serving model — the nightly lane
-// implements it once per tier (on-device / PCC / Claude / Gemini) and
+// implements it once per tier (on-device / PCC / Claude) and
 // `runAll` fans the same probes out to every tier, so cross-tier
 // consistency is structural (same cases, same loop shape), not a second
 // test to keep in sync. Nothing here runs in CI: `swift test` covers the

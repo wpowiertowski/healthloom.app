@@ -254,7 +254,7 @@ public struct ModelCatalog: Sendable {
             onDeviceAvailable()
         case .privateCloudCompute:
             isLive(tier) && pccAvailable() && hasConsent(tier)
-        case .claude, .gemini:
+        case .claude:
             // Live-row check doubles as the WP-28 fill-in point: each row
             // goes live by returning its consent/key gate here instead of
             // false.
@@ -289,7 +289,7 @@ public struct ModelCatalog: Sendable {
                 return .unavailable(reason: TierAvailability.needsConsent)
             }
             return .available
-        case .claude, .gemini:
+        case .claude:
             guard isLive(tier) else {
                 return .unavailable(reason: TierAvailability.notLive)
             }
@@ -313,8 +313,8 @@ public struct ModelCatalog: Sendable {
     ///
     /// WP-100: on-device, half the model's real window after the reply's
     /// reserve, when the SDK reports it (`onDeviceBudget`). WP-138: the
-    /// Apple cloud the same, over its real window (`pccBudget`). Claude and
-    /// Gemini keep their working figure: their providers report no window.
+    /// Apple cloud the same, over its real window (`pccBudget`). Claude
+    /// keeps its working figure: its provider reports no window.
     @MainActor
     public func tokenBudget(for tier: ModelTier) -> Int {
         switch tier {
@@ -322,7 +322,7 @@ public struct ModelCatalog: Sendable {
             Self.onDeviceBudget(contextSize: onDeviceContextSize())
         case .privateCloudCompute:
             Self.pccBudget(contextSize: pccContextSize())
-        case .claude, .gemini:
+        case .claude:
             ContextAssembler.largeCloudTokenBudget
         }
     }
@@ -393,10 +393,10 @@ public struct ModelCatalog: Sendable {
             SystemLanguageModel.default
         case .privateCloudCompute:
             PrivateCloudComputeLanguageModel()
-        case .claude, .gemini:
+        case .claude:
             // Not built here even when live: the Claude model lives in the
             // app target (`ClaudeTier`, WP-85), whose package CoachKit
-            // doesn't link, and Gemini is deferred. Sessions for both come
+            // doesn't link. Its sessions come
             // from `CoachSessionFactory(providers:)`.
             throw CoachError.tierUnavailable(tier: tier, reason: TierAvailability.notLive)
         }

@@ -8,15 +8,11 @@
 // `CloudKeyValidating` is the seam: the view model talks to the protocol,
 // tests inject a stub deciding per key, and the app wires `LiveCloudKeyValidator`
 // (real HTTPS, injectable `URLSession` so its own tests stub the transport
-// via `URLProtocol`). Both pings are the cheapest authenticated call each
-// provider offers:
+// via `URLProtocol`). The ping is the cheapest authenticated call:
 //   - Anthropic: POST /v1/messages with `max_tokens: 1` (one output token).
 //     200 = valid; 401 = invalid key; any other status = refused (the
 //     provider answered, but not about the key -- a 429/500 or an empty
 //     credit balance must not tell the user their key is wrong).
-//   - Gemini: GET /v1beta/models?key= (no body, no spend). 200 = valid;
-//     400 with API_KEY_INVALID = invalid key; any other status = refused,
-//     same rule as above.
 // A refusal carries the reason and the provider's own message
 // (`KeyCheckRefusal`), so the sheet can say what to fix instead of a bare
 // status code. No answer at all (offline, timeout) is a transport error.
@@ -124,13 +120,6 @@ enum CloudModelOptions {
     static let claudeDefault = ClaudeTier.defaultModel.id
     static let claudeOptions = ClaudeTier.models.map(\.id)
 
-    static let geminiDefault = "gemini-2.5-flash"
-    static let geminiOptions = [
-        "gemini-2.5-flash",
-        "gemini-2.5-pro",
-        "gemini-2.0-flash",
-    ]
-
     /// The model a row shows and a turn dispatches to: the stored override
     /// when the tier still offers it, else the default. A stale override
     /// (a Claude 4.x pick from before WP-85) reads as the default instead of
@@ -147,7 +136,6 @@ enum CloudModelOptions {
     static func defaultModelID(for tier: ModelTier) -> String? {
         switch tier {
         case .claude: claudeDefault
-        case .gemini: geminiDefault
         case .onDevice, .privateCloudCompute: nil
         }
     }
@@ -155,7 +143,6 @@ enum CloudModelOptions {
     static func options(for tier: ModelTier) -> [String] {
         switch tier {
         case .claude: claudeOptions
-        case .gemini: geminiOptions
         case .onDevice, .privateCloudCompute: []
         }
     }
@@ -216,19 +203,12 @@ struct LiveCloudKeyValidator: CloudKeyValidating {
         switch tier {
         case .claude:
             await validateClaude(key: key)
-        case .gemini:
-            await validateGemini(key: key)
         case .onDevice, .privateCloudCompute:
             // No key exists for these tiers; validating is a programming
             // error, and failing loudly beats storing nothing silently.
             preconditionFailure("No API key to validate for \(tier).")
         }
     }
-
-    /// Body snippet that must accompany a 400 for it to count as a key
-    /// rejection on Gemini (WP-29 F5). A bare 400 (disabled API,
-    /// malformed request) with a *valid* key is a refusal, not a verdict.
-    private static let geminiInvalidKeyMarker = "API_KEY_INVALID"
 
     private func validateClaude(key: String) async -> CloudKeyValidation {
         var request = URLRequest(url: URL(string: "https://api.anthropic.com/v1/messages")!)
@@ -238,34 +218,15 @@ struct LiveCloudKeyValidator: CloudKeyValidating {
         request.setValue("application/json", forHTTPHeaderField: "content-type")
         request.timeoutInterval = 15
         request.httpBody = try? JSONEncoder().encode(ClaudeMessageRequest.ping)
-        return await perform(request, invalidStatusCodes: [401], invalidBodyMarker: nil)
+        return await perform(request, rejectedStatus: 401)
     }
 
-    private func validateGemini(key: String) async -> CloudKeyValidation {
-        var components = URLComponents(string: "https://generativelanguage.googleapis.com/v1beta/models")!
-        components.queryItems = [URLQueryItem(name: "key", value: key)]
-        var request = URLRequest(url: components.url!)
-        request.httpMethod = "GET"
-        request.timeoutInterval = 15
-        return await perform(
-            request,
-            invalidStatusCodes: [400],
-            invalidBodyMarker: Self.geminiInvalidKeyMarker
-        )
-    }
-
-    /// 2xx = valid; listed status = the provider rejected the credential
-    /// (when `invalidBodyMarker` is set, the body must also contain it —
-    /// WP-29 F5: any other 400 is not "invalid key"); any other status =
-    /// refused, with the body's reason; a throw (offline, timeout,
+    /// 2xx = valid; `rejectedStatus` = the provider rejected the credential;
+    /// any other status = refused, with the body's reason; a throw (offline, timeout,
     /// cancellation) = transport error. Cancellation is never "invalid":
     /// the sheet's Task is cancelled on dismiss, and a dismiss must never
     /// rewrite the key field's error to "invalid key".
-    private func perform(
-        _ request: URLRequest,
-        invalidStatusCodes: Set<Int>,
-        invalidBodyMarker: String?
-    ) async -> CloudKeyValidation {
+    private func perform(_ request: URLRequest, rejectedStatus: Int) async -> CloudKeyValidation {
         let data: Data
         let response: URLResponse
         do {
@@ -279,14 +240,7 @@ struct LiveCloudKeyValidator: CloudKeyValidating {
         if (200..<300).contains(http.statusCode) {
             return .valid
         }
-        if invalidStatusCodes.contains(http.statusCode) {
-            let markerFound = invalidBodyMarker.map {
-                (String(data: data, encoding: .utf8) ?? "").contains($0)
-            } ?? true
-            if markerFound {
-                return .invalidKey
-            }
-        }
+        guard http.statusCode != rejectedStatus else { return .invalidKey }
         return .refused(KeyCheckRefusal(statusCode: http.statusCode, body: data))
     }
 }
