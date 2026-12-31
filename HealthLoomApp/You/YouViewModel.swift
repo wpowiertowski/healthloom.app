@@ -106,6 +106,7 @@ final class YouViewModel {
         do {
             try deps.store.setExcludedFromAI(excluded, forKey: key)
             load()
+            if excluded { takenBack() }
         } catch {
             errorMessage = "Couldn't update that field: \(error.localizedDescription)"
         }
@@ -124,9 +125,19 @@ final class YouViewModel {
         do {
             try deps.store.pinCorrection(displayText: trimmed, forKey: key)
             load()
+            takenBack()
         } catch {
             errorMessage = "Couldn't save the correction: \(error.localizedDescription)"
         }
+    }
+
+    static let startsOver = "Saved. The coach starts a new conversation with your next message, so it no longer knows what you took back. Your chat stays visible."
+
+    /// WP-177: the coach's conversation still holds what was just turned off,
+    /// corrected or cleared, and would send it again with every message.
+    private func takenBack() {
+        deps.factory.forget()
+        notice = isAIOn ? Self.startsOver : "Saved."
     }
 
     // MARK: - About you (WP-61)
@@ -135,15 +146,24 @@ final class YouViewModel {
     /// empty draft clears its entry. Confirms with a one-line notice.
     func saveAboutYou(_ drafts: [AboutYouField: String]) {
         errorMessage = nil
+        // Something the coach may have been told already, now gone or different.
+        var isTakenBack = false
         do {
             for field in AboutYouField.allCases {
                 let draft = (drafts[field] ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
                 guard draft != (aboutYou[field] ?? "") else { continue }
                 try deps.store.setAboutYou(draft, for: field)
+                if aboutYou[field] != nil { isTakenBack = true }
             }
             load()
+            guard !isTakenBack else {
+                takenBack()
+                return
+            }
             notice = isAIOn ? "Saved. The coach uses this from your next message." : "Saved."
         } catch {
+            // An entry before the one that failed may be gone already.
+            if isTakenBack { deps.factory.forget() }
             errorMessage = "Couldn't save: \(error.localizedDescription)"
         }
     }
@@ -185,7 +205,8 @@ final class YouViewModel {
                 context.delete(snapshot)
             }
             try context.save()
-            deps.factory.resetConversation()
+            // A reply still arriving would be saved after the erasing.
+            deps.factory.forget(discardingReply: true)
             notice = turns.count == 1 ? "1 message cleared." : "\(turns.count) messages cleared."
         } catch {
             errorMessage = "Couldn't erase chat history: \(error.localizedDescription)"

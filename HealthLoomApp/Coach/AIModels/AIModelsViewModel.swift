@@ -47,7 +47,9 @@ struct TierConsentCopy: Sendable, Equatable {
     /// (WP-108): those averages moved into the workout list's entry.
     /// 5 (WP-156): the run goals joined the list. 6 (WP-158): the
     /// exercises and sets of strength sessions did. 7 (WP-164): speed did.
-    static let version = 7
+    /// 8 (WP-177): Google Health, the prompt, the names of watches and apps,
+    /// jumps, and the morning insight's readiness score.
+    static let version = 8
 
     /// What a cloud tier receives, for every cloud tier: messages; the
     /// coach profile -- what the user entered and the summaries
@@ -57,12 +59,16 @@ struct TierConsentCopy: Sendable, Equatable {
     /// English whatever the device's language, like the rest of the copy.
     static let offDeviceData: String = {
         let profile = KnowledgeStore.profileDataSent
-        return "Your messages; your coach profile — what you've entered and summaries of your recent "
+        return "Your messages; the coach's instructions, with your changes; your coach profile — what you've entered and summaries of your recent "
             + englishList(profile.filter { !$0.optIn }.map(\.data))
             + " (how many " + englishList(profile.filter(\.optIn).map(\.data)) + " you have, only if you include them)"
-            + "; and the Apple Health data the coach looks up to answer you: "
-            + englishList(CoachTools.healthDataSent.map(\.data)) + "."
+            + "; and the health data from Apple Health and Google Health the coach looks up to answer you: "
+            + englishList(CoachTools.healthDataSent.map(\.data))
+            + ". Workouts carry the name of the watch or app that recorded them."
     }()
+
+    /// Beside `offDeviceData`: the morning insight goes only to Apple's cloud.
+    static let insightData = " For a morning insight from Apple cloud, if you turn that on: your coach profile and your readiness score."
 
     private static func englishList(_ items: [String]) -> String {
         items.formatted(.list(type: .and).locale(Locale(identifier: "en")))
@@ -75,7 +81,7 @@ struct TierConsentCopy: Sendable, Equatable {
         case .privateCloudCompute:
             TierConsentCopy(
                 destination: "Apple Private Cloud Compute",
-                dataLeaves: offDeviceData,
+                dataLeaves: offDeviceData + insightData,
                 privacy: "Apple does not store your requests and does not use them for training.",
                 forgetNote: "Withdrawing consent stops future use. Turns already sent can't be recalled."
             )
@@ -83,7 +89,7 @@ struct TierConsentCopy: Sendable, Equatable {
             TierConsentCopy(
                 destination: "Anthropic's API (your key)",
                 dataLeaves: offDeviceData,
-                privacy: "Anthropic's commercial terms apply to what you send.",
+                privacy: "Anthropic's commercial terms apply to what you send. They don't allow Anthropic to train its models on it.",
                 forgetNote: "Deleting your key or withdrawing consent stops future use. Turns already sent can't be recalled."
             )
         case .gemini:
@@ -205,6 +211,9 @@ final class AIModelsViewModel {
         var gates: CloudGateCache
         var keys: any CloudKeyStoring
         var validator: any CloudKeyValidating
+        /// The coach's conversations: they hold the key they were built with
+        /// and everything they were told.
+        var factory: CoachSessionFactory
         var onAITurnedOn: @MainActor () -> Void = {}
     }
 
@@ -345,6 +354,7 @@ final class AIModelsViewModel {
             cachedQuota = deps.catalog.pccQuota()
             deps.onAITurnedOn()
         } else {
+            deps.factory.stopReply()
             dismissSheet()
             pendingOffer = nil
         }
@@ -360,6 +370,7 @@ final class AIModelsViewModel {
     func setTurnedOn(_ turnedOn: Bool, for tier: ModelTier) {
         guard turnedOn else {
             deps.settings.setTurnedOn(false, for: tier)
+            deps.factory.stopReply(on: tier)
             if pendingOffer == tier { pendingOffer = nil }
             return
         }
@@ -433,6 +444,7 @@ final class AIModelsViewModel {
     func withdrawConsent(for tier: ModelTier) {
         deps.settings.withdrawConsent(for: tier)
         deps.gates.setConsent(false, for: tier)
+        deps.factory.forget(for: tier)
     }
 
     // MARK: - Key entry
@@ -472,6 +484,8 @@ final class AIModelsViewModel {
                 keyError = "Couldn't store the key: \(error.localizedDescription)"
                 return
             }
+            // A conversation built with another key would go on using it.
+            deps.factory.forget(for: tier)
             deps.gates.setKeyPresent(true, for: tier)
             keyPresence[tier] = true
             sheet = nil
@@ -499,6 +513,7 @@ final class AIModelsViewModel {
             bannerMessage = "Couldn't delete the key: \(error.localizedDescription)"
             return
         }
+        deps.factory.forget(for: tier)
         deps.gates.setKeyPresent(false, for: tier)
         keyPresence[tier] = false
     }

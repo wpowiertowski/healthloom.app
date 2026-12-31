@@ -114,6 +114,17 @@ struct AvailabilityGateTests {
         factory.resetConversation(for: .onDevice)
         #expect(factory.makeSession(for: .conversation, instructions: "edited", tier: .onDevice) !== onDevice)
         #expect(factory.makeSession(for: .conversation, instructions: "edited", tier: .privateCloudCompute) === pcc)
+        // WP-177: forgetting drops the same, and stops the reply first.
+        var stops: [(ModelTier?, Bool)] = []
+        factory.onStopReply { stops.append(($0, $1)) }
+        let kept = factory.makeSession(for: .conversation, instructions: "edited", tier: .onDevice)
+        factory.forget(for: .privateCloudCompute)
+        #expect(factory.makeSession(for: .conversation, instructions: "edited", tier: .privateCloudCompute) !== pcc)
+        #expect(factory.makeSession(for: .conversation, instructions: "edited", tier: .onDevice) === kept)
+        factory.forget(discardingReply: true)
+        #expect(factory.makeSession(for: .conversation, instructions: "edited", tier: .onDevice) !== kept)
+        #expect(stops.map(\.0) == [.privateCloudCompute, nil])
+        #expect(stops.map(\.1) == [false, true])
         // Same tool names, different caller IDs: distinct configurations of
         // one tool type must not collide on names alone.
         let sevenDay = factory.makeSession(

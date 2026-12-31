@@ -403,6 +403,7 @@ struct MorningInsightRunnerTests {
         tier: TierScript? = nil,
         inputs: ReadinessInputs? = nil,
         readInputs: (() async -> ReadinessInputs)? = nil,
+        sharedWithAI: @escaping (ReadinessInputs) throws -> ReadinessInputs? = { _ in nil },
         factory: CoachSessionFactory? = nil,
         catalog: ModelCatalog = MorningInsightRunnerTests.testCatalog(),
         now: Date
@@ -429,6 +430,7 @@ struct MorningInsightRunnerTests {
             // tests wanting signals pass them explicitly; a gated
             // closure parks the run mid-flight for overlap tests.
             readInputs: readInputs ?? { await MainActor.run { inputs ?? ReadinessInputs() } },
+            sharedWithAI: sharedWithAI,
             now: { now },
             calendar: .current
         ))
@@ -916,6 +918,39 @@ struct MorningInsightRunnerTests {
         await second.value
         #expect(readEntries == 1)
         #expect(notifier.scheduled.count == 1)
+    }
+
+    // catches (WP-177): the score made from what the user keeps from AI in the
+    // prompt, its trend against such scores, or the phone's own history
+    // changed by the choice.
+    @Test("the insight's score leaves out what is kept from AI") func scoreWithoutKeptSignals() async throws {
+        func run(_ shared: @escaping (ReadinessInputs) -> ReadinessInputs?) async throws -> (MorningInsightRunner.Outcome, String?, [Int]) {
+            let container = try CoreModel.makeContainer(inMemory: true)
+            try seedSync(container: container, at: try #require(Self.at("2026-09-08 06:00")))
+            let ephemeral = try Self.makeDefaults()
+            let now = try #require(Self.at("2026-09-08 08:00"))
+            let history = ReadinessScoreHistory(defaults: ephemeral.defaults)
+            history.record(score: 50, today: now - 86_400)
+            let session = ScriptedInsightSession(Self.scriptedInsight())
+            let (runner, _) = makeRunner(
+                container: container, defaults: ephemeral.defaults, enabled: true, notifier: StubInsightNotifier(status: .authorized),
+                inputs: Self.signalInputs(), sharedWithAI: shared, factory: CoachSessionFactory(build: { _, _, _ in session }), now: now
+            )
+            return (await runner.runIfDue(), session.generated.first, history.recentScores(today: now + 86_400))
+        }
+        let (_, whole, scores) = try await run { _ in nil }
+        #expect(whole?.contains("based on 3 of 4 signals") == true)
+        #expect(whole?.contains("vs recent average") == true)
+        let (_, part, samePartScores) = try await run { var inputs = $0; inputs.hrvRatio = nil; return inputs }
+        #expect(part?.contains("(based on 2 of 4 signals)") == true)
+        #expect(samePartScores == scores)
+        // The kept signal has no reading today: the same score, no trend.
+        let (_, trendless, _) = try await run { $0 }
+        #expect(trendless?.contains("based on 3 of 4 signals") == true)
+        #expect(trendless?.contains("vs recent average") == false)
+        let (outcome, none, _) = try await run { _ in ReadinessInputs() }
+        #expect(outcome == .skipped(.noSignals))
+        #expect(none == nil)
     }
 
     // catches (WP-176): an insight saved and posted after AI was turned off

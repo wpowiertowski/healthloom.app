@@ -242,4 +242,29 @@ public final class CoachSessionFactory: Sendable {
     public func resetConversation(for tier: ModelTier) {
         cachedConversations.removeValue(forKey: tier)
     }
+
+    // MARK: - Taking something back (WP-177)
+
+    /// How the chat stops a reply in progress; nil without a chat.
+    private var stopHandler: (@MainActor (ModelTier?, Bool) -> Void)?
+
+    /// The chat says how to stop its reply: on one tier or, with nil, on
+    /// any, and whether to drop what has arrived of it.
+    public func onStopReply(_ handler: @escaping @MainActor (_ tier: ModelTier?, _ discarding: Bool) -> Void) {
+        stopHandler = handler
+    }
+
+    /// Ends a reply in progress, and with it the lookups it would still send.
+    public func stopReply(on tier: ModelTier? = nil, discarding: Bool = false) {
+        stopHandler?(tier, discarding)
+    }
+
+    /// The user took something from the coach: a fact, a key, consent. A
+    /// conversation keeps all it was told and sends it again with every
+    /// message, so the reply stops and the next message starts a new one.
+    /// Nil means every tier. The visible chat isn't touched.
+    public func forget(for tier: ModelTier? = nil, discardingReply: Bool = false) {
+        stopReply(on: tier, discarding: discardingReply)
+        if let tier { resetConversation(for: tier) } else { resetConversation() }
+    }
 }

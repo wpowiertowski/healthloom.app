@@ -52,7 +52,7 @@ public enum CoachTools {
         ]
     }
 
-    /// WP-93: the Apple Health data each tool puts into a reply, keyed by
+    /// WP-93: the health data each tool puts into a reply, keyed by
     /// tool name, in `all()`'s order -- THE list the cloud-AI consent sheet
     /// names, so it can't understate what a cloud provider receives (App
     /// Store Guideline 5.1.2(i)). A test pins one entry per tool in `all()`.
@@ -60,7 +60,7 @@ public enum CoachTools {
         ("getSteps", "daily steps"),
         ("getRecentSleep", "sleep times and stages"),
         ("getWorkouts", "your workout list, with exercises and sets (for one type of workout, each one's measurement averages such as heart rate, pace and cadence)"),
-        ("getWorkoutDetail", "workout details such as heart rate, pace, speed, distance, exercises and sets"),
+        ("getWorkoutDetail", "workout details such as heart rate, pace, speed, distance, jumps, exercises and sets"),
         ("getVitals", "resting heart rate and heart rate variability"),
         ("runGoals", "the run goals you set with the coach"),
     ]

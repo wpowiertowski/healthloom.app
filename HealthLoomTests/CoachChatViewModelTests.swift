@@ -34,10 +34,12 @@ extension CoachWorkoutQueries {
 @MainActor
 final class CoachChatFixture {
     let viewModel: CoachChatViewModel
+    let factory: CoachSessionFactory
     private let ephemeral: EphemeralDefaults
 
-    init(viewModel: CoachChatViewModel, ephemeral: EphemeralDefaults) {
+    init(viewModel: CoachChatViewModel, factory: CoachSessionFactory, ephemeral: EphemeralDefaults) {
         self.viewModel = viewModel
+        self.factory = factory
         self.ephemeral = ephemeral
     }
 }
@@ -72,12 +74,13 @@ private func makeCoachViewModel(
         modelContainer: container,
         healthReadStore: EmptyReadStore()
     )
+    let factory = CoachSessionFactory(build: { _, _, _ in session })
     let viewModel = CoachChatViewModel(deps: CoachChatViewModel.Dependencies(
         container: container,
         store: store,
         prompts: PromptManager(modelContainer: container),
         assembler: ContextAssembler(modelContainer: container),
-        factory: CoachSessionFactory(build: { _, _, _ in session }),
+        factory: factory,
         wiredTiers: claudeEnabled ? [.onDevice, .claude] : [.onDevice],
         availability: FixedCoachAvailabilityChecker(availability: availability),
         tierSettings: settings,
@@ -91,7 +94,7 @@ private func makeCoachViewModel(
         runGoals: runGoals,
         units: { units }
     ))
-    return CoachChatFixture(viewModel: viewModel, ephemeral: ephemeral)
+    return CoachChatFixture(viewModel: viewModel, factory: factory, ephemeral: ephemeral)
 }
 @MainActor
 @Suite("CoachChatViewModel")
@@ -240,6 +243,67 @@ struct CoachChatViewModelTests {
         #expect(!reply.isEmpty)
         #expect(reply != "one two three four.")
         #expect(viewModel.errorMessage == nil)
+    }
+
+    // catches (WP-177): a reply going on, with its lookups, after the user
+    // took something back; one on another tier stopped with it; or what had
+    // arrived saved into a chat that was just erased.
+    @Test("taking something back stops the reply", arguments: [false, true])
+    func forgettingStopsTheReply(discarding: Bool) async throws {
+        let container = try CoreModel.makeContainer(inMemory: true)
+        let coachFixture = try makeCoachViewModel(
+            session: TestCoachSession(chunks: ["one ", "two ", "three ", "four."], chunkDelay: .milliseconds(200)), container: container
+        )
+        let viewModel = coachFixture.viewModel
+        #expect(viewModel.send("hi") == true)
+        try await waitForCondition({ !viewModel.draft.isEmpty })
+        coachFixture.factory.forget(for: .claude, discardingReply: true)
+        #expect(viewModel.isResponding)
+        coachFixture.factory.forget(discardingReply: discarding)
+        try await waitForCondition({ !viewModel.isResponding })
+        let replies = try ModelContext(container).fetch(FetchDescriptor<ChatTurn>()).filter { $0.role == "assistant" }
+        #expect(replies.count == (discarding ? 0 : 1))
+        #expect(replies.first?.content != "one two three four.")
+        #expect(viewModel.errorMessage == nil)
+        // The next one is a new reply, saved as ever.
+        #expect(viewModel.send("again") == true)
+        try await waitForCondition({ !viewModel.isResponding })
+        #expect(viewModel.turns.last?.content == "one two three four.")
+    }
+
+    /// Stopped while the conversation is measured, the last wait before the
+    /// request.
+    private final class StoppedSession: CoachSession {
+        private(set) var streams = 0
+        var isResponding: Bool { false }
+        func prewarm() {}
+        func contextFit(adding prompt: String) async -> ContextFit? {
+            withUnsafeCurrentTask { $0?.cancel() }
+            return nil
+        }
+        func servedModelID() async -> String? { nil }
+        func respond(to prompt: String) async throws -> String { "" }
+        func respond<Content: Generable>(to prompt: String, generating type: Content.Type) async throws -> Content {
+            throw CancellationError()
+        }
+        func stream(to prompt: String) -> AsyncThrowingStream<String, Error> {
+            streams += 1
+            return AsyncThrowingStream { $0.finish() }
+        }
+    }
+
+    // catches (WP-177): a reply stopped before its request still sent, or an
+    // error shown for what the user did.
+    @Test("a reply stopped before it is sent isn't sent, without an error")
+    func stoppedBeforeSending() async throws {
+        let session = StoppedSession()
+        let coachFixture = try makeCoachViewModel(session: session)
+        let viewModel = coachFixture.viewModel
+        #expect(viewModel.send("hi") == true)
+        try await waitForCondition({ !viewModel.isResponding })
+        #expect(session.streams == 0)
+        #expect(viewModel.errorMessage == nil)
+        #expect(viewModel.turns.count == 1)
     }
 
     @Test("send reports queuing failures without queueing")

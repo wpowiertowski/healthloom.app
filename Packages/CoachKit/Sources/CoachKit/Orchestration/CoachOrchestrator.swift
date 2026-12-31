@@ -141,6 +141,7 @@ public final class CoachOrchestrator: Sendable {
         // WP-138: the budget's inputs are read first, so no wait falls
         // between the route's consent/quota checks and the request.
         await catalog.prepareBudget(for: tier)
+        try Self.throwIfStopped()
         let route = try quotaRoute(for: tier)
         let turn = try await runTurn(
             to: message,
@@ -194,6 +195,7 @@ public final class CoachOrchestrator: Sendable {
     ) async throws(CoachError) -> StreamTurn {
         // WP-138: as `respond` -- read the budget's inputs before the route.
         await catalog.prepareBudget(for: tier)
+        try Self.throwIfStopped()
         let route = try quotaRoute(for: tier)
         let planned = try await prepareTurn(
             to: message,
@@ -231,6 +233,14 @@ public final class CoachOrchestrator: Sendable {
                 servedModelID: { await session.servedModelID() }
             )
         }
+    }
+
+    /// After each wait before a request: the turn may have been stopped
+    /// meanwhile, by the user or by something taken back (WP-177). Then
+    /// nothing more is put together or sent. The caller, whose task is
+    /// cancelled, shows no error.
+    private static func throwIfStopped() throws(CoachError) {
+        if Task.isCancelled { throw .underlying("Stopped.") }
     }
 
     /// Quota pre-dispatch shared by `respond` and `stream` (round-7
@@ -415,6 +425,7 @@ public final class CoachOrchestrator: Sendable {
             }
             return .offer(reason: .conversationFull, snapshotID: assembled.snapshotID)
         }
+        try Self.throwIfStopped()
         return .ready(instructions: instructions, assembled: assembled, session: session, prompt: prompt, context: context)
     }
 

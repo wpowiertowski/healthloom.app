@@ -122,6 +122,11 @@ final class CoachChatViewModel {
     /// never letting a live model object outlive a throwaway context.
     private let viewContext: ModelContext
     private var streamTask: Task<Void, Never>?
+    /// The tier the reply in progress was asked of; nil with none.
+    private var replyingTier: ModelTier?
+    /// The chat was erased while a reply arrived: what there is of it isn't
+    /// saved.
+    private var isReplyDiscarded = false
     private var warmupTask: Task<Void, Never>?
     private var lastWarmupRefreshAt: Date?
 
@@ -269,6 +274,11 @@ final class CoachChatViewModel {
             ),
             catalog: deps.tierCatalog
         )
+        deps.factory.onStopReply { [weak self] tier, discarding in
+            guard let self, let replyingTier, tier == nil || tier == replyingTier else { return }
+            isReplyDiscarded = isReplyDiscarded || discarding
+            stop()
+        }
     }
 
     /// History load + availability check + warm-up (prewarm + throttled
@@ -387,11 +397,14 @@ final class CoachChatViewModel {
         // handle so `stop()` never touches warm-up either.
         warmupTask?.cancel()
         isResponding = true
+        replyingTier = servingTier
+        isReplyDiscarded = false
         draft = ""
         turnToolCalls = []
         streamTask = Task {
             defer {
                 isResponding = false
+                replyingTier = nil
                 toolActivity = []
             }
             // Live re-check (round-2 #4): the sync guard above ran on the
@@ -403,6 +416,8 @@ final class CoachChatViewModel {
                 errorMessage = "The coach isn't available right now. Try again later."
                 return
             }
+            // Stopped before anything was sent: send nothing.
+            guard !Task.isCancelled else { return }
             do {
                 // Round-7 item 13: the turn runs through the
                 // orchestrator — quota fallback, escalation offers, and
@@ -427,6 +442,7 @@ final class CoachChatViewModel {
                         provider: servingTier.rawValue,
                         contextSnapshotID: snapshotID
                     )
+                    guard !isReplyDiscarded else { break }
                     do {
                         try persist(offer)
                         turns.append(offer)
@@ -453,7 +469,7 @@ final class CoachChatViewModel {
                     } catch {
                         streamError = error
                     }
-                    if !draft.isEmpty {
+                    if !draft.isEmpty, !isReplyDiscarded {
                         // WP-87: the model the provider reported, read only
                         // for a reply that streamed to the end — after a
                         // failure or a stop, the session's latest response
@@ -485,8 +501,11 @@ final class CoachChatViewModel {
                     }
                 }
             } catch {
-                logLookups(ofFailedTurnWith: error)
-                report(error, on: servingTier)
+                // Stopped before it was sent: what the user did, not an error.
+                if !Task.isCancelled {
+                    logLookups(ofFailedTurnWith: error)
+                    report(error, on: servingTier)
+                }
             }
             draft = ""
         }

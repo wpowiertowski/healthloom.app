@@ -52,7 +52,8 @@ struct AIModelsSheetRaceTests {
             settings: settings,
             gates: gates,
             keys: InMemoryCloudKeyStore(),
-            validator: StubCloudKeyValidator(result: .valid)
+            validator: StubCloudKeyValidator(result: .valid),
+            factory: CoachSessionFactory(build: { _, _, _ in TestCoachSession() })
         ))
     }
 
