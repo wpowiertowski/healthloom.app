@@ -10967,4 +10967,13 @@ Settings has a Feedback section with two links (owner), above the export.
   the owner's Ultra 2. The jumps are the same at 100; at 25 one is missed.
 - **On the watch** the last and the highest jump take the place of the average speed and heart
   rate (owner), and the figures moved up into the empty strip under the title.
-- **Before release:** the privacy policy says motion is used only during runs.
+- **The privacy policy** covers it: motion is used "for some workouts, such as running". Naming
+  kiting and jumps there is optional.
+
+## WP-175 — Pause with the watch's buttons
+
+- **Pressing the Digital Crown and the side button together** pauses and resumes any workout.
+  The system doesn't do it for an app: it sends the session a request (`pauseOrResumeRequest`),
+  which nothing answered until now. The notes and a test comment took it for granted.
+- **A press after End does nothing:** the workout is waiting to be saved or discarded.
+- **To check on a watch:** the simulator can't press both. Also with Water Lock on.

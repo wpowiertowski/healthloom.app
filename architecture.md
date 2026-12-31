@@ -584,8 +584,9 @@ a run) goes over WatchConnectivity (WP-156).
   has no test bundle, and CI needs no watch simulator: the watchOS SDK in Xcode is enough
   to build it (checked with the runtime removed).
 - **The system's report is the truth.** A tap only asks. The clock pauses, resumes and
-  stops on the session's own report and date, because the wearer can pause with the
-  watch's buttons and the system can end a workout. No way of ending loses a workout: one
+  stops on the session's own report and date, because the system can
+  end a workout. The watch's two buttons, pressed together, only ask as well: the system passes
+  the press on, and the app pauses or resumes (WP-175). No way of ending loses a workout: one
   the system ends is saved.
 - **Permissions are asked once, when the app first opens (WP-169):** Apple Health, then location,
   then motion. The system keeps the answers. The two apps share their Apple Health answers, so

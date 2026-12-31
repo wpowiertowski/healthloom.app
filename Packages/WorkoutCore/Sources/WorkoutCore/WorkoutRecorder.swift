@@ -2,8 +2,8 @@
 //
 // The seam to HealthKit, GPS and the motion sensors (AGENTS.md §2: seams at I/O boundaries only). One
 // recorder records one workout. It reports what the system says happened;
-// `WorkoutModel` never assumes a request took effect, because the wearer can
-// also pause with the watch's buttons and the system can stop a workout.
+// `WorkoutModel` never assumes a request took effect, because the system can
+// also stop a workout.
 
 import CoreModel
 import Foundation
@@ -28,6 +28,9 @@ nonisolated public enum WorkoutEvent: Equatable, Sendable {
     /// The workout started or resumed.
     case running(at: Date)
     case paused(at: Date)
+    /// The wearer pressed the watch's two buttons together. The system leaves
+    /// it to the app to pause or resume.
+    case pauseOrResumeRequested
     case reading(WorkoutReading, at: Date)
     /// The workout is over, whoever ended it.
     case stopped(at: Date)

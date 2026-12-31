@@ -208,6 +208,8 @@ public final class WorkoutModel {
         case (.paused(let date), .active(var live)):
             live.pause(at: date)
             phase = .active(live)
+        case (.pauseOrResumeRequested, .active(let live)):
+            live.clock.isPaused ? resume() : pause()
         case (.reading(let reading, let date), .active(var live)):
             live.take(reading, at: date)
             phase = .active(live)
