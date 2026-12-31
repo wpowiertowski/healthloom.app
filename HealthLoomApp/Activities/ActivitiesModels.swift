@@ -135,6 +135,8 @@ struct WorkoutSummary: Identifiable, Hashable {
     var strengthSets: StrengthSets? = nil
     /// WP-164: metres per second, from the watch's GPS.
     var topSpeed: Double? = nil
+    /// WP-174: a kite session's jumps, counted on the watch.
+    var kiteJumps: KiteJumps? = nil
     /// HealthKit's type is `.walking` (WP-113's short-walk rule). No
     /// default: a construction site that forgot it would silently turn the
     /// rule off (review F4).
@@ -255,6 +257,8 @@ struct ActivityEntry: Identifiable, Hashable {
     var strengthSets: StrengthSets? = nil
     /// WP-164: metres per second, from the watch's GPS.
     var topSpeed: Double? = nil
+    /// WP-174: a kite session's jumps, counted on the watch.
+    var kiteJumps: KiteJumps? = nil
     /// WP-168: every Google session that is a copy of this activity
     /// (`RemovedActivities.isCopy`): removing it removes them all. One that
     /// recorded more is folded under it, but isn't among them.
@@ -308,6 +312,11 @@ extension ActivityEntry {
         if let topSpeed {
             figures.append(ActivityFigure(label: "Top speed", value: ActivityFormat.speed(topSpeed, units: units)))
         }
+        if let kiteJumps {
+            figures.append(ActivityFigure(label: "Jumps", value: "\(kiteJumps.count)"))
+            figures.append(ActivityFigure(label: "Highest jump", value: ActivityFormat.jumpHeight(kiteJumps.highest, units: units)))
+            figures.append(ActivityFigure(label: "Longest in the air", value: ActivityFormat.airTime(kiteJumps.longestAirTime)))
+        }
         if let strengthSets {
             figures.append(ActivityFigure(label: "Exercises", value: strengthSets.summary))
         }
@@ -356,6 +365,21 @@ enum ActivityFormat {
     static func speed(_ metersPerSecond: Double, units: UnitPreferences, locale: Locale = .current) -> String {
         let value = metersPerSecond * 3600 / units.distance.meters
         return "\(value.formatted(.number.precision(.fractionLength(1)).locale(locale))) \(units.distance.speedSymbol)"
+    }
+
+    /// "4.1 m", "13 ft".
+    static func jumpHeight(_ meters: Double, units: UnitPreferences, locale: Locale = .current) -> String {
+        "\(units.distance.jump(meters: meters, locale: locale)) \(units.distance.climbSymbol)"
+    }
+
+    /// "22 m", "72 ft": to a whole one, which is more than GPS knows.
+    static func jumpDistance(_ meters: Double, units: UnitPreferences, locale: Locale = .current) -> String {
+        "\(units.distance.jump(meters: meters, locale: locale, fractionDigits: 0)) \(units.distance.climbSymbol)"
+    }
+
+    /// "3.5 s".
+    static func airTime(_ seconds: TimeInterval, locale: Locale = .current) -> String {
+        "\(seconds.formatted(.number.precision(.fractionLength(1)).locale(locale))) s"
     }
 
     /// "412 kcal", "1,724 kJ".
@@ -506,6 +530,7 @@ enum ActivityConsolidator {
                 runGoals: workout.runGoals,
                 strengthSets: workout.strengthSets,
                 topSpeed: workout.topSpeed,
+                kiteJumps: workout.kiteJumps,
                 sessionIDs: Set((byWorkout[workout.uuid] ?? []).filter {
                     RemovedActivities.isCopy(sessionFrom: $0.start, to: $0.end, ofWorkoutFrom: workout.start, to: workout.end)
                 }.map(\.externalID))

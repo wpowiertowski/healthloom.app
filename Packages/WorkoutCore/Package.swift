@@ -30,6 +30,7 @@ let package = Package(
         .testTarget(
             name: "WorkoutCoreTests",
             dependencies: ["WorkoutCore", "CoreModel"],
+            resources: [.copy("Recordings")],
             swiftSettings: [
                 .defaultIsolation(MainActor.self),
                 .enableUpcomingFeature("NonisolatedNonsendingByDefault"),

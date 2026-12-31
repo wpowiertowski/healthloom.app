@@ -90,6 +90,23 @@ struct CoachWorkoutTextTests {
         #expect(Self.detail(entry, []).contains("Top speed 36.0 km/h"))
     }
 
+    // catches (WP-174): the jumps missing from what the tab shows and the
+    // coach reads, in metres for someone who uses miles, or claimed for a
+    // session without any.
+    @Test func aKiteSessionNamesItsJumps() {
+        var entry = Self.entry("a", "Kite / Foil")
+        #expect(!entry.figures(units: .metric).contains { $0.label == "Jumps" })
+        entry.kiteJumps = KiteJumps([
+            KiteJump(start: 485.7, height: 4.1, airTime: 4.4, distance: 22), KiteJump(start: 900, height: 5.56, airTime: 3.5, distance: nil),
+        ])
+        #expect(entry.figures(units: .metric).suffix(3) == [
+            ActivityFigure(label: "Jumps", value: "2"), ActivityFigure(label: "Highest jump", value: "5.6 m"),
+            ActivityFigure(label: "Longest in the air", value: "4.4 s"),
+        ])
+        #expect(entry.figures(units: .imperial).contains(ActivityFigure(label: "Highest jump", value: "18 ft")))
+        #expect(Self.detail(entry, []).contains("Highest jump 5.6 m"))
+    }
+
     // catches (WP-156): the coach unable to say how a run went against its
     // goals, or naming goals for a run that had none.
     @Test func aRunNamesTheGoalsItWasRunAgainst() {

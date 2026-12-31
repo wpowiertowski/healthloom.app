@@ -415,16 +415,23 @@ private struct SwimFigures: View {
 
 /// Kite and foil surfing (WP-164). Time and distance are the prominent ones
 /// (owner), each on a line of its own, without a label: neither can be taken
-/// for anything else. They shrink before any other figure goes.
+/// for anything else. The last and the highest jump (WP-174) are as large as the speed,
+/// to be read at a glance after a landing. Time and distance shrink before any other figure
+/// goes; the last row goes only on the smallest watches.
 private struct KiteFigures: View {
     let live: LiveWorkout
     let date: Date
 
-    /// Between `Theme.Step.hero` and `.display`, which is too tall for two
-    /// lines: the largest that leaves room for the rest on an Ultra 2, and on
-    /// a 42 mm watch.
-    private static let largest: CGFloat = 38
-    private static let large: CGFloat = 33
+    /// The largest that leaves room for the rest on an Ultra 2.
+    private static let largest: CGFloat = 31
+    private static let large: CGFloat = 28
+    private static let least: CGFloat = 24
+    /// Part of the empty strip under the title, which the line of large
+    /// digits makes taller (owner).
+    private static let raisedBy: CGFloat = 12
+    /// Part of the strip the system keeps free at the bottom, for the last
+    /// row: three short figures, clear of the case's corners.
+    private static let loweredBy: CGFloat = 17
 
     @Environment(\.dynamicTypeSize) private var typeSize
 
@@ -435,12 +442,15 @@ private struct KiteFigures: View {
             figures(prominent: Self.largest)
             figures(prominent: Self.large)
             if typeSize <= .xLarge { figures(prominent: Self.large).dynamicTypeSize(.large) }
-            figures(prominent: Theme.Step.hero)
-            ScrollView { figures(prominent: Theme.Step.hero) }
+            figures(prominent: Self.least)
+            figures(prominent: Self.large, withLastRow: false)
+            ScrollView { figures(prominent: Self.large) }
         }
+        .padding(.top, -Self.raisedBy)
+        .padding(.bottom, -Self.loweredBy)
     }
 
-    private func figures(prominent size: CGFloat) -> some View {
+    private func figures(prominent size: CGFloat, withLastRow: Bool = true) -> some View {
         VStack(alignment: .leading, spacing: 2) {
             ProminentFigure(
                 label: live.clock.isPaused ? "Time, paused" : "Time",
@@ -452,32 +462,33 @@ private struct KiteFigures: View {
                 unit: units.distance.symbol, spokenUnit: units.distance.spokenName, size: size
             )
             Hairline()
-            Grid(alignment: .leadingFirstTextBaseline, horizontalSpacing: 8) {
+            Grid(alignment: .leadingFirstTextBaseline, horizontalSpacing: 8, verticalSpacing: 2) {
                 GridRow {
                     Figure(label: "Speed", speed: live.track?.speed.value(at: date), unit: units.distance)
                     Figure(heartRateOf: live, at: date)
                 }
-            }
-            Grid(alignment: .leadingFirstTextBaseline, horizontalSpacing: 4) {
                 GridRow {
-                    small(
-                        units.energy.symbol, "Active energy", WorkoutFormat.whole(live.activeEnergy.map(units.energy.value)),
-                        spokenUnit: units.energy.spokenName
-                    )
-                    smallSpeed("Top", "Top speed", live.track?.topSpeed)
-                    smallSpeed("Avg", "Average speed", live.averageSpeed)
-                    small("Avg HR", "Average heart rate", WorkoutFormat.whole(live.averageHeartRate))
+                    Figure(label: "Last jump", jumpHeight: live.jumps?.last?.height, unit: units.distance)
+                    Figure(label: "Max jump", spokenLabel: "Highest jump", jumpHeight: live.jumps?.highest, unit: units.distance)
+                }
+            }
+            if withLastRow {
+                Grid(alignment: .leadingFirstTextBaseline, horizontalSpacing: 4) {
+                    GridRow {
+                        small(
+                            units.energy.symbol, "Active energy", WorkoutFormat.whole(live.activeEnergy.map(units.energy.value)),
+                            spokenUnit: units.energy.spokenName
+                        )
+                        // In the unit the current speed names.
+                        small(
+                            "Top", "Top speed", WorkoutFormat.speed(metersPerSecond: live.track?.topSpeed, unit: units.distance),
+                            spokenUnit: "\(units.distance.spokenName) per hour"
+                        )
+                        small("Jumps", "Jumps", "\(live.jumps?.count ?? 0)")
+                    }
                 }
             }
         }
-    }
-
-    /// In the unit the current speed names.
-    private func smallSpeed(_ label: String, _ spokenLabel: String, _ speed: Double?) -> Figure {
-        small(
-            label, spokenLabel, WorkoutFormat.speed(metersPerSecond: speed, unit: units.distance),
-            spokenUnit: "\(units.distance.spokenName) per hour"
-        )
     }
 }
 
@@ -704,6 +715,14 @@ private struct WorkoutSummaryView<Header: View, Footer: View>: View {
                             )
                         }
                     }
+                    if let jumps = summary.jumps {
+                        Figure(label: "Jumps", value: "\(jumps.count)", size: Theme.Step.lead)
+                        Figure(label: "Max jump", spokenLabel: "Highest jump", jumpHeight: jumps.highest, unit: units.distance, size: Theme.Step.lead)
+                        Figure(
+                            label: "Max air", spokenLabel: "Longest time in the air", value: WorkoutFormat.tenths(jumps.longestAirTime),
+                            unit: "s", spokenUnit: "seconds", size: Theme.Step.lead
+                        )
+                    }
                     if let sets = summary.sets {
                         Figure(label: "Exercises", value: "\(sets.exercises)", size: Theme.Step.lead)
                         Figure(label: "Sets", value: "\(sets.totalSets)", size: Theme.Step.lead)
@@ -825,6 +844,13 @@ private extension Figure {
         self.init(
             label: label, spokenLabel: spokenLabel, value: WorkoutFormat.speed(metersPerSecond: speed, unit: unit),
             unit: unit.speedSymbol, spokenUnit: "\(unit.spokenName) per hour", size: size
+        )
+    }
+
+    init(label: String, spokenLabel: String? = nil, jumpHeight: Double?, unit: DistanceUnit, size: CGFloat = Theme.Step.value) {
+        self.init(
+            label: label, spokenLabel: spokenLabel, value: WorkoutFormat.jump(meters: jumpHeight, unit: unit),
+            unit: unit.climbSymbol, spokenUnit: unit.climbSpokenName, size: size
         )
     }
 

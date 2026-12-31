@@ -32,7 +32,14 @@ nonisolated public enum DistanceUnit: String, CaseIterable, Codable, Sendable {
 
     /// Height climbed goes with the road unit: metres, or feet with miles.
     public var climbSymbol: String { self == .kilometers ? "m" : "ft" }
+    public var climbSpokenName: String { self == .kilometers ? "meters" : "feet" }
     public func climb(meters: Double) -> Double { self == .kilometers ? meters : meters / 0.3048 }
+    /// A jump's height or length, in the same units. Metres to a tenth: a
+    /// foot is already finer than either is known.
+    public func jump(meters: Double, locale: Locale = .current, fractionDigits: Int = 1) -> String {
+        let digits = self == .kilometers ? fractionDigits : 0
+        return climb(meters: meters).formatted(.number.precision(.fractionLength(digits)).locale(locale))
+    }
 }
 
 /// Pool lengths: swims count metres or yards, whatever the road unit.

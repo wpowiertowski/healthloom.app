@@ -182,6 +182,31 @@ struct ActivitiesSnapshotTests {
         }
     }
 
+    // WP-174: every jump of a kite session, one of them without GPS.
+    @Test("a kite session's jumps") @MainActor func jumps() throws {
+        let jumps = try #require(KiteJumps([
+            KiteJump(start: 485.7, height: 4.1, airTime: 3.5, distance: 22),
+            KiteJump(start: 511.5, height: 3.2, airTime: 2.6, distance: nil),
+            KiteJump(start: 1472.6, height: 5.6, airTime: 4.4, distance: 27),
+            KiteJump(start: 1909.7, height: 2.5, airTime: 2.6, distance: 16),
+        ]))
+        let start = ActivitiesSnapshotSubject.at(day: 18, hour: 11, minute: 48)
+        for (name, scheme, size, units) in [
+            ("light-XL", ColorScheme.light, ContentSizeCategory.extraLarge, UnitPreferences.metric),
+            ("dark-XL", .dark, .extraLarge, .imperial),
+            ("light-AXXXL", .light, .accessibilityExtraExtraExtraLarge, .metric),
+        ] {
+            SnapshotAssert.assert(
+                ActivityJumpList(jumps: jumps, start: start)
+                    .environment(\.locale, Locale(identifier: "en_GB"))
+                    .environment(\.unitPreferences, units)
+                    .environment(\.timeZone, ActivitiesSnapshotSubject.calendar.timeZone)
+                    .padding().background(Theme.canvas),
+                named: "jumps-\(name)", colorScheme: scheme, sizeCategory: size
+            )
+        }
+    }
+
     @Test("activity detail across appearance and content size")
     @MainActor
     func detail() {

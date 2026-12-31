@@ -145,19 +145,21 @@ private func fix(
         #expect(run.distance == nil)
     }
 
-    // catches: the distance shown on the watch missing from what is saved.
+    // catches: the distance or the jumps shown on the watch missing from what is saved.
     @Test(.timeLimit(.minutes(1))) func whatIsShownIsSaved() async {
         final class Recorder: WorkoutRecorder {
             private let events = AsyncStream.makeStream(of: WorkoutEvent.self)
             private(set) var saved: GPSFigures?
+            private(set) var savedJumps: KiteJumps?
             func report(_ event: WorkoutEvent) { events.continuation.yield(event) }
             func start(_ plan: WorkoutPlan, goals: RunGoals?) async throws(WorkoutFailure) -> AsyncStream<WorkoutEvent> { events.stream }
             func pause() {}
             func resume() {}
             func stop() { report(.stopped(at: t0 + 60)) }
             func discard() {}
-            func save(endedAt end: Date, sets: StrengthSets?, gps: GPSFigures?) async throws(WorkoutFailure) -> WorkoutSummary {
+            func save(endedAt end: Date, sets: StrengthSets?, gps: GPSFigures?, jumps: KiteJumps?) async throws(WorkoutFailure) -> WorkoutSummary {
                 saved = gps
+                savedJumps = jumps
                 return WorkoutSummary(sport: .kiteFoil, duration: 60, averageHeartRate: nil, activeEnergy: nil, distance: gps?.distance, topSpeed: gps?.topSpeed)
             }
         }
@@ -165,9 +167,12 @@ private func fix(
         let model = WorkoutModel(settings: WatchSettings(units: .metric, goals: nil)) { recorder }
         recorder.report(.running(at: t0))
         for second in 0...30 { recorder.report(.reading(.fix(fix(at: Double(second), north: Double(second) * 10, speed: 10)), at: t0 + Double(second))) }
+        let jump = JumpCandidate(takeOff: 20, landing: 23, height: 4, score: 1)
+        recorder.report(.reading(.jump(DatedJump(jump, clockStart: t0)), at: t0 + 28))
         recorder.stop()
         await model.run(.kiteFoil)
         #expect(abs((recorder.saved?.distance ?? 0) - 300) < 1)
         #expect(recorder.saved?.topSpeed == 10)
+        #expect(recorder.savedJumps?.jumps.map(\.height) == [4])
     }
 }

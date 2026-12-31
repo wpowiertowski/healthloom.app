@@ -102,6 +102,7 @@ final class ActivitiesProvider {
                 runGoals: RunGoals(workoutMetadata: workout.metadata),
                 strengthSets: StrengthSets(workoutMetadata: workout.metadata),
                 topSpeed: gps?.topSpeed,
+                kiteJumps: KiteJumps(workoutMetadata: workout.metadata),
                 isWalk: workout.workoutActivityType == .walking,
                 isHealthLoomRecording: externalID == nil && Self.isOwn(workout)
             )

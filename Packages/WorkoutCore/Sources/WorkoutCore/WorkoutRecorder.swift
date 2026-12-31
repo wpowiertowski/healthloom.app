@@ -10,16 +10,16 @@ import Foundation
 
 public protocol WorkoutRecorder: AnyObject {
     /// Asks for Apple Health access if needed (for a sport followed by GPS,
-    /// location too, and for a run, motion), starts the workout, and returns its reports. The stream ends when the session does, stopped or not.
+    /// location too, and for one that uses the motion sensors, motion), starts the workout, and returns its reports. The stream ends when the session does, stopped or not.
     /// `goals` are saved with the workout.
     func start(_ plan: WorkoutPlan, goals: RunGoals?) async throws(WorkoutFailure) -> AsyncStream<WorkoutEvent>
     func pause()
     func resume()
     /// Stops the workout and its sensors; `.stopped` follows on the stream.
     func stop()
-    /// Saves the stopped workout to Apple Health, with its sets or its GPS
-    /// figures if it has any.
-    func save(endedAt end: Date, sets: StrengthSets?, gps: GPSFigures?) async throws(WorkoutFailure) -> WorkoutSummary
+    /// Saves the stopped workout to Apple Health, with its sets, its GPS
+    /// figures and its jumps if it has any.
+    func save(endedAt end: Date, sets: StrengthSets?, gps: GPSFigures?, jumps: KiteJumps?) async throws(WorkoutFailure) -> WorkoutSummary
     /// Ends the session and saves nothing.
     func discard()
 }
@@ -61,6 +61,8 @@ nonisolated public enum WorkoutReading: Equatable, Sendable {
     case laps([SwimLap])
     /// Where the wearer is and how fast they move.
     case fix(GPSFix)
+    /// What the motion sensors take for a kite jump, some seconds after it.
+    case jump(DatedJump)
 }
 
 /// One length of the pool.
@@ -91,6 +93,8 @@ nonisolated public struct WorkoutSummary: Equatable, Sendable {
     public let topSpeed: Double?
     /// The pool swim, whose laps, distance and pace are these; nil otherwise.
     public let swim: SwimProgress?
+    /// A kite session's jumps; nil with none.
+    public let jumps: KiteJumps?
 
     /// Metres per second; nil when the workout was too short to say. A
     /// swim's is to its last wall, as it was on the live screen.
@@ -100,7 +104,7 @@ nonisolated public struct WorkoutSummary: Equatable, Sendable {
 
     public init(
         sport: WorkoutSport, duration: TimeInterval, averageHeartRate: Double?, activeEnergy: Double?, distance: Double?,
-        sets: StrengthSets? = nil, topSpeed: Double? = nil, swim: SwimProgress? = nil
+        sets: StrengthSets? = nil, topSpeed: Double? = nil, swim: SwimProgress? = nil, jumps: KiteJumps? = nil
     ) {
         self.sport = sport
         self.duration = duration
@@ -110,6 +114,7 @@ nonisolated public struct WorkoutSummary: Equatable, Sendable {
         self.sets = sets
         self.topSpeed = topSpeed
         self.swim = swim
+        self.jumps = jumps
     }
 }
 

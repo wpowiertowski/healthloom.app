@@ -2,8 +2,9 @@
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <!--
   WP-155: the watch app's privacy manifest. It sends nothing off the watch
-  (a workout goes to Apple Health). Required-reason APIs: UserDefaults only,
-  for its own settings, the last pool and target (CA92.1, WP-159);
+  (a workout goes to Apple Health). Required-reason APIs: UserDefaults,
+  for its own settings, the last pool and target (CA92.1, WP-159), and the time
+  since the watch started, to date a kite jump the motion sensors saw (8FFB.1, WP-174);
   scripts/check-privacy-manifest.sh fails if it starts using another.
 -->
 <plist version="1.0">
@@ -18,6 +19,14 @@
 			<key>NSPrivacyAccessedAPITypeReasons</key>
 			<array>
 				<string>CA92.1</string>
+			</array>
+		</dict>
+		<dict>
+			<key>NSPrivacyAccessedAPIType</key>
+			<string>NSPrivacyAccessedAPICategorySystemBootTime</string>
+			<key>NSPrivacyAccessedAPITypeReasons</key>
+			<array>
+				<string>8FFB.1</string>
 			</array>
 		</dict>
 	</array>

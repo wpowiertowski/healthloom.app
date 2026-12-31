@@ -36,17 +36,19 @@ import Testing
         #expect(RunGoalsStore(defaults: ephemeral.defaults).goals == nil)
     }
 
-    // catches: goals, or the sets of a strength session (WP-158), lost between
+    // catches: goals, the sets of a strength session (WP-158) or the jumps of a kite session (WP-174), lost between
     // HealthKit's workout and the entry the coach and the Activities tab read.
     @Test func anActivityCarriesWhatTheWatchSaved() {
         let goals = RunGoals(pace: nil, cadence: .init(165, 175))
+        let jumps = KiteJumps([KiteJump(start: 60, height: 4, airTime: 3, distance: 20)])
         let workout = WorkoutSummary(
             uuid: UUID(), activityName: "Run", family: .onFoot, start: .now - 900, end: .now, sourceName: "HealthLoom",
-            externalID: nil, isAppleWatch: true, runGoals: goals, strengthSets: StrengthSets(sets: [4, 3]), topSpeed: 12, isWalk: false, isHealthLoomRecording: false
+            externalID: nil, isAppleWatch: true, runGoals: goals, strengthSets: StrengthSets(sets: [4, 3]), topSpeed: 12, kiteJumps: jumps, isWalk: false, isHealthLoomRecording: false
         )
         let entries = ActivityConsolidator.consolidate(workouts: [workout], supplements: [], removed: RemovedActivities(), foldsByCoverage: true)
         #expect(entries.map(\.runGoals) == [goals])
         #expect(entries.map(\.strengthSets) == [StrengthSets(sets: [4, 3])])
         #expect(entries.map(\.topSpeed) == [12])
+        #expect(entries.map(\.kiteJumps) == [jumps])
     }
 }
