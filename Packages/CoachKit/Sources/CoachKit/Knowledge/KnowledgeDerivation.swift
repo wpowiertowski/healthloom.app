@@ -406,7 +406,7 @@ nonisolated public enum KnowledgeDerivation {
         case workoutsFieldKey: return "Workouts"
         default:
             return KnowledgeStore.localOnlyTypes
-                .first { key == (isClinicalType($0) ? clinicalKeyPrefix : activityKeyPrefix) + $0.rawValue }
+                .first { key == activityKeyPrefix + $0.rawValue }
                 .map(localOnlyDisplayName)
         }
     }

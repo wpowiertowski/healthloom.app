@@ -48,24 +48,21 @@ struct TierConsentCopy: Sendable, Equatable {
     /// 5 (WP-156): the run goals joined the list. 6 (WP-158): the
     /// exercises and sets of strength sessions did. 7 (WP-164): speed did.
     /// 8 (WP-177): Google Health, the prompt, the names of watches and apps,
-    /// jumps, and the morning insight's readiness score.
+    /// jumps, and the morning insight's readiness score. Still 8 since WP-182
+    /// dropped ECG and irregular rhythm data: a consent to more covers less.
     static let version = 8
 
     /// What a cloud tier receives, for every cloud tier: messages; the
     /// coach profile -- what the user entered and the summaries
-    /// `KnowledgeStore.profileDataSent` lists, clinical ones only when
-    /// included; and the Apple Health data the coach's tools read
-    /// (`CoachTools.healthDataSent`, one entry per tool). Lists join in
-    /// English whatever the device's language, like the rest of the copy.
-    static let offDeviceData: String = {
-        let profile = KnowledgeStore.profileDataSent
-        return "Your messages; the coach's instructions, with your changes; your coach profile — what you've entered and summaries of your recent "
-            + englishList(profile.filter { !$0.optIn }.map(\.data))
-            + " (how many " + englishList(profile.filter(\.optIn).map(\.data)) + " you have, only if you include them)"
-            + "; and the health data from Apple Health and Google Health the coach looks up to answer you: "
-            + englishList(CoachTools.healthDataSent.map(\.data))
-            + ". Workouts carry the name of the watch or app that recorded them."
-    }()
+    /// `KnowledgeStore.profileDataSent` lists; and the health data the
+    /// coach's tools read (`CoachTools.healthDataSent`, one entry per tool).
+    /// Lists join in English whatever the device's language, like the rest
+    /// of the copy.
+    static let offDeviceData = "Your messages; the coach's instructions, with your changes; your coach profile — what you've entered and summaries of your recent "
+        + englishList(KnowledgeStore.profileDataSent.map(\.data))
+        + "; and the health data from Apple Health and Google Health the coach looks up to answer you: "
+        + englishList(CoachTools.healthDataSent.map(\.data))
+        + ". Workouts carry the name of the watch or app that recorded them."
 
     /// Beside `offDeviceData`: the morning insight goes only to Apple's cloud.
     static let insightData = " For a morning insight from Apple cloud, if you turn that on: your coach profile and your readiness score."

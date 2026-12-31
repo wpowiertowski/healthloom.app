@@ -11090,3 +11090,11 @@ exploitable hole; these gaps:
   (`setGrantAside`).
 - **An export left behind** when the app was closed on Settings is deleted at the next launch.
 - **A chat erased just as its reply was being saved** could keep the reply.
+
+## WP-182 — No ECG in the coach
+
+The owner decided (2026-12-31): the consent text no longer names ECG and irregular rhythm data.
+HealthLoom stopped asking Google for them on 2026-12-15, so the profile had none; now it can't: the
+profile leaves clinical types out, and the one filter before every model (`includedInAI`) drops a
+clinical fact an earlier build stored, even one that was turned on. The consent isn't asked again,
+since less is sent than before.

@@ -49,21 +49,16 @@ public final class KnowledgeStore {
     /// What the coach profile summarizes, per source type -- what a cloud
     /// tier receives with every message, beside the tools' data
     /// (`CoachTools.healthDataSent`). THE list the cloud-AI consent sheet
-    /// names (App Store Guideline 5.1.2(i)); `optIn` marks the clinical
-    /// types, whose fields only count records and are sent only when the
-    /// user includes them (`excludedFromAI` defaults on). A test pins one
-    /// entry per type the profile reads: `readDataTypes` and
-    /// `localOnlyTypes`.
-    public static let profileDataSent: [(type: GoogleDataType, data: String, optIn: Bool)] = [
-        (.steps, "steps", false),
-        (.dailyRestingHeartRate, "resting heart rate", false),
-        (.heartRateVariability, "heart rate variability", false),
-        (.sleep, "sleep", false),
-        (.exercise, "workouts", false),
-        (.activeZoneMinutes, "Fitbit Active Zone Minutes", false),
-        (.activeMinutes, "Fitbit Active Minutes", false),
-        (.electrocardiogram, "ECG recordings", true),
-        (.irregularRhythmNotification, "irregular rhythm notifications", true),
+    /// names (App Store Guideline 5.1.2(i)). A test pins one entry per type
+    /// the profile reads: `readDataTypes` and `localOnlyTypes`.
+    public static let profileDataSent: [(type: GoogleDataType, data: String)] = [
+        (.steps, "steps"),
+        (.dailyRestingHeartRate, "resting heart rate"),
+        (.heartRateVariability, "heart rate variability"),
+        (.sleep, "sleep"),
+        (.exercise, "workouts"),
+        (.activeZoneMinutes, "Fitbit Active Zone Minutes"),
+        (.activeMinutes, "Fitbit Active Minutes"),
     ]
 
     /// `ProfileField.source` value marking a field as a user-pinned
@@ -76,9 +71,10 @@ public final class KnowledgeStore {
     public static let correctionSourceLabel = "User correction"
 
     /// The types HealthKit can't hold, read from the app's own store: one
-    /// profile field each when they have samples.
+    /// profile field each when they have samples. Not the clinical ones
+    /// (WP-182, `includedInAI`).
     static var localOnlyTypes: [GoogleDataType] {
-        GoogleDataType.allCases.filter { $0.writability == .localOnly }
+        GoogleDataType.allCases.filter { $0.writability == .localOnly && !isClinicalType($0) }
     }
 
     // Internal (not private): the steps/workouts tools clamp to these same
@@ -326,7 +322,9 @@ public final class KnowledgeStore {
         // the first occurrence is an arbitrary but deterministic tie-break.
         let corrections = Dictionary(
             profile.sections
-                .filter { $0.source == Self.correctionSourceLabel }
+                // Not one of a clinical fact (WP-182): You would show a
+                // switch for something the coach never gets.
+                .filter { $0.source == Self.correctionSourceLabel && !$0.isClinicalFact }
                 .map { ($0.key, $0) },
             uniquingKeysWith: { first, _ in first }
         )

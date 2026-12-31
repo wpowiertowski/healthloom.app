@@ -299,11 +299,8 @@ public final class ContextAssembler {
     /// `HealthContext` handed out as a `ContextSnapshot` (same-`now`
     /// `createdAt`, so the trace row and the context's `today` agree).
     ///
-    /// **Filtering (D7/D8):** the only exclusion rule is `excludedFromAI`.
-    /// Clinical fields default to excluded at creation (`ProfileField`'s
-    /// `init` maps nil to `isClinical`), so they stay out unless the user
-    /// explicitly opted that field back in -- no second rule to drift out of
-    /// sync with WP-19/WP-30's toggles.
+    /// **Filtering (D7/D8):** `includedInAI` is the one rule: nothing the
+    /// user excluded, and never a clinical field (WP-182).
     ///
     /// **Read-only toward the profile:** a missing profile yields an empty
     /// (but still snapshotted -- "the coach saw nothing" is itself trace
