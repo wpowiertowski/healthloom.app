@@ -414,6 +414,38 @@ struct KnowledgeStoreExclusionDurabilityTests {
         #expect(try shown().isEmpty)
     }
 
+    // catches (WP-177): a readiness score made from a kept signal sent to the
+    // model, which says as much about it.
+    @Test("readiness inputs leave out what is kept from AI")
+    func sharedReadinessInputs() throws {
+        let (store, _) = try makeStore()
+        let all = ReadinessInputs(
+            hrvRatio: 1.1, restingHRDeltaBeatsPerMinute: -2, sleepHours: 7, sleepEfficiency: 0.9, priorDayStrain: 0.4
+        )
+        #expect(try store.sharedWithAI(all) == nil)
+        func shared(without key: String) throws -> ReadinessInputs? {
+            try store.setExcludedFromAI(true, forKey: key)
+            defer { try? store.setExcludedFromAI(false, forKey: key) }
+            return try store.sharedWithAI(all)
+        }
+        var expected = all
+        expected.hrvRatio = nil
+        #expect(try shared(without: KnowledgeDerivation.heartRateVariabilityFieldKey) == expected)
+        expected = all
+        expected.restingHRDeltaBeatsPerMinute = nil
+        #expect(try shared(without: KnowledgeDerivation.restingHeartRateFieldKey) == expected)
+        expected = all
+        (expected.sleepHours, expected.sleepEfficiency) = (nil, nil)
+        #expect(try shared(without: KnowledgeDerivation.sleepStageSplitFieldKey) == expected)
+        expected = all
+        expected.priorDayStrain = nil
+        #expect(try shared(without: KnowledgeDerivation.workoutsFieldKey) == expected)
+        #expect(try shared(without: KnowledgeDerivation.stepsFieldKey) == nil)
+        // Kept, without a reading today: still not the phone's own score.
+        try store.setExcludedFromAI(true, forKey: KnowledgeDerivation.heartRateVariabilityFieldKey)
+        #expect(try store.sharedWithAI(ReadinessInputs(sleepHours: 7)) == ReadinessInputs(sleepHours: 7))
+    }
+
     // catches: a fact without a name, which the You tab would leave out.
     @Test("every fact the profile can hold has a name")
     func everyFactHasAName() {

@@ -182,6 +182,28 @@ struct YouViewModelTests {
         #expect(viewModel.updatedAt == nil)
     }
 
+    // catches (WP-177): the coach's conversation going on with a fact turned
+    // off, corrected or cleared, which it sends again with every message; or
+    // starting over for nothing.
+    @Test("taking something back starts the coach over, adding doesn't")
+    func takingBackStartsOver() throws {
+        let (viewModel, container, _, factory) = try makeViewModel()
+        try seedProfile(in: container)
+        viewModel.load()
+        func startsOver(_ change: () -> Void) -> Bool {
+            let before = factory.makeSession(for: .conversation, instructions: "p")
+            change()
+            let after = factory.makeSession(for: .conversation, instructions: "p")
+            return before !== after && viewModel.notice == YouViewModel.startsOver
+        }
+        #expect(!startsOver { viewModel.saveAboutYou([.goals: "Half marathon", .injuries: "Left knee"]) })
+        #expect(startsOver { viewModel.saveAboutYou([.goals: "Marathon", .injuries: "Left knee"]) })
+        #expect(startsOver { viewModel.saveAboutYou([.goals: "Marathon"]) })
+        #expect(startsOver { viewModel.setExcluded(true, forKey: "steps.dailyAverage") })
+        #expect(!startsOver { viewModel.setExcluded(false, forKey: "steps.dailyAverage") })
+        #expect(startsOver { viewModel.pinCorrection("~9,000 steps/day", forKey: "steps.dailyAverage") })
+    }
+
     @Test("wiping history resets the live conversation session (F1)")
     func wipeResetsConversationSession() throws {
         let (viewModel, container, _, factory) = try makeViewModel()

@@ -442,6 +442,25 @@ public final class KnowledgeStore {
         cachedExcludedKeys = profile.excludedKeys
     }
 
+    /// Readiness inputs without the ones the user keeps from AI: a score made
+    /// from them says something about them (WP-177). Nil when none is kept,
+    /// also when a kept one has no reading today: scores before were made
+    /// with it, so their average may not go either.
+    public func sharedWithAI(_ inputs: ReadinessInputs) throws -> ReadinessInputs? {
+        let signals = [KnowledgeDerivation.heartRateVariabilityFieldKey, KnowledgeDerivation.restingHeartRateFieldKey]
+            + GetRecentSleepTool.coveredKeys + GetWorkoutsTool.coveredKeys
+        guard try isAnyExcludedFromAI(signals) else { return nil }
+        var shared = inputs
+        if try isAnyExcludedFromAI([KnowledgeDerivation.heartRateVariabilityFieldKey]) { shared.hrvRatio = nil }
+        if try isAnyExcludedFromAI([KnowledgeDerivation.restingHeartRateFieldKey]) { shared.restingHRDeltaBeatsPerMinute = nil }
+        if try isAnyExcludedFromAI(GetRecentSleepTool.coveredKeys) {
+            shared.sleepHours = nil
+            shared.sleepEfficiency = nil
+        }
+        if try isAnyExcludedFromAI(GetWorkoutsTool.coveredKeys) { shared.priorDayStrain = nil }
+        return shared
+    }
+
     /// What the user turned off that has no field right now, named, so the
     /// You tab can offer to turn it back on.
     public static func keptWithoutData(in profile: KnowledgeProfile) -> [(key: String, name: String)] {

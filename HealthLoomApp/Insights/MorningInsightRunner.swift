@@ -90,6 +90,9 @@ struct MorningInsightRunner {
         /// inject inputs (simulator HealthKit is always empty, which
         /// would force `.noSignals` and make generation untestable).
         let readInputs: () async -> ReadinessInputs
+        /// The inputs without what the user keeps from AI; nil when that is
+        /// none of them (`KnowledgeStore`).
+        let sharedWithAI: (ReadinessInputs) throws -> ReadinessInputs?
         let now: () -> Date
         let calendar: Calendar
     }
@@ -158,6 +161,12 @@ struct MorningInsightRunner {
             // withdrawn PCC consent must never serve PCC unattended.
             guard await deps.routeTier() == tier else { return .skipped(.tierChangedMidFlight) }
 
+            // The model gets a score made without what the user keeps from
+            // AI, read after the waits above. Then there's no trend: the
+            // scores before were made with it.
+            let shared = try deps.sharedWithAI(inputs)
+                .map { ReadinessEngine.score(inputs: $0, recentScores: []) } ?? readiness
+            guard shared.signalsUsed > 0 else { return .skipped(.noSignals) }
             let instructions = try deps.promptManager.effectivePrompt()
             let promptTokens = PromptManager.estimatedTokens(for: instructions)
             var context = try deps.assembler.assemble(
@@ -172,7 +181,7 @@ struct MorningInsightRunner {
                 instructions: instructions,
                 tier: tier
             )
-            var prompt = DailyInsight.prompt(readiness: readiness, context: context.context)
+            var prompt = DailyInsight.prompt(readiness: shared, context: context.context)
             // WP-140: measured before sending, as chat does (WP-86). The
             // budget counts bytes / 4, which undercounts health JSON; the
             // even split is the margin, and this measures the instructions
@@ -198,7 +207,7 @@ struct MorningInsightRunner {
                     ),
                     promptTokens: promptTokens
                 )
-                prompt = DailyInsight.prompt(readiness: readiness, context: context.context)
+                prompt = DailyInsight.prompt(readiness: shared, context: context.context)
                 if let refit = await session.contextFit(adding: prompt), !refit.fits {
                     return .skipped(.doesNotFit)
                 }

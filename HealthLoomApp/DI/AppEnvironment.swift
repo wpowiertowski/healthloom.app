@@ -738,6 +738,7 @@ final class AppEnvironment {
                 let provider = ReadinessInputsProvider()
                 return ReadinessInputsProvider.assemble(await provider.aggregates())
             },
+            sharedWithAI: { try knowledgeStore.sharedWithAI($0) },
             now: Date.init,
             calendar: .current
         ))
@@ -852,6 +853,7 @@ final class AppEnvironment {
             gates: gateCache,
             keys: cloudKeys,
             validator: keyValidator,
+            factory: coachSessionFactory,
             onAITurnedOn: { [knowledgeStore, launchConfiguration] in
                 // Nothing kept the profile current while AI was off. A UI
                 // test's has facts of its own, which a refresh would drop.

@@ -897,6 +897,34 @@ struct CoachOrchestratorTests {
         }
     }
 
+    // catches (WP-177): a turn stopped while the Apple cloud window is read
+    // still saving the health context it would send, or sending it.
+    @Test("a turn stopped before it is sent sends and saves nothing")
+    func stoppedBeforeSending() async throws {
+        for streaming in [false, true] {
+            let recording = RecordingBuild()
+            let catalog = ModelCatalog(
+                onDeviceAvailable: { true },
+                hasConsent: { _ in true },
+                pccAvailable: { true },
+                pccQuota: { .ok },
+                liveTiers: [.onDevice, .privateCloudCompute],
+                preparePCCContextSize: { withUnsafeCurrentTask { $0?.cancel() } }
+            )
+            let (orchestrator, container, _) = try makeOrchestrator(recording: recording, catalog: catalog)
+            let turn = Task {
+                if streaming {
+                    _ = try await orchestrator.stream(to: "Hi", tier: .privateCloudCompute)
+                } else {
+                    _ = try await orchestrator.respond(to: "Hi", tier: .privateCloudCompute)
+                }
+            }
+            await #expect(throws: CoachError.self) { try await turn.value }
+            #expect(recording.builds == 0)
+            #expect(try ModelContext(container).fetchCount(FetchDescriptor<ContextSnapshot>()) == 0)
+        }
+    }
+
     @Test("unavailable PCC stays off despite consent")
     func pccAvailabilityGates() async throws {
         // Offline / missing entitlement surface as unavailable (D14.4) --

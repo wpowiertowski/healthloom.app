@@ -10999,3 +10999,20 @@ Settings has a Feedback section with two links (owner), above the export.
   The watch gets no run goals, an insight being written is dropped, and Apple isn't asked for
   its quota.
   Everything chosen below the switch is kept.
+
+## WP-177 — The coach forgets what you take back
+
+- **A conversation sends everything again.** A cloud model is given the whole conversation with
+  every message, so a fact turned off, corrected or cleared went on being sent, and a deleted Claude key went
+  on being used after a new one was entered: the conversation kept the key it was built with.
+- **Taking something back starts a new conversation** (`CoachSessionFactory.forget`): a fact
+  turned off or corrected, an entry of About you changed or cleared, a key deleted or replaced,
+  consent withdrawn. It stops a reply in progress first, with the lookups it would still
+  send. Turning AI or a tier off stops the reply too. The visible chat stays, and You says so.
+- **Erasing the chat drops a reply still arriving,** which was saved after the erasing before.
+- **The morning insight's readiness score** leaves out the signals kept from AI. The phone's own
+  score and its history don't change.
+- **The consent text names what it left out** (version 8, so it is asked again): Google Health,
+  the coach's instructions, the names of watches and apps, jumps, the insight's readiness score.
+  For Claude it says that Anthropic may not train on it, as its commercial terms do (read
+  2026-12-31).

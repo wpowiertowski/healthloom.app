@@ -56,7 +56,8 @@ struct AIModelsViewModelTests {
         keys: InMemoryCloudKeyStore = InMemoryCloudKeyStore(),
         validatorResult: CloudKeyValidation = .valid,
         liveTiers: Set<ModelTier> = [.onDevice, .privateCloudCompute, .claude],
-        pccAvailable: Bool = true
+        pccAvailable: Bool = true,
+        factory: CoachSessionFactory = CoachSessionFactory(build: { _, _, _ in TestCoachSession() })
     ) -> (AIModelsViewModel, TierSettingsStore, CloudGateCache) {
         let settings = TierSettingsStore(defaults: suite)
         let gates = CloudGateCache()
@@ -74,7 +75,8 @@ struct AIModelsViewModelTests {
             settings: settings,
             gates: gates,
             keys: keys,
-            validator: StubCloudKeyValidator(result: validatorResult)
+            validator: StubCloudKeyValidator(result: validatorResult),
+            factory: factory
         ))
         return (viewModel, settings, gates)
     }
@@ -102,6 +104,40 @@ struct AIModelsViewModelTests {
         #expect(TierSettingsStore(defaults: ephemeral.defaults).isAIOn)
     }
 
+    // catches (WP-177): a conversation going on with a key that was deleted or
+    // replaced, or with a tier whose consent was withdrawn; a reply still
+    // looking things up for it; or another tier's conversation lost with it.
+    @Test("a key or consent taken back ends that tier's conversation and reply")
+    func takingBackEndsTheConversation() async throws {
+        let ephemeral = try makeSuite()
+        let factory = CoachSessionFactory(build: { _, _, _ in TestCoachSession() })
+        var stopped: [ModelTier?] = []
+        factory.onStopReply { tier, _ in stopped.append(tier) }
+        let (viewModel, _, _) = makeViewModel(suite: ephemeral.defaults, factory: factory)
+        func session(_ tier: ModelTier) -> any CoachSession {
+            factory.makeSession(for: .conversation, instructions: "p", tier: tier)
+        }
+        let onDevice = session(.onDevice)
+        func isForgotten(after change: () async -> Void) async -> Bool {
+            let before = session(.claude)
+            await change()
+            return session(.claude) !== before
+        }
+        await viewModel.refresh()
+        viewModel.setTurnedOn(true, for: .claude)
+        viewModel.acceptConsent()
+        viewModel.keyDraft = "sk-ant-a"
+        #expect(await isForgotten { await viewModel.saveKey() })
+        #expect(await isForgotten { await viewModel.deleteKey(for: .claude) })
+        #expect(await isForgotten { viewModel.withdrawConsent(for: .claude) })
+        #expect(stopped == [.claude, .claude, .claude])
+        // Off stops the reply; the conversation is there when it's on again.
+        #expect(await !isForgotten { viewModel.setTurnedOn(false, for: .claude) })
+        #expect(await !isForgotten { viewModel.setAIOn(false) })
+        #expect(stopped.suffix(2) == [.claude, nil])
+        #expect(session(.onDevice) === onDevice)
+    }
+
     // catches: the profile staying as old as the switch-off once AI is back.
     @Test("turning AI on refreshes the profile, once")
     func turningOnRefreshes() throws {
@@ -111,6 +147,7 @@ struct AIModelsViewModelTests {
         let viewModel = AIModelsViewModel(deps: AIModelsViewModel.Dependencies(
             catalog: ModelCatalog(onDeviceAvailable: { true }, isAIOn: { settings.isAIOn }), settings: settings,
             gates: CloudGateCache(), keys: InMemoryCloudKeyStore(), validator: StubCloudKeyValidator(result: .valid),
+            factory: CoachSessionFactory(build: { _, _, _ in TestCoachSession() }),
             onAITurnedOn: { refreshes += 1 }
         ))
         for isOn in [true, false, false, true, true] { viewModel.setAIOn(isOn) }
@@ -459,12 +496,14 @@ struct AIModelsViewModelTests {
     // catches (WP-93, review F3): the consent sheet understating what a
     // cloud tier receives -- the old "profile fields and messages" while
     // every health tool ran -- or a tool's data left out of it.
-    @Test("consent copy names every kind of Apple Health data the coach sends")
+    @Test("consent copy names every kind of health data the coach sends")
     func consentCopyNamesHealthData() {
         for tier in ModelTier.allCases where tier.requiresConsent {
             let leaves = TierConsentCopy.forTier(tier)?.dataLeaves ?? ""
-            #expect(leaves == TierConsentCopy.offDeviceData, "\(tier)")
-            #expect(leaves.contains("Apple Health"))
+            #expect(leaves.hasPrefix(TierConsentCopy.offDeviceData), "\(tier)")
+            #expect(leaves.contains("Apple Health and Google Health"))
+            // The only one a morning insight can go to (`InsightTierRouter`).
+            #expect(leaves.contains("readiness score") == (tier == .privateCloudCompute))
             for entry in CoachTools.healthDataSent {
                 #expect(leaves.contains(entry.data), "\(tier) leaves out \(entry.tool)")
             }
