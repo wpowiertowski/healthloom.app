@@ -176,11 +176,11 @@ struct ThirdPartyR9CloudSyncTests {
             previouslySeen: seen)
         #expect(settingsDecision.push == false)
         let v2Prefs = try CloudRecordBuilder.record(for: InsightPrefsSnapshot(
-            morningInsightsEnabled: true, lockScreenDetails: false, insightsViaCloud: false, lastRun: nil, updatedAt: now))
+            morningInsightsEnabled: true, insightsViaCloud: false, lastRun: nil, updatedAt: now))
         v2Prefs["v"] = 2 as CKRecordValue
         let prefsDecision = CloudSyncEngine.prefsPushDecision(
             server: v2Prefs,
-            snapshot: InsightPrefsSnapshot(morningInsightsEnabled: false, lockScreenDetails: false, insightsViaCloud: false, lastRun: nil, updatedAt: now),
+            snapshot: InsightPrefsSnapshot(morningInsightsEnabled: false, insightsViaCloud: false, lastRun: nil, updatedAt: now),
             previouslySeen: seen)
         #expect(prefsDecision.push == false)
         // Pin: genuinely malformed records still push (overwritten, never preserved).

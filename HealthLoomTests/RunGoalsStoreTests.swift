@@ -34,6 +34,8 @@ import Testing
         wipe.hasStarted = true
         store.set(nil)
         store.set(goals)
+        store.suggest(.set(try #require(goals)))
+        store.acceptSuggestion()
         #expect(store.goals == nil)
         #expect(RunGoalsStore(file: file).goals == nil)
     }

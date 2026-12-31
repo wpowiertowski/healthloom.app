@@ -1,20 +1,28 @@
 // RunGoalsTool.swift
 //
-// WP-156: the `runGoals` coach tool -- the first that changes something. It
-// sets, reads or clears the pace and cadence goals the watch shows during a
-// run. It changes nothing in Apple Health, and the chat shows the goals above
-// the conversation the moment they change, with a way to clear them, so a
-// goal never appears unseen. What the model passes is checked in
+// WP-156: the `runGoals` coach tool. It reads the pace and cadence goals the
+// watch shows during a run, and suggests new ones or clearing them. It
+// changes nothing itself (WP-183): the chat shows the suggestion above the
+// conversation, and only the user's tap there makes it so. What the model passes is checked in
 // RunGoalsRequest.swift; a slip comes back as words the model can act on.
 
 import CoreModel
 import Foundation
 import FoundationModels
 
-/// The app's run goals, as the tool reads and writes them.
+/// What the coach suggests for the run goals.
+nonisolated public enum RunGoalsChange: Equatable, Sendable {
+    case set(RunGoals)
+    case clear
+}
+
+/// The app's run goals, as the tool reads them and suggests others.
 public struct CoachRunGoals: Sendable {
     public let read: @MainActor @Sendable () -> RunGoals?
-    public let write: @MainActor @Sendable (RunGoals?) -> Void
+    /// What waits for the user's answer.
+    public let suggestion: @MainActor @Sendable () -> RunGoalsChange?
+    /// Replaces it; nil withdraws it.
+    public let suggest: @MainActor @Sendable (RunGoalsChange?) -> Void
     /// The unit the user's runs are listed in: a pace is in it unless a unit
     /// is named.
     public let unit: @MainActor @Sendable () -> DistanceUnit
@@ -24,12 +32,14 @@ public struct CoachRunGoals: Sendable {
 
     public init(
         read: @escaping @MainActor @Sendable () -> RunGoals?,
-        write: @escaping @MainActor @Sendable (RunGoals?) -> Void,
+        suggestion: @escaping @MainActor @Sendable () -> RunGoalsChange?,
+        suggest: @escaping @MainActor @Sendable (RunGoalsChange?) -> Void,
         unit: @escaping @MainActor @Sendable () -> DistanceUnit,
         recentMessages: @escaping @MainActor @Sendable () -> [String]
     ) {
         self.read = read
-        self.write = write
+        self.suggestion = suggestion
+        self.suggest = suggest
         self.unit = unit
         self.recentMessages = recentMessages
     }
@@ -42,7 +52,7 @@ public struct RunGoalsTool: Tool, Sendable {
         // Optional, though always wanted: a call without a required field fails
         // the whole reply. That is the likely cause of two failed replies from
         // the on-device model, gone since (WP-156).
-        @Guide(description: "What to do: set new goals, clear them, or read the current ones.", .anyOf(["set", "clear", "read"]))
+        @Guide(description: "What to do: suggest new goals (set), suggest removing them (clear), or read the current ones.", .anyOf(["set", "clear", "read"]))
         public var action: String?
 
         // One field per range, not one per end: the on-device model left out
@@ -66,9 +76,9 @@ public struct RunGoalsTool: Tool, Sendable {
     public nonisolated var name: String { "runGoals" }
 
     public nonisolated var description: String {
-        "Sets, clears or reads the pace and cadence goals the user's Apple Watch shows during runs. Call it whenever the "
-            + "user asks to set or change one, and set the figures they give at once, as given; the goal they don't mention "
-            + "stays. Only when they leave the figures to you, base them on their recent runs from getWorkouts. An easier run "
+        "Suggests or reads the pace and cadence goals the user's Apple Watch shows during runs. The user accepts a "
+            + "suggestion with a tap above the chat; until then nothing changes. Call it whenever the user asks to set or "
+            + "change one, with the figures they give, as given; the goal they don't mention stays. Only when they leave the figures to you, base them on their recent runs from getWorkouts. An easier run "
             + "is slower at nearly the same cadence. Clear only when they ask to clear or remove their goals."
     }
 
@@ -84,21 +94,41 @@ public struct RunGoalsTool: Tool, Sendable {
         return await answer(arguments)
     }
 
+    private static let waits = "The user accepts or declines this above the chat. Nothing has changed yet: say that you suggested it."
+
     private func answer(_ arguments: Arguments) -> String {
         let unit = goals.unit()
         switch RunGoalsRequest(arguments, recentMessages: goals.recentMessages(), setting: unit) {
         case .read:
-            return goals.read().map { "Current run goals: \($0.summary(unit: unit))." } ?? "No run goals are set."
+            let current = goals.read().map { "Current run goals: \($0.summary(unit: unit))." } ?? "No run goals are set."
+            return switch goals.suggestion() {
+            case .set(let suggested): current + " Suggested, not accepted yet: \(suggested.summary(unit: unit))."
+            case .clear: current + " Removing them is suggested, not accepted yet."
+            case nil: current
+            }
         case .clear:
-            goals.write(nil)
-            return "Run goals cleared."
+            guard goals.read() != nil else {
+                goals.suggest(nil)
+                return "No run goals are set."
+            }
+            goals.suggest(.clear)
+            return "Suggested removing the run goals. " + Self.waits
         case .set(let new):
             // What isn't mentioned stays: "add a cadence" is no reason to
             // lose the pace. Both parts passed the limits, so this can't fail.
-            let current = goals.read()
+            // A suggestion still waiting counts as said, a clearing too.
+            let current = switch goals.suggestion() {
+            case .set(let suggested): suggested
+            case .clear: RunGoals?.none
+            case nil: goals.read()
+            }
             let all = RunGoals(pace: new.pace ?? current?.pace, cadence: new.cadence ?? current?.cadence) ?? new
-            goals.write(all)
-            return "Run goals set: \(all.summary(unit: unit)). The watch shows them on the next run."
+            guard all != goals.read() else {
+                goals.suggest(nil)
+                return "These are the run goals already: \(all.summary(unit: unit))."
+            }
+            goals.suggest(.set(all))
+            return "Suggested run goals: \(all.summary(unit: unit)). " + Self.waits
         case .rejected(let reason):
             return "Nothing was changed. \(reason)"
         }

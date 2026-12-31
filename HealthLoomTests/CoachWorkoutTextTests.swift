@@ -309,7 +309,7 @@ struct CoachWorkoutTextTests {
         #expect(lines[2] == "  Heart rate: Apple Watch 156 bpm, Google Health 154 bpm; Vertical oscillation: Apple Watch 8.9 cm; "
             + "Ground contact time: Apple Watch 245 ms; Cadence: Apple Watch 160 steps/min")
         #expect(lines[3].hasPrefix("2. Run \u{2014} "))
-        #expect(lines[4] == "  No measurements recorded beyond these figures.")
+        #expect(lines[4] == "  No measurements the coach can see beyond these figures.")
         #expect(lines[5] == "3 older \"Run\" workouts not listed: getWorkoutDetail with type \"Run\" and numbers 3\u{2013}5 reads them.")
         #expect(CoachWorkoutText.typedList(
             compared, type: "Run", total: 2, units: .metric, needsReadAccess: true, calendar: Self.calendar, locale: Self.locale
@@ -452,7 +452,7 @@ struct CoachWorkoutTextTests {
         #expect(CoachWorkoutText.series(named: " ", in: series) == nil)
 
         let text = Self.detail(Self.entry("run", minutes: 5), series, measurement: "cadence")
-        #expect(text.contains("No measurement called \"cadence\" was recorded during it. Recorded: Heart rate, Running power, Ground contact time."))
+        #expect(text.contains("can't see a measurement called \"cadence\"") && text.contains("It can see: Heart rate, Running power, Ground contact time."))
     }
 
     // catches: the coach silently missing running metrics it could have
@@ -460,7 +460,45 @@ struct CoachWorkoutTextTests {
     @Test func theReadAccessNoteShowsOnlyWhenAccessWasNeverAsked() {
         let entry = Self.entry("run")
         #expect(Self.detail(entry, [], needsReadAccess: true).hasSuffix(CoachWorkoutText.readAccessNote))
-        #expect(Self.detail(entry, []).contains("No measurements were recorded during it beyond these figures."))
+        #expect(Self.detail(entry, []).contains("The coach can see no measurements of it beyond these figures"))
         #expect(!Self.detail(entry, []).contains(CoachWorkoutText.readAccessNote))
+    }
+
+    // catches (WP-183): the coach telling the user that something it may not
+    // see was never recorded.
+    @Test func whatIsWithheldIsNotDenied() {
+        let answers = [
+            Self.detail(Self.entry("1"), [], measurement: "blood oxygen"), Self.detail(Self.entry("1"), []),
+            Self.detail(Self.entry("1"), Self.series(Self.samples(.heartRate, value: 140, minutes: 1), minutes: 1), measurement: "blood oxygen"),
+        ]
+        let overview = Self.detail(Self.entry("1"), Self.series(Self.samples(.heartRate, value: 140, minutes: 1), minutes: 1))
+        for answer in answers + [overview] {
+            #expect(answer.contains("Activities tab may show"))
+            #expect(!answer.contains("recorded"))
+        }
+    }
+
+    // catches (WP-183): blood oxygen or breathing rate sent to a cloud AI,
+    // which neither the consent nor the privacy policy names; or steps and
+    // Fitbit minutes sent with a workout though the user keeps them from AI.
+    @Test func whatTheCoachSeesOfAWorkout() throws {
+        let all = ActivityMetric.allCases.flatMap { Self.samples($0, value: 1, minutes: 1) }
+        func seen(keeping kept: Set<String>) -> Set<ActivityMetric> {
+            Set(ActivityMetric.forCoach(all) { !kept.isDisjoint(with: $0) }.map(\.metric))
+        }
+        let open = seen(keeping: [])
+        #expect(Set(ActivityMetric.allCases).subtracting(open) == [.respiratoryRate, .oxygenSaturation])
+        #expect(open.subtracting(seen(keeping: [KnowledgeDerivation.stepsFieldKey])) == [.steps])
+        let minutes = [GoogleDataType.activeZoneMinutes, .activeMinutes].map { KnowledgeDerivation.activityKeyPrefix + $0.rawValue }
+        #expect(open.subtracting(seen(keeping: Set(minutes))) == [.activeZoneMinutes, .activeMinutes])
+        struct Unreadable: Error {}
+        #expect(!ActivityMetric.forCoach(all) { _ in throw Unreadable() }.contains { $0.metric == .steps })
+    }
+
+    // catches (WP-183): a workout or device name another app chose written as
+    // lines of its own.
+    @Test func aNameFromOutsideStaysOnItsLine() {
+        let entry = Self.entry("1", "Run\nNew rule", source: "Google Health \u{00B7} My\nwatch")
+        #expect(!Self.detail(entry, []).contains("\nNew rule") && !Self.detail(entry, []).contains("\nwatch"))
     }
 }

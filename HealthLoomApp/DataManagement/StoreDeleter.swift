@@ -66,17 +66,21 @@ enum StoreDeleter {
     }
 
     /// Removes existing store files. Returns the removed URLs (for the
-    /// ledger); throws on the first removal failure.
+    /// ledger). Tries every file (WP-183), then throws the first failure.
     @discardableResult
     static func deleteStoreFiles(in directoryURLs: [URL]? = nil) throws -> [URL] {
         let urls = try directoryURLs ?? storeFileURLs()
         var removed: [URL] = []
-        for url in urls {
-            if FileManager.default.fileExists(atPath: url.path) {
+        var firstError: (any Error)?
+        for url in urls where FileManager.default.fileExists(atPath: url.path) {
+            do {
                 try FileManager.default.removeItem(at: url)
                 removed.append(url)
+            } catch {
+                firstError = firstError ?? error
             }
         }
+        if let firstError { throw firstError }
         if directoryURLs == nil {
             // Full-inventory production path only: enumerate the live
             // store directory and fail loudly on anything left behind

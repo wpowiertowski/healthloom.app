@@ -22,11 +22,14 @@ final class CoachWorkoutReader {
     private let healthStore: HKHealthStore
     /// Read at each call, so answers follow a units change mid-chat (WP-79).
     private let units: @MainActor () -> UnitPreferences
+    /// Whether the user keeps any of these profile facts from AI.
+    private let isKeptFromAI: @MainActor ([String]) throws -> Bool
 
     init(
         healthKitAuth: HealthKitAuth,
         modelContainer: ModelContainer,
         units: @escaping @MainActor () -> UnitPreferences,
+        isKeptFromAI: @escaping @MainActor ([String]) throws -> Bool,
         healthStore: HKHealthStore = HKHealthStore()
     ) {
         self.workouts = ActivitiesProvider(healthStore: healthStore)
@@ -39,6 +42,7 @@ final class CoachWorkoutReader {
         self.modelContainer = modelContainer
         self.healthStore = healthStore
         self.units = units
+        self.isKeptFromAI = isKeptFromAI
     }
 
     /// The tools' reads. The closures hold the reader (nothing else does),
@@ -66,7 +70,7 @@ final class CoachWorkoutReader {
         case .ofType(let type, let picked, let total):
             var listed: [CoachWorkoutText.Compared] = []
             for pick in picked {
-                let samples = await details.detail(for: pick.entry, includingRoute: false).samples
+                let samples = await samples(of: pick.entry)
                 listed.append(.init(
                     number: pick.number, entry: pick.entry,
                     series: ActivitySeriesBuilder.series(samples, from: pick.entry.start, to: pick.entry.end, units: units)
@@ -87,7 +91,7 @@ final class CoachWorkoutReader {
         case .missing(let text):
             return text
         case .workout(let entry, let name):
-            let samples = await details.detail(for: entry, includingRoute: false).samples
+            let samples = await samples(of: entry)
             let units = units()
             let series = ActivitySeriesBuilder.series(samples, from: entry.start, to: entry.end, units: units)
             return CoachWorkoutText.detail(
@@ -95,6 +99,10 @@ final class CoachWorkoutReader {
                 needsReadAccess: await needsReadAccess(), calendar: .autoupdatingCurrent, locale: .current
             )
         }
+    }
+
+    private func samples(of entry: ActivityEntry) async -> [ActivitySample] {
+        ActivityMetric.forCoach(await details.detail(for: entry, includingRoute: false).samples, isKeptFromAI: isKeptFromAI)
     }
 
     /// The Activities tab's list for the coach's window: HealthKit workouts
@@ -119,5 +127,42 @@ final class CoachWorkoutReader {
     private func needsReadAccess() async -> Bool {
         let status = try? await healthStore.statusForAuthorizationRequest(toShare: [], read: Set(ActivityDetailProvider.readTypes.map { $0 as HKObjectType }))
         return status == .shouldRequest
+    }
+}
+
+extension ActivityMetric {
+    /// The measurements of a workout the coach may see (WP-183).
+    static func forCoach(_ samples: [ActivitySample], isKeptFromAI: ([String]) throws -> Bool) -> [ActivitySample] {
+        let allowed = allCases.filter { metric in
+            switch metric.coachAccess {
+            case .always: true
+            case .never: false
+            // Kept when it can't be told.
+            case .unlessKept(let fact): ((try? isKeptFromAI([fact])) ?? true) == false
+            }
+        }
+        return samples.filter { allowed.contains($0.metric) }
+    }
+
+    private enum CoachAccess {
+        case always
+        /// Not named in the consent for cloud AI, nor in the privacy policy.
+        case never
+        /// Only while the profile fact on the same thing isn't kept from AI.
+        case unlessKept(String)
+    }
+
+    /// Exhaustive, so a new measurement can't reach the coach undecided.
+    private var coachAccess: CoachAccess {
+        switch self {
+        case .respiratoryRate, .oxygenSaturation: .never
+        case .steps: .unlessKept(KnowledgeDerivation.stepsFieldKey)
+        case .activeZoneMinutes: .unlessKept(KnowledgeDerivation.activityKeyPrefix + GoogleDataType.activeZoneMinutes.rawValue)
+        case .activeMinutes: .unlessKept(KnowledgeDerivation.activityKeyPrefix + GoogleDataType.activeMinutes.rawValue)
+        case .heartRate, .activeEnergy, .distance, .cyclingDistance, .swimmingDistance, .runningSpeed, .runningPower,
+             .runningStrideLength, .runningVerticalOscillation, .runningGroundContactTime, .cyclingSpeed, .cyclingPower,
+             .cyclingCadence, .swimmingStrokes, .flightsClimbed:
+            .always
+        }
     }
 }

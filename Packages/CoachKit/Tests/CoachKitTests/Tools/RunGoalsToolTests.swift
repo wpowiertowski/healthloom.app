@@ -9,12 +9,21 @@ import Testing
 @MainActor
 final class RunGoalsBox {
     var stored: RunGoals?
+    var suggestion: RunGoalsChange?
     var unit = DistanceUnit.kilometers
     /// Newest first.
     var messages: [String] = []
 
     var goals: CoachRunGoals {
-        CoachRunGoals(read: { self.stored }, write: { self.stored = $0 }, unit: { self.unit }, recentMessages: { self.messages })
+        CoachRunGoals(
+            read: { self.stored }, suggestion: { self.suggestion }, suggest: { self.suggestion = $0 },
+            unit: { self.unit }, recentMessages: { self.messages }
+        )
+    }
+
+    /// The goals the coach suggests.
+    var suggested: RunGoals? {
+        if case .set(let goals) = suggestion { goals } else { nil }
     }
 }
 
@@ -24,16 +33,42 @@ struct RunGoalsToolTests {
     private let box = RunGoalsBox()
     private var tool: RunGoalsTool { RunGoalsTool(goals: box.goals) }
 
-    // catches: goals reported as set but not stored, or stored wrongly.
-    @Test func setsReadsAndClears() async throws {
+    // catches (WP-183): the coach changing the goals itself -- on its own, or
+    // on words in a workout's name -- or telling the user that it did.
+    @Test func itOnlySuggests() async throws {
+        let before = RunGoals(pace: .init(300, 310), cadence: nil)
+        box.stored = before
         let set = try await tool.call(arguments: .init(action: "set", paceRange: "5:20-5:40", cadenceRange: "165-175"))
-        #expect(box.stored == RunGoals(pace: .init(320, 340), cadence: .init(165, 175)))
-        #expect(set.contains("5:20\u{2013}5:40 /km"))
-        #expect(try await tool.call(arguments: .init(action: "read")).contains("165\u{2013}175"))
-        #expect(box.stored != nil)
+        #expect(box.suggested == RunGoals(pace: .init(320, 340), cadence: .init(165, 175)))
+        #expect(set.contains("5:20\u{2013}5:40 /km") && set.contains("Nothing has changed yet"))
+        let read = try await tool.call(arguments: .init(action: "read"))
+        #expect(read.contains("5:00\u{2013}5:10") && read.contains("not accepted yet: "))
+        #expect(try await tool.call(arguments: .init(action: "clear")).contains("Nothing has changed yet"))
+        #expect(box.suggestion == .clear)
+        #expect(try await tool.call(arguments: .init(action: "read")).contains("Removing them is suggested"))
+        #expect(box.stored == before)
+    }
+
+    // catches: "clear my goals", then "just 5:20 to 5:40", bringing back the
+    // cadence the user had dropped.
+    @Test func aClearedGoalStaysOutOfTheNextSuggestion() async throws {
+        box.stored = RunGoals(pace: .init(300, 310), cadence: .init(165, 175))
         _ = try await tool.call(arguments: .init(action: "clear"))
-        #expect(box.stored == nil)
+        _ = try await tool.call(arguments: .init(action: "set", paceRange: "5:20-5:40"))
+        #expect(box.suggested == RunGoals(pace: .init(320, 340), cadence: nil))
+    }
+
+    // catches: a suggestion with nothing to change, or an older one left
+    // waiting after the user went back on it.
+    @Test func nothingToChangeIsNoSuggestion() async throws {
         #expect(try await tool.call(arguments: .init(action: "read")) == "No run goals are set.")
+        _ = try await tool.call(arguments: .init(action: "set", paceRange: "5:20-5:40"))
+        #expect(try await tool.call(arguments: .init(action: "clear")) == "No run goals are set.")
+        #expect(box.suggestion == nil)
+        box.stored = RunGoals(pace: .init(320, 340), cadence: nil)
+        _ = try await tool.call(arguments: .init(action: "clear"))
+        #expect(try await tool.call(arguments: .init(action: "set", paceRange: "5:20-5:40")).contains("already"))
+        #expect(box.suggestion == nil)
     }
 
     // catches: a mile pace stored as a kilometre one, which would ask a
@@ -41,7 +76,7 @@ struct RunGoalsToolTests {
     @Test func milesAreConverted() async throws {
         box.unit = .miles
         let answer = try await tool.call(arguments: .init(action: "set", paceRange: "8:35-9:07"))
-        let pace = try #require(box.stored?.pace)
+        let pace = try #require(box.suggested?.pace)
         #expect(pace.lower.rounded() == 320)
         #expect(pace.upper.rounded() == 340)
         #expect(answer.contains("8:35\u{2013}9:07 /mi"))
@@ -75,6 +110,7 @@ struct RunGoalsToolTests {
         box.stored = before
         #expect(try await tool.call(arguments: arguments).hasPrefix("Nothing was changed."))
         #expect(box.stored == before)
+        #expect(box.suggestion == nil)
     }
 
     // catches: a range written the ways models write one refused, or only one
@@ -82,7 +118,7 @@ struct RunGoalsToolTests {
     @Test(arguments: ["5:20-5:40", "5:20\u{2013}5:40 /km", "5:20 to 5:40 min/km", " 5:40 - 5:20"])
     func rangesInAnyWriting(range: String) async throws {
         _ = try await tool.call(arguments: .init(action: "Set", paceRange: range, cadenceRange: "165 to 175 spm"))
-        #expect(box.stored == RunGoals(pace: .init(320, 340), cadence: .init(165, 175)))
+        #expect(box.suggested == RunGoals(pace: .init(320, 340), cadence: .init(165, 175)))
     }
 
     // catches: a pace in the unit the user named stored in the one their app
@@ -93,7 +129,7 @@ struct RunGoalsToolTests {
     ]) func aNamedUnitIsTheOneMeant(setting: DistanceUnit, range: String) async throws {
         box.unit = setting
         _ = try await tool.call(arguments: .init(action: "set", paceRange: range))
-        let pace = try #require(box.stored?.pace)
+        let pace = try #require(box.suggested?.pace)
         #expect(pace.lower.rounded() == 320)
         #expect(pace.upper.rounded() == 340)
     }
@@ -135,8 +171,8 @@ struct RunGoalsToolTests {
         box.unit = setting
         box.messages = [message]
         _ = try await tool.call(arguments: .init(action: "set", paceRange: range))
-        #expect(box.stored?.pace?.lower.rounded() == 320)
-        #expect(box.stored?.pace?.upper.rounded() == 340)
+        #expect(box.suggested?.pace?.lower.rounded() == 320)
+        #expect(box.suggested?.pace?.upper.rounded() == 340)
     }
 
     // catches: whole-minute paces not recognised as the user's.
@@ -144,7 +180,7 @@ struct RunGoalsToolTests {
     func wholeMinutes(message: String) async throws {
         box.messages = [message]
         _ = try await tool.call(arguments: .init(action: "set", paceRange: "9:00-9:30"))
-        #expect(box.stored?.pace?.lower.rounded() == 336)
+        #expect(box.suggested?.pace?.lower.rounded() == 336)
     }
 
     // catches: the seconds of the user's pace taken for a whole-minute one,
@@ -152,7 +188,7 @@ struct RunGoalsToolTests {
     @Test func secondsAreNotAPace() async throws {
         box.messages = ["9:05 per mile felt easy, pick something faster"]
         _ = try await tool.call(arguments: .init(action: "set", paceRange: "5:00-5:10 /km"))
-        #expect(box.stored?.pace == RunGoals.Band(300, 310))
+        #expect(box.suggested?.pace == RunGoals.Band(300, 310))
     }
 
     private nonisolated static let corrections: [(messages: [String], range: String, setting: DistanceUnit)] = [
@@ -175,8 +211,8 @@ struct RunGoalsToolTests {
         box.unit = setting
         box.messages = messages
         _ = try await tool.call(arguments: .init(action: "set", paceRange: range))
-        #expect(box.stored?.pace?.lower.rounded() == 320)
-        #expect(box.stored?.pace?.upper.rounded() == 340)
+        #expect(box.suggested?.pace?.lower.rounded() == 320)
+        #expect(box.suggested?.pace?.upper.rounded() == 340)
     }
 
     private nonisolated static let unclear: [(messages: [String], range: String, answer: String)] = [
@@ -203,24 +239,24 @@ struct RunGoalsToolTests {
     @Test(arguments: unclear) func anUnclearUnitIsAsked(messages: [String], range: String, answer: String) async throws {
         box.messages = messages
         #expect(try await tool.call(arguments: .init(action: "set", paceRange: range)).contains(answer))
-        #expect(box.stored == nil)
+        #expect(box.suggested == nil)
     }
 
     // catches: figures sent without an action refused, or taken for a look.
     @Test func anActionCanBeLeftOut() async throws {
         _ = try await tool.call(arguments: .init(paceRange: "5:20-5:40"))
-        #expect(box.stored?.pace == RunGoals.Band(320, 340))
-        #expect(try await tool.call(arguments: .init()).hasPrefix("Current run goals"))
+        #expect(box.suggested?.pace == RunGoals.Band(320, 340))
+        #expect(try await tool.call(arguments: .init()).hasPrefix("No run goals are set. Suggested"))
     }
 
     // catches: a new pace throwing away the cadence goal, or the reverse.
     @Test func settingOneKeepsTheOther() async throws {
         _ = try await tool.call(arguments: .init(action: "set", paceRange: "5:20-5:40"))
         let answer = try await tool.call(arguments: .init(action: "set", cadenceRange: "165-175"))
-        #expect(box.stored == RunGoals(pace: .init(320, 340), cadence: .init(165, 175)))
+        #expect(box.suggested == RunGoals(pace: .init(320, 340), cadence: .init(165, 175)))
         #expect(answer.contains("5:20") && answer.contains("165"))
         _ = try await tool.call(arguments: .init(action: "set", paceRange: "5:00-5:10"))
-        #expect(box.stored == RunGoals(pace: .init(300, 310), cadence: .init(165, 175)))
+        #expect(box.suggested == RunGoals(pace: .init(300, 310), cadence: .init(165, 175)))
     }
 
     // catches: goals changed by a reply the user had stopped.
@@ -230,19 +266,19 @@ struct RunGoalsToolTests {
             return try await tool.call(arguments: .init(action: "set", cadenceRange: "165-175"))
         }
         await #expect(throws: CancellationError.self) { try await call.value }
-        #expect(box.stored == nil)
+        #expect(box.suggested == nil)
     }
 
     // catches: a whole minute refused, or only the other end taken.
     @Test(arguments: [("5-5:30", 300.0, 330.0), ("5:30-6", 330.0, 360.0), ("5 to 6 min/km", 300.0, 360.0)])
     func wholeMinutesInARange(range: String, lower: Double, upper: Double) async throws {
         _ = try await tool.call(arguments: .init(action: "set", paceRange: range))
-        #expect(box.stored?.pace == RunGoals.Band(lower, upper))
+        #expect(box.suggested?.pace == RunGoals.Band(lower, upper))
     }
 
     // catches: a single figure, which someone can ask for, refused.
     @Test func aSingleFigureIsAGoal() async throws {
         _ = try await tool.call(arguments: .init(action: "set", paceRange: "5:30", cadenceRange: "170"))
-        #expect(box.stored == RunGoals(pace: .init(330, 330), cadence: .init(170, 170)))
+        #expect(box.suggested == RunGoals(pace: .init(330, 330), cadence: .init(170, 170)))
     }
 }

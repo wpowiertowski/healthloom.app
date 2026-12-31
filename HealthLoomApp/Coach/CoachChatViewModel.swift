@@ -275,7 +275,10 @@ final class CoachChatViewModel {
             catalog: deps.tierCatalog
         )
         deps.factory.onStopReply { [weak self] tier, discarding in
-            guard let self, let replyingTier, tier == nil || tier == replyingTier else { return }
+            guard let self else { return }
+            // A suggestion goes with the chat it came from, and with AI.
+            if discarding || !deps.tierCatalog.isAIOn() { deps.runGoals.declineSuggestion() }
+            guard let replyingTier, tier == nil || tier == replyingTier else { return }
             isReplyDiscarded = isReplyDiscarded || discarding
             stop()
         }
@@ -682,11 +685,12 @@ final class CoachChatViewModel {
         )
     }
 
-    /// The goals as the coach's tool reads and writes them.
+    /// The goals as the coach's tool reads them and suggests others.
     var coachRunGoals: CoachRunGoals {
         CoachRunGoals(
             read: { [runGoals = deps.runGoals] in runGoals.goals },
-            write: { [runGoals = deps.runGoals] in runGoals.set($0) },
+            suggestion: { [runGoals = deps.runGoals] in runGoals.suggestion },
+            suggest: { [runGoals = deps.runGoals] in runGoals.suggest($0) },
             unit: { [units = deps.units] in units().distance },
             recentMessages: { [weak self] in
                 // A few, for "8:35 per mile", "shall I set it?", "yes".
@@ -699,6 +703,19 @@ final class CoachChatViewModel {
     var runGoalsText: [String] { deps.runGoals.goals?.parts(unit: deps.units().distance) ?? [] }
 
     func clearRunGoals() { deps.runGoals.set(nil) }
+
+    /// What the coach suggests for them, line by line; nil without one.
+    var runGoalsSuggestion: [String]? {
+        switch deps.runGoals.suggestion {
+        case .set(let goals): goals.parts(unit: deps.units().distance)
+        case .clear: ["remove your run goals"]
+        case nil: nil
+        }
+    }
+
+    func answerRunGoalsSuggestion(accepted: Bool) {
+        if accepted { deps.runGoals.acceptSuggestion() } else { deps.runGoals.declineSuggestion() }
+    }
 
     private func chatSession(instructions: String, tier: ModelTier) -> any CoachSession {
         deps.factory.makeSession(

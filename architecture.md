@@ -621,8 +621,9 @@ a run) goes over WatchConnectivity (WP-156).
   travels as WatchConnectivity's application context: the system keeps only the latest and
   delivers it when the watch wakes, so there is nothing to queue, merge or store. A run
   keeps the settings it started with.
-- **Run goals (`RunGoals`, WP-156).** The coach sets a pace range, a cadence range or both,
-  only when asked, through the `runGoals` tool -- the first tool that changes anything. A
+- **Run goals (`RunGoals`, WP-156).** The coach suggests a pace range, a cadence range or
+  both, only when asked, through the `runGoals` tool; the user accepts them above the chat, and
+  only that changes them (WP-183). A
   pace's unit is read from the user's own words where the figures are theirs
   (`RunGoalsRequest`), not left to the model. It
   changes no health data, and the Coach tab shows the goals above the conversation, with a

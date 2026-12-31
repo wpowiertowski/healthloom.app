@@ -97,7 +97,7 @@ public struct GetWorkoutsTool: Tool, Sendable {
     ) -> GetWorkoutsTool {
         GetWorkoutsTool { type, count in
             try await store.gatedAnswer(coveredKeys: coveredKeys, excludedMessage: excludedMessage) {
-                try await list(type, count)
+                CoachTools.asData(try await list(type, count))
             }
         }
     }

@@ -15,6 +15,7 @@
 		026FA68CC32045A6930347F7 /* ActivitiesProvider.swift in Sources */ = {isa = PBXBuildFile; fileRef = F832D79C0293DFF02EB3AAF6 /* ActivitiesProvider.swift */; };
 		02ABBBD1C21C78714BA6CC35 /* panel-light-AXXXL.png in Resources */ = {isa = PBXBuildFile; fileRef = 5FA41B36FFB4A4D18BE188AC /* panel-light-AXXXL.png */; };
 		0313E6620CCE894F151DE94B /* HRVRMSSDRepair.swift in Sources */ = {isa = PBXBuildFile; fileRef = FC7A9684EFAA9F365B189FA0 /* HRVRMSSDRepair.swift */; };
+		04166DEA51B995B41B3B11D8 /* runGoalsSuggestion-light-AXXXL.png in Resources */ = {isa = PBXBuildFile; fileRef = 98B54402D917EBFEBD5E2E36 /* runGoalsSuggestion-light-AXXXL.png */; };
 		0528FF7C8E978BBAD1BB1631 /* SettingsCopyTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 59F77197EAA2EB2D5A5A91D6 /* SettingsCopyTests.swift */; };
 		063EAA2C72566E4A7AC01CC3 /* tierConsent-dark-AXXXL.png in Resources */ = {isa = PBXBuildFile; fileRef = 67925A04171E0C78B13802AB /* tierConsent-dark-AXXXL.png */; };
 		0662DA34D3EC8DCB3641BED6 /* InsightUITests.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA89693D81AB7314BCB9E27F /* InsightUITests.swift */; };
@@ -48,6 +49,7 @@
 		1F011609A2AD13C5736465C4 /* SilkscreenText.swift in Sources */ = {isa = PBXBuildFile; fileRef = FC615B4379DAD1A1966D20ED /* SilkscreenText.swift */; };
 		20123AE08E73B1A495D88965 /* ActivitiesModels.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0E7989268ED1830EB10D8B79 /* ActivitiesModels.swift */; };
 		20A485CD83CFCF49478E495E /* InsightNotificationContent.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9E381DBA043CB6A38E879E72 /* InsightNotificationContent.swift */; };
+		225C3F4B8030CE0D0BF63F7E /* runGoalsSuggestion-light-XL.png in Resources */ = {isa = PBXBuildFile; fileRef = FC300C6ECA54C33CA31096F8 /* runGoalsSuggestion-light-XL.png */; };
 		22FEC24995F8BE791E356586 /* TodayHeaderModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6556B2420E8B57E0F8E800EF /* TodayHeaderModel.swift */; };
 		23547BB1A459FBBD35FBA783 /* InsightNotifier.swift in Sources */ = {isa = PBXBuildFile; fileRef = 18ADA5529703601F668C1171 /* InsightNotifier.swift */; };
 		242C7897686494C62D500D3E /* partialHero-light-XS.png in Resources */ = {isa = PBXBuildFile; fileRef = 30AAA632D5A289D1207D9F65 /* partialHero-light-XS.png */; };
@@ -189,6 +191,7 @@
 		866248954CE11A9AF780D159 /* CoachWorkoutTextTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = BC34CDF337D3EE993807AE82 /* CoachWorkoutTextTests.swift */; };
 		8679E00F954C322A8043325F /* WipeFlowView.swift in Sources */ = {isa = PBXBuildFile; fileRef = F96F321D8A03337BD0E89E06 /* WipeFlowView.swift */; };
 		86F4925BF714DAB1301C4E4A /* IssueFormTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2CC807B266CFDCA3B4D5C8EA /* IssueFormTests.swift */; };
+		8709A5E6728E2DF443C43CAE /* runGoalsSuggestion-dark-XL.png in Resources */ = {isa = PBXBuildFile; fileRef = 09D6E6D96A36D76B7F10A99F /* runGoalsSuggestion-dark-XL.png */; };
 		8720237CB475CE49875B7DE2 /* DashboardSnapshotTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = EA3A2506BECFFDA37FBF79B3 /* DashboardSnapshotTests.swift */; };
 		87581265A61D3A84A2B6FE58 /* WatchPriorityPreferences.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1627F7ACD1E039C95A247CF3 /* WatchPriorityPreferences.swift */; };
 		8786EDC16047F19A639117A7 /* UnitPreferences.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0FCD2633A50841FEA0B4E1BC /* UnitPreferences.swift */; };
@@ -407,6 +410,7 @@
 		079D86513B6CFD5C8DADBCBF /* ActivitySeries.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ActivitySeries.swift; sourceTree = "<group>"; };
 		09A32B6F6EACB1CC1EC68EBC /* syncRow-neverSynced-dark-XS.png */ = {isa = PBXFileReference; lastKnownFileType = image.png; path = "syncRow-neverSynced-dark-XS.png"; sourceTree = "<group>"; };
 		09B88BE5339D87AAFCEEB3AB /* ProfileFactsPanel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ProfileFactsPanel.swift; sourceTree = "<group>"; };
+		09D6E6D96A36D76B7F10A99F /* runGoalsSuggestion-dark-XL.png */ = {isa = PBXFileReference; lastKnownFileType = image.png; path = "runGoalsSuggestion-dark-XL.png"; sourceTree = "<group>"; };
 		0C868DB127216A12213E5695 /* workoutSourceRow-dark-AXXXL.png */ = {isa = PBXFileReference; lastKnownFileType = image.png; path = "workoutSourceRow-dark-AXXXL.png"; sourceTree = "<group>"; };
 		0DD2C8276C0C2B2E67285CA7 /* facts-dark-XL.png */ = {isa = PBXFileReference; lastKnownFileType = image.png; path = "facts-dark-XL.png"; sourceTree = "<group>"; };
 		0E4B4ADD9559FAE4AF8FC030 /* HealthKitPermissionView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HealthKitPermissionView.swift; sourceTree = "<group>"; };
@@ -601,6 +605,7 @@
 		97783DB11B12EF2985A05D99 /* HealthKitUnavailableView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HealthKitUnavailableView.swift; sourceTree = "<group>"; };
 		97A7943F9BC78BFB3396DF75 /* SyncRunProgressTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SyncRunProgressTests.swift; sourceTree = "<group>"; };
 		985B149FD26CE47AA58C40A9 /* tierConsentScrolled-light-XL.png */ = {isa = PBXFileReference; lastKnownFileType = image.png; path = "tierConsentScrolled-light-XL.png"; sourceTree = "<group>"; };
+		98B54402D917EBFEBD5E2E36 /* runGoalsSuggestion-light-AXXXL.png */ = {isa = PBXFileReference; lastKnownFileType = image.png; path = "runGoalsSuggestion-light-AXXXL.png"; sourceTree = "<group>"; };
 		99168A76726FB69F20CC579A /* firstScoreHero-dark-XL.png */ = {isa = PBXFileReference; lastKnownFileType = image.png; path = "firstScoreHero-dark-XL.png"; sourceTree = "<group>"; };
 		9943BA09D060DB1924CC7611 /* tipJar-light-XXXL.png */ = {isa = PBXFileReference; lastKnownFileType = image.png; path = "tipJar-light-XXXL.png"; sourceTree = "<group>"; };
 		99A386DC087D77FE2113FA92 /* AIModelsSheetRaceTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AIModelsSheetRaceTests.swift; sourceTree = "<group>"; };
@@ -730,6 +735,7 @@
 		F96F321D8A03337BD0E89E06 /* WipeFlowView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WipeFlowView.swift; sourceTree = "<group>"; };
 		FA50040D4B481683E1570244 /* removal-light-XL.png */ = {isa = PBXFileReference; lastKnownFileType = image.png; path = "removal-light-XL.png"; sourceTree = "<group>"; };
 		FAD20EA088C29D909B7A2126 /* FittedCornersTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FittedCornersTests.swift; sourceTree = "<group>"; };
+		FC300C6ECA54C33CA31096F8 /* runGoalsSuggestion-light-XL.png */ = {isa = PBXFileReference; lastKnownFileType = image.png; path = "runGoalsSuggestion-light-XL.png"; sourceTree = "<group>"; };
 		FC615B4379DAD1A1966D20ED /* SilkscreenText.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SilkscreenText.swift; sourceTree = "<group>"; };
 		FC67D59F816F8463B444FEF9 /* list-dark-AXXXL.png */ = {isa = PBXFileReference; lastKnownFileType = image.png; path = "list-dark-AXXXL.png"; sourceTree = "<group>"; };
 		FC69C312C576BF9615853157 /* failedRows-light-AXXXL.png */ = {isa = PBXFileReference; lastKnownFileType = image.png; path = "failedRows-light-AXXXL.png"; sourceTree = "<group>"; };
@@ -1055,6 +1061,9 @@
 				72846526559DA8E2D9568D9B /* runGoals-dark-XL.png */,
 				EAB9B35702920E2228BC516D /* runGoals-light-AXXXL.png */,
 				F82F403BD86F4FE09B57F235 /* runGoals-light-XL.png */,
+				09D6E6D96A36D76B7F10A99F /* runGoalsSuggestion-dark-XL.png */,
+				98B54402D917EBFEBD5E2E36 /* runGoalsSuggestion-light-AXXXL.png */,
+				FC300C6ECA54C33CA31096F8 /* runGoalsSuggestion-light-XL.png */,
 			);
 			path = CoachSnapshotTests;
 			sourceTree = "<group>";
@@ -1642,6 +1651,9 @@
 				75A6ECC9AD57E860ECA9B525 /* runGoals-dark-XL.png in Resources */,
 				D14AD60D7C621108F3B88C36 /* runGoals-light-AXXXL.png in Resources */,
 				712534E6E78BCF3702B226CC /* runGoals-light-XL.png in Resources */,
+				8709A5E6728E2DF443C43CAE /* runGoalsSuggestion-dark-XL.png in Resources */,
+				04166DEA51B995B41B3B11D8 /* runGoalsSuggestion-light-AXXXL.png in Resources */,
+				225C3F4B8030CE0D0BF63F7E /* runGoalsSuggestion-light-XL.png in Resources */,
 				97F94DE436BF306852E54F47 /* scoredHero-dark-AXXXL.png in Resources */,
 				F120E2253FC52364EA152C38 /* scoredHero-dark-XL.png in Resources */,
 				4531702CCBBCF51A21FE6102 /* scoredHero-dark-XS.png in Resources */,
