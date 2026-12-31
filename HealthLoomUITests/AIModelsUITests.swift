@@ -116,21 +116,6 @@ final class AIModelsUITests: XCTestCase {
         )
     }
 
-    /// Scrolls until the element is hittable (exists + visible +
-    /// enabled), not merely existing: row controls near the screen bottom
-    /// exist while still tucked under the tab bar, and taps there hit the
-    /// chrome instead of the control.
-    @MainActor
-    private func scrollUntilHittable(_ element: XCUIElement, in app: XCUIApplication, maxAttempts: Int = 20) {
-        var attempts = 0
-        while !element.isHittable && attempts < maxAttempts {
-            let start = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.65))
-            let end = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.35))
-            start.press(forDuration: 0.05, thenDragTo: end)
-            attempts += 1
-        }
-    }
-
     /// Launches into the scenario, lands on Settings, opens AI Models.
     @MainActor
     private func openAIModels(_ app: XCUIApplication) -> XCUIElementQuery {
@@ -320,8 +305,10 @@ final class AIModelsUITests: XCTestCase {
         // Delete the key: the row reports the key blocker (toggle
         // preference stays; the gate is what dropped).
         let delete = anyElement["aimodels.key.delete.claude"]
-        scrollUntilHittable(delete, in: app)
-        XCTAssertTrue(delete.isHittable, "delete key button never became hittable")
+        // Clear of the tab bar: "Use AI" above moved the button behind it,
+        // where the tap switched to Settings instead (CI, WP-176).
+        scrollToHittable(delete, in: app)
+        XCTAssertTrue(isTappable(delete, in: app), "delete key button never became tappable")
         // WP-29 re-review: the Delete button needs the trailing-edge tap
         // (same whole-row accessibility-frame reason as the toggles).
         tapTrailing(delete)
