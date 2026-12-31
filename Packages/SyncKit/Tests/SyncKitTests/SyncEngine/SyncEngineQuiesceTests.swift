@@ -63,6 +63,38 @@ private final class WipeLatch: @unchecked Sendable {
         #expect(mock.calls.count == 1)
     }
 
+    // catches (WP-179): the wipe deleting while a sync still writes, whether
+    // the app started it or a background refresh.
+    @Test(.timeLimit(.minutes(1)))
+    func stoppingWaitsForTheRunsUnderWay() async throws {
+        let container = try CoreModel.makeContainer(inMemory: true)
+        let mock = MockGoogleReconcileClient()
+        let gate = AsyncGate()
+        mock.gate = gate
+        let latch = WipeLatch()
+        let engine = SyncEngine(
+            client: mock,
+            writer: HealthKitWriter(store: MockHealthStore()),
+            modelContainer: container,
+            isQuiesced: { latch.isLatched }
+        )
+        let run = Task { await engine.sync(type: .steps) }
+        await gate.waitUntilEntered()
+        latch.latch()
+        let stopped = WipeLatch()
+        let stop = Task {
+            await engine.stopAll()
+            stopped.latch()
+        }
+        try await Task.sleep(for: .milliseconds(50))
+        #expect(!stopped.isLatched)
+        await gate.open()
+        await stop.value
+        #expect(await run.value.status == .cancelled)
+        #expect(mock.calls.count == 1)
+        await engine.stopAll() // nothing under way: returns
+    }
+
     @Test func unquiescedSyncRunsNormally() async throws {
         // Pin: the default (unlatched) path is unaffected — an empty window still
         // succeeds and mints its cursor row.

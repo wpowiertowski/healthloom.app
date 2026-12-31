@@ -150,13 +150,19 @@ public final class KnowledgeStore {
     private var isRefreshing = false
     private var refreshWaiters: [CheckedContinuation<Void, Never>] = []
 
+    /// A wipe has begun (WP-179): a refresh, also one reading Apple Health at
+    /// that moment, saves nothing more.
+    private let isQuiesced: () -> Bool
+
     public init(
         modelContainer: ModelContainer,
         healthReadStore: HealthReadStore,
         calendar: Calendar = .current,
         watchPriority: any WatchPriorityPreferenceReading = UserDefaultsWatchPriorityPreference(),
-        removedActivities: any RemovedActivitiesReading = UserDefaultsRemovedActivities()
+        removedActivities: any RemovedActivitiesReading = UserDefaultsRemovedActivities(),
+        isQuiesced: @escaping () -> Bool = { false }
     ) {
+        self.isQuiesced = isQuiesced
         self.modelContainer = modelContainer
         self.healthReadStore = healthReadStore
         self.calendar = calendar
@@ -195,6 +201,7 @@ public final class KnowledgeStore {
     public func refresh(now: Date = .now) async throws -> KnowledgeProfile {
         await acquireRefreshLock()
         defer { releaseRefreshLock() }
+        guard !isQuiesced() else { throw CancellationError() }
         return try await performRefresh(now: now)
     }
 
@@ -308,6 +315,7 @@ public final class KnowledgeStore {
         }
         derived.append(contentsOf: local.localOnlyFields)
 
+        guard !isQuiesced() else { throw CancellationError() }
         let context = ModelContext(modelContainer)
         let profile = try fetchOrCreateProfile(context: context)
         // Code review (2026-08-28) finding #1: `Dictionary(uniqueKeysWithValues:)`

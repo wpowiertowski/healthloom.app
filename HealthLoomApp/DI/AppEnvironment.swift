@@ -161,6 +161,14 @@ final class AppEnvironment {
         return true
     }
 
+    /// WP-179: a phone set up from a backup has the app's settings but not
+    /// its store, which backups leave out. What the settings say was already
+    /// fetched into it isn't there, and would never be fetched again.
+    static func forgetAMissingStore(at store: URL?, defaults: UserDefaults = .standard) {
+        guard let store, !FileManager.default.fileExists(atPath: store.path) else { return }
+        UserDefaultsBackfillHorizonRecordStore.removeAll(from: defaults)
+    }
+
     /// Opens the store, falling back LOUDLY (round-6 item 3) — decided:
     /// launch on a memory store (availability) + published flag + fault
     /// log (honesty), never a silent discard and never a hard crash on
@@ -349,6 +357,9 @@ final class AppEnvironment {
             GoogleConnectionSetting().clearSkipped()
         }
 
+        if !launchConfiguration.isUITest {
+            Self.forgetAMissingStore(at: try? CoreModel.productionStoreURL())
+        }
         let container: ModelContainer
         let ephemeral: Bool
         do {
@@ -391,7 +402,7 @@ final class AppEnvironment {
             WatchSettings(units: unitSettings.preferences, goals: tierSettings.isAIOn ? runGoals.goals : nil)
         }
         if !launchConfiguration.isUITest { watchLink.start() }
-        self.dataTabValues = DataTabValues(defaults: launchConfiguration.isUITest ? nil : .standard)
+        self.dataTabValues = DataTabValues(file: launchConfiguration.isUITest ? nil : .dataTab)
 
         let authManager = GoogleAuthManager(
             config: Self.googleAuthConfig,
@@ -519,7 +530,8 @@ final class AppEnvironment {
         // `refresh()` simply reads empty until granted.
         let knowledgeStore = KnowledgeStore(
             modelContainer: container,
-            healthReadStore: HealthKitReadStore()
+            healthReadStore: HealthKitReadStore(),
+            isQuiesced: { WipeQuiesce.isLatched }
         )
         self.knowledgeStore = knowledgeStore
         // Round-10 item 3: the trigger that feeds non-Coach users —
@@ -740,6 +752,7 @@ final class AppEnvironment {
                 return ReadinessInputsProvider.assemble(await provider.aggregates())
             },
             sharedWithAI: { try knowledgeStore.sharedWithAI($0) },
+            isWiping: { WipeQuiesce.isLatched },
             now: Date.init,
             calendar: .current
         ))

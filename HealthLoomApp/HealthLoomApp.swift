@@ -25,6 +25,8 @@ struct HealthLoomApp: App {
     @Environment(\.scenePhase) private var scenePhase
 
     init() {
+        NetworkCache.turnOff()
+        PrivacyCover.shared.start()
         let environment = AppEnvironment()
         _appEnvironment = State(initialValue: environment)
 
@@ -171,9 +173,11 @@ struct HealthLoomApp: App {
                 let backfill = appEnvironment.backfillCoordinator
                 let container = appEnvironment.modelContainer
                 Task {
-                    await OneTimeTask.runIfNeeded(key: "com.healthloom.repair.retiredReadinessHistory") {
-                        ReadinessScoreHistory.removeRetiredHistory()
-                        return "retired readiness history removed"
+                    // WP-179: settings are in every backup.
+                    await OneTimeTask.runIfNeeded(key: "com.healthloom.repair.healthValuesOutOfSettings") {
+                        try ReadinessScoreHistory().takeOver()
+                        UserDefaults.standard.removeObject(forKey: DataTabValues.retiredDefaultsKey)
+                        return "health values moved out of settings"
                     }
                     await DuplicateWriteRepair.runIfNeeded { type in
                         try await syncEngine.removeDuplicateWrites(of: type)

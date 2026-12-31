@@ -27,6 +27,24 @@ private func makeStore(readStore: MockHealthReadStore = MockHealthReadStore()) t
 @Suite("KnowledgeStore.refresh persistence")
 @MainActor
 struct KnowledgeStoreRefreshTests {
+    // catches (WP-179): health facts saved after a wipe began, by a refresh
+    // that started before it or after.
+    @Test("a refresh saves nothing once a wipe has begun", arguments: [0, 1])
+    func aWipeStopsARefresh(checksBeforeTheWipe: Int) async throws {
+        let readStore = MockHealthReadStore()
+        readStore.steps = [DailyQuantityValue(day: .now, value: 8000)]
+        let container = try CoreModel.makeContainer(inMemory: true)
+        var checks = 0
+        let store = KnowledgeStore(
+            modelContainer: container, healthReadStore: readStore,
+            watchPriority: AlwaysOnWatchPriorityPreference(), removedActivities: NoRemovedActivities(),
+            isQuiesced: { checks += 1; return checks > checksBeforeTheWipe }
+        )
+        await #expect(throws: CancellationError.self) { _ = try await store.refresh() }
+        #expect(checks == checksBeforeTheWipe + 1)
+        #expect(try ModelContext(container).fetchCount(FetchDescriptor<KnowledgeProfile>()) == 0)
+    }
+
     @Test("derived fields persist to the single KnowledgeProfile row")
     func persistsDerivedFields() async throws {
         let readStore = MockHealthReadStore()

@@ -29,3 +29,13 @@ func reconcileUsesDefaultBaseURL() async throws {
     #expect(url.hasPrefix(GoogleHealthClientConfig.defaultBaseURL))
     #expect(!url.contains("fitbit"))
 }
+
+// catches (WP-179): health replies, or the token sent for them, kept on disk
+// by the network layer.
+@Test("the client's own session keeps nothing")
+func uncachedSessionKeepsNothing() {
+    let configuration = URLSession.uncached.configuration
+    #expect(configuration.urlCache == nil)
+    #expect(configuration.httpCookieStorage == nil)
+    #expect(configuration.urlCredentialStorage == nil)
+}

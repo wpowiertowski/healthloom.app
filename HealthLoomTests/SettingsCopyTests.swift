@@ -23,5 +23,6 @@ import Testing
         #expect(!SettingsView.insightsFootnote(pccLive: false).contains("Apple cloud"))
         #expect(SettingsView.insightsFootnote(pccLive: false).contains("on your iPhone"))
         #expect(SettingsView.insightsFootnote(pccLive: true).contains("Apple cloud"))
+        #expect(!SettingsView.insightsFootnote(pccLive: false).contains("headline"))
     }
 }

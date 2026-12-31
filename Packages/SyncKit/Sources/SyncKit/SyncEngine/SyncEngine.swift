@@ -223,6 +223,16 @@ public actor SyncEngine {
         }
     }
 
+    /// Stops every run under way and returns once the last has ended: whoever
+    /// started it, the app or a background refresh (WP-179). For the wipe,
+    /// which latches `isQuiesced` first, so that no new one starts.
+    public func stopAll() async {
+        for run in inFlight.values { run.task.cancel() }
+        while let run = inFlight.values.first {
+            _ = await run.task.value
+        }
+    }
+
     /// Runs every type in `types`, `SyncSchedule.maxConcurrentTypes` at a
     /// time (WP-63; sequential before, for WP-09's "predictable quota
     /// usage" -- a small fixed bound keeps that), and always continues past

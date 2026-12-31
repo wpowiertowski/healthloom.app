@@ -25,6 +25,7 @@
 
 import CoachKit
 import Foundation
+import GoogleHealthClient
 
 /// Outcome of a key check. Not Bool: "the provider rejected the key", "the
 /// provider answered but refused the check for another reason" and "no
@@ -207,7 +208,7 @@ struct ClaudeMessageRequest: Encodable, Sendable {
 struct LiveCloudKeyValidator: CloudKeyValidating {
     private let session: URLSession
 
-    init(session: URLSession = .shared) {
+    init(session: URLSession = .uncached) {
         self.session = session
     }
 

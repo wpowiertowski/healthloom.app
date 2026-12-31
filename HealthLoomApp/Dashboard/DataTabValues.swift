@@ -7,10 +7,10 @@
 // fresh ones replace them when the queries finish.
 //
 // Raw averages and counts, not display strings: a unit or locale change
-// reformats them like fresh values. Kept in the app's defaults, which the
-// wipe flow erases with everything else (`WipeFlowView`'s resetDefaults),
-// and never written once a wipe has latched -- a refresh landing after the
-// wipe must not put them back.
+// reformats them like fresh values. Kept in a file beside the store
+// (`KeptFile`, WP-179), which the wipe deletes with it, and never written
+// once a wipe has latched -- a refresh landing after the wipe must not put
+// them back.
 
 import CoreModel
 import Foundation
@@ -50,27 +50,25 @@ nonisolated extension DataTabSnapshot {
 @MainActor
 @Observable
 final class DataTabValues {
-    static let defaultsKey = "dataTab.lastKnown"
+    /// Where they were before WP-179; removed once at launch.
+    static let retiredDefaultsKey = "dataTab.lastKnown"
 
-    private let defaults: UserDefaults?
+    private let file: KeptFile?
     private let isQuiesced: () -> Bool
     private(set) var snapshot: DataTabSnapshot
 
-    /// `defaults` nil keeps the values in memory only: UI-test launches
+    /// `file` nil keeps the values in memory only: UI-test launches
     /// must not open on the numbers an earlier launch left behind.
-    init(defaults: UserDefaults? = .standard, isQuiesced: @escaping () -> Bool = { WipeQuiesce.isLatched }) {
-        self.defaults = defaults
+    init(file: KeptFile? = .dataTab, isQuiesced: @escaping () -> Bool = { WipeQuiesce.isLatched }) {
+        self.file = file
         self.isQuiesced = isQuiesced
-        self.snapshot = defaults?.data(forKey: Self.defaultsKey)
-            .flatMap { try? JSONDecoder().decode(DataTabSnapshot.self, from: $0) } ?? .empty
+        self.snapshot = file?.read(DataTabSnapshot.self) ?? .empty
     }
 
     /// Shows `fresh` and keeps it for the next launch.
     func update(_ fresh: DataTabSnapshot) {
         guard !isQuiesced(), fresh != snapshot else { return }
         snapshot = fresh
-        if let data = try? JSONEncoder().encode(fresh) {
-            defaults?.set(data, forKey: Self.defaultsKey)
-        }
+        try? file?.write(fresh)
     }
 }

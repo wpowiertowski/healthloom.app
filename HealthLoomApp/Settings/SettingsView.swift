@@ -105,7 +105,7 @@ struct SettingsView: View {
         let source = pccLive
             ? "on-device unless Apple cloud (PCC) is enabled in AI Models and generation via Apple cloud is on above"
             : "on your iPhone"
-        return "After the first sync past 5am, HealthLoom generates one insight \(source). The lock-screen notification shows the headline only (numbers removed) unless details are on."
+        return "After the first sync past 5am, HealthLoom generates one insight \(source). The notification only says that it is ready, unless details are on."
     }
 
     private var isAIOn: Bool { appEnvironment.tierSettingsStore.isAIOn }

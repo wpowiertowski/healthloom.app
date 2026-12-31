@@ -138,6 +138,19 @@ struct ContainerRoundTripTests {
 
 @Suite("Store file protection decision")
 struct StoreProtectionDecisionTests {
+    // catches (WP-179): the store, and what is kept beside it, in iCloud and
+    // computer backups; or a second launch failing on the directory.
+    @Test("the store's directory is left out of backups")
+    func leftOutOfBackups() throws {
+        let directory = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString, directoryHint: .isDirectory)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        for _ in 1...2 {
+            try CoreModel.prepareStoreDirectory(directory)
+            let fresh = URL(fileURLWithPath: directory.path)
+            #expect(try fresh.resourceValues(forKeys: [.isExcludedFromBackupKey]).isExcludedFromBackup == true)
+        }
+    }
+
     @Test("store files are stamped CompleteUntilFirstUserAuthentication")
     func completeProtectionPinned() {
         // Round-6 item 12: pins the DECISION (named constant) anywhere —
