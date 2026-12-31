@@ -499,11 +499,12 @@ struct AIModelsViewModelTests {
                 #expect(leaves.contains(entry.data), "\(tier) leaves out \(entry.tool)")
             }
             // Stack review F2: the profile's summaries go with every
-            // message too -- named, clinical ones as opt-in.
+            // message too.
             for entry in KnowledgeStore.profileDataSent {
                 #expect(leaves.contains(entry.data), "\(tier) leaves out the profile's \(entry.type)")
             }
-            #expect(leaves.contains("only if you include them"))
+            // WP-182: never sent, so not named.
+            #expect(!leaves.contains("ECG") && !leaves.contains("rhythm"))
         }
     }
 

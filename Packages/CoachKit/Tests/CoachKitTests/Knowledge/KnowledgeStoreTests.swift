@@ -174,8 +174,10 @@ struct KnowledgeStoreRefreshTests {
         #expect(matches.count == 1, "must degrade to keeping one of the duplicates, never both")
     }
 
-    @Test("clinical LocalSample types default-excluded from AI context in the persisted profile")
-    func clinicalExclusionDefault() async throws {
+    // catches (WP-182): ECG data an earlier build stored coming back into the
+    // coach's profile.
+    @Test("clinical LocalSample types stay out of the profile")
+    func clinicalTypesStayOut() async throws {
         let (store, container) = try makeStore()
         let context = ModelContext(container)
         let payload = try! JSONSerialization.data(withJSONObject: ["values": [String: Double]()])
@@ -186,9 +188,19 @@ struct KnowledgeStoreRefreshTests {
         try context.save()
 
         let profile = try await store.refresh(now: .now)
-        let ecgField = profile.sections.first { $0.key.hasPrefix("clinical.") }
-        #expect(ecgField?.isClinical == true)
-        #expect(ecgField?.excludedFromAI == true)
+        #expect(!profile.sections.contains { $0.isClinical || $0.key.hasPrefix("clinical.") })
+    }
+
+    // catches (WP-182): a correction of an ECG fact still on screen after the
+    // refresh took the fact away: kept as an ordinary one, and sent.
+    @Test("a correction of a clinical fact is neither sent nor kept")
+    func clinicalCorrectionStaysOut() async throws {
+        let (store, container) = try makeStore()
+        try store.pinCorrection(displayText: "My ECG was fine", forKey: "clinical.electrocardiogram")
+        let sections = try #require(try ModelContext(container).fetch(FetchDescriptor<KnowledgeProfile>()).first).sections
+        #expect(sections.count == 1)
+        #expect(sections.includedInAI().isEmpty)
+        #expect(try await store.refresh(now: .now).sections.isEmpty)
     }
 
     @Test("an unlinked exercise sample far outside the 30-day workouts window is never counted")
@@ -472,7 +484,7 @@ struct KnowledgeStoreExclusionDurabilityTests {
             KnowledgeDerivation.heartRateVariabilityFieldKey, KnowledgeDerivation.sleepDurationFieldKey,
             KnowledgeDerivation.sleepStageSplitFieldKey, KnowledgeDerivation.workoutsFieldKey,
         ] + KnowledgeStore.localOnlyTypes.map {
-            (isClinicalType($0) ? KnowledgeDerivation.clinicalKeyPrefix : KnowledgeDerivation.activityKeyPrefix) + $0.rawValue
+            KnowledgeDerivation.activityKeyPrefix + $0.rawValue
         }
         let names = keys.map { KnowledgeDerivation.topicName(forKey: $0) }
         #expect(!names.contains(nil))
@@ -576,14 +588,14 @@ struct ProfileDataSentTests {
     // catches (stack review F2): the cloud-AI consent sheet's profile list
     // leaving out a type the profile summarizes (it named only "the profile
     // details you've entered" while steps, vitals, sleep, workouts and
-    // Fitbit minutes went with every message), or a clinical type listed
-    // as always sent.
+    // Fitbit minutes went with every message), or naming one it doesn't:
+    // no clinical type (WP-182).
     @Test func namesEveryTypeTheProfileReads() {
         let listed = KnowledgeStore.profileDataSent.map(\.type.rawValue)
         let read = (KnowledgeStore.readDataTypes + KnowledgeStore.localOnlyTypes).map(\.rawValue)
         #expect(listed.sorted() == read.sorted())
         for entry in KnowledgeStore.profileDataSent {
-            #expect(entry.optIn == isClinicalType(entry.type), "\(entry.type)")
+            #expect(!isClinicalType(entry.type), "\(entry.type)")
             #expect(!entry.data.isEmpty)
         }
     }

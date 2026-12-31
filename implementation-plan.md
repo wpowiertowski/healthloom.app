@@ -1506,7 +1506,7 @@ details (height, distance, time in the air)", worked out from sessions they reco
 Asked for by the owner (2026-12-30): "let simultaneous press of the two buttons on the watch
 pause/unpause the activity". For every sport.
 
-#### WP-176 – WP-181 · Before Google's security assessment
+#### WP-176 – WP-182 · Before Google's security assessment
 Google asks for an ADA CASA AL1 assessment by 2027-03-30. The owner asked for an audit of the
 whole code base first (2026-12-31), then: "exclude backups and start on all the fixes".
 - *WP-176:* a fact turned off for AI stays off when its data goes away for a while. And one
@@ -1518,6 +1518,7 @@ whole code base first (2026-12-31), then: "exclude backups and start on all the 
 - *WP-180:* no test switches in a release, no unused Gemini code, and a dependency scan.
 - *WP-181:* the gaps an independent review found in these: lists still in backups, sign-outs that
   could be forgotten, connections without a known account.
+- *WP-182:* the coach never gets ECG or irregular rhythm data, and its consent text doesn't name it.
 
 ### Open questions (decide before the affected WP)
 1. D18: glass capsule kept and made pose-aware, or system `TabView`? (WP-148)

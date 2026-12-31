@@ -1,7 +1,7 @@
 // ContextAssemblerTests.swift
 //
 // WP-20 "Tests" line: exclusion honored (excluded string never appears in
-// serialized context -- substring assert); clinical default-out/opt-in;
+// serialized context -- substring assert); clinical never in;
 // budget trimming order; snapshot ID round-trip.
 
 @testable import CoachKit
@@ -76,8 +76,10 @@ struct ContextAssemblerFilteringTests {
         #expect(assembled.context.fields.contains { $0.key == "steps.dailyAverage" })
     }
 
-    @Test("an explicitly opted-in clinical field is included")
-    func clinicalOptIn() throws {
+    // catches (WP-182): an ECG or irregular rhythm fact an earlier build
+    // stored, turned on there, still sent though the consent doesn't name it.
+    @Test("a clinical field stays out even when it was turned on")
+    func clinicalNeverIncluded() throws {
         let (assembler, _) = try makeAssembler(sections: [
             field(
                 "clinical.irregularRhythmNotification",
@@ -86,10 +88,10 @@ struct ContextAssemblerFilteringTests {
                 clinical: true
             ),
         ])
-
-        let assembled = try assembler.assemble(for: .dailyInsight, tokenBudget: ContextAssembler.onDeviceTokenBudget, promptTokens: 0)
-        #expect(assembled.context.fields.count == 1)
-        #expect(assembled.context.fields[0].isClinical)
+        for purpose in [ContextAssembler.Purpose.dailyInsight, .chat] {
+            let assembled = try assembler.assemble(for: purpose, tokenBudget: ContextAssembler.onDeviceTokenBudget, promptTokens: 0)
+            #expect(assembled.context.fields.isEmpty)
+        }
     }
 }
 

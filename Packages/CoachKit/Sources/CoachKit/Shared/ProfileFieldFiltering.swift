@@ -18,9 +18,20 @@ public extension Array where Element == ProfileField {
         Set(filter(\.excludedFromAI).map(\.key))
     }
 
-    /// Fields the coach may see.
+    /// Fields the coach may see. Never a clinical one (WP-182): HealthLoom
+    /// stopped asking Google for ECG and irregular rhythm data, the consent
+    /// text no longer names them, and one an earlier build stored could
+    /// still be turned on.
     func includedInAI() -> [ProfileField] {
-        filter { !$0.excludedFromAI }
+        filter { !$0.excludedFromAI && !$0.isClinicalFact }
+    }
+}
+
+extension ProfileField {
+    /// By its key too: a correction typed after the fact itself was gone
+    /// has only that.
+    var isClinicalFact: Bool {
+        isClinical || key.hasPrefix(KnowledgeDerivation.clinicalKeyPrefix)
     }
 }
 
