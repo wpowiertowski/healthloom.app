@@ -49,5 +49,13 @@ struct CoachSnapshotTests {
         for (configName, scheme, size) in configs {
             SnapshotAssert.assert(subject, named: "runGoals-\(configName)", colorScheme: scheme, sizeCategory: size)
         }
+        // catches (WP-183): the suggestion's figures or buttons cut off.
+        let suggestion = RunGoalsSuggestionPanel(goals: ["pace 5:20\u{2013}5:40 /km", "cadence 165\u{2013}175 steps/min"]) { _ in }
+            .frame(width: 360)
+            .padding()
+            .background(Theme.canvas)
+        for (configName, scheme, size) in configs {
+            SnapshotAssert.assert(suggestion, named: "runGoalsSuggestion-\(configName)", colorScheme: scheme, sizeCategory: size)
+        }
     }
 }

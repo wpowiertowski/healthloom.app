@@ -105,6 +105,11 @@ struct CoachChatView: View {
                         .padding(.top, 12)
                         .padding(.bottom, 8)
                 }
+                if let suggestion = viewModel.runGoalsSuggestion {
+                    RunGoalsSuggestionPanel(goals: suggestion) { viewModel.answerRunGoalsSuggestion(accepted: $0) }
+                        .padding(.top, viewModel.runGoalsText.isEmpty ? 12 : 0)
+                        .padding(.bottom, 8)
+                }
                 CoachTurnList(viewModel: viewModel)
                     // WP-144: the input bar floats over the transcript, as
                     // the tab bar does: a safe-area inset, so the

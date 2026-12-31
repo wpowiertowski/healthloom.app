@@ -313,7 +313,7 @@ nonisolated public enum KnowledgeDerivation {
             // mixed set (multiple importers) falls back to a generic word
             // rather than asserting any single one of them.
             let sources = Set(unlinkedSupplements.map(\.source))
-            let sourceLabel = sources.count == 1 ? sources.first! : "other"
+            let sourceLabel = sources.count == 1 ? OutsideName.line(sources.first!) : "other"
             text += "; plus \(unlinkedSupplements.count) \(sourceLabel) session"
                 + "\(unlinkedSupplements.count == 1 ? "" : "s") not currently linked to a watch workout"
         }

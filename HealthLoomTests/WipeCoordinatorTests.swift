@@ -256,6 +256,24 @@ struct StoreDeleterTests {
         #expect(try StoreDeleter.deleteStoreFiles(in: urls).isEmpty)
     }
 
+    // catches (WP-183): one file that can't be deleted sparing those after it.
+    @Test("the wipe goes on after a file it can't delete, and says so")
+    func oneFailureDoesNotSpareTheRest() throws {
+        let dir = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString, directoryHint: .isDirectory)
+        let locked = dir.appending(path: "locked", directoryHint: .isDirectory)
+        try FileManager.default.createDirectory(at: locked, withIntermediateDirectories: true)
+        let stuck = locked.appending(path: "a"), after = dir.appending(path: "b")
+        for url in [stuck, after] { try Data("x".utf8).write(to: url) }
+        try FileManager.default.setAttributes([.posixPermissions: 0o500], ofItemAtPath: locked.path)
+        defer {
+            try? FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: locked.path)
+            try? FileManager.default.removeItem(at: dir)
+        }
+        #expect(throws: (any Error).self) { try StoreDeleter.deleteStoreFiles(in: [stuck, after]) }
+        #expect(FileManager.default.fileExists(atPath: stuck.path))
+        #expect(!FileManager.default.fileExists(atPath: after.path))
+    }
+
     @Test("wipe inventory covers journal mode and the sync log")
     func wipeInventoryComplete() throws {
         // Round-7 item 6: the wipe LIST (not just the loop) must name

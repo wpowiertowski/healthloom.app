@@ -699,7 +699,8 @@ final class AppEnvironment {
             tierSettings: tierSettings,
             tierCatalog: modelCatalog,
             workouts: CoachWorkoutReader(
-                healthKitAuth: healthKitAuth, modelContainer: container, units: { [unitSettings] in unitSettings.preferences }
+                healthKitAuth: healthKitAuth, modelContainer: container, units: { [unitSettings] in unitSettings.preferences },
+                isKeptFromAI: { try knowledgeStore.isAnyExcludedFromAI($0) }
             ).queries,
             runGoals: runGoals,
             units: { [unitSettings] in unitSettings.preferences }

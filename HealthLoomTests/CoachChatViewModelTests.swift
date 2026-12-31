@@ -51,7 +51,8 @@ private func makeCoachViewModel(
     container: ModelContainer? = nil,
     claudeEnabled: Bool = false,
     runGoals: RunGoalsStore = .ephemeral(),
-    units: UnitPreferences = .metric
+    units: UnitPreferences = .metric,
+    isAIOn: @escaping @MainActor @Sendable () -> Bool = { true }
 ) throws -> CoachChatFixture {
     let container = try container ?? CoreModel.makeContainer(inMemory: true)
     // Round-3 item 12: the holder rides in the fixture (same
@@ -86,6 +87,7 @@ private func makeCoachViewModel(
         tierSettings: settings,
         tierCatalog: ModelCatalog(
             onDeviceAvailable: { true },
+            isAIOn: isAIOn,
             hasConsent: { gates.hasConsent($0) },
             hasKey: { gates.hasKey($0) },
             liveTiers: [.onDevice, .claude]
@@ -115,7 +117,8 @@ struct CoachChatViewModelTests {
     }
 
     // catches (WP-156): the coach's goals stored but not shown, set in
-    // kilometres for someone who runs in miles, or a Clear that doesn't.
+    // kilometres for someone who runs in miles, or a Clear that doesn't; and
+    // (WP-183) set before the user accepts them, or despite a "Not now".
     @Test func theCoachsGoalsShowAndClear() async throws {
         let store = RunGoalsStore.ephemeral()
         let coachFixture = try makeCoachViewModel(session: TestCoachSession(), runGoals: store, units: .imperial)
@@ -123,19 +126,36 @@ struct CoachChatViewModelTests {
         #expect(viewModel.runGoalsText.isEmpty)
         let tool = RunGoalsTool(goals: viewModel.coachRunGoals)
         _ = try await tool.call(arguments: .init(action: "set", paceRange: "8:35-9:07"))
+        #expect(viewModel.runGoalsSuggestion == ["pace 8:35\u{2013}9:07 /mi"])
+        #expect(viewModel.runGoalsText.isEmpty && store.goals == nil)
+        viewModel.answerRunGoalsSuggestion(accepted: false)
+        #expect(viewModel.runGoalsSuggestion == nil && store.goals == nil)
+        _ = try await tool.call(arguments: .init(action: "set", paceRange: "8:35-9:07"))
+        viewModel.answerRunGoalsSuggestion(accepted: true)
+        #expect(viewModel.runGoalsSuggestion == nil)
         #expect(viewModel.runGoalsText == ["pace 8:35\u{2013}9:07 /mi"])
         #expect(store.goals?.pace?.lower.rounded() == 320)
         // The unit in the user's own message reaches the tool.
         #expect(viewModel.send("make it 5:20 to 5:40 per km") == true)
         try await waitForCondition({ !viewModel.isResponding })
         _ = try await tool.call(arguments: .init(action: "set", paceRange: "5:20-5:40"))
+        viewModel.answerRunGoalsSuggestion(accepted: true)
         #expect(store.goals?.pace == RunGoals.Band(320, 340))
+        _ = try await tool.call(arguments: .init(action: "clear"))
+        #expect(viewModel.runGoalsSuggestion == ["remove your run goals"])
+        #expect(store.goals != nil)
         // And the newest one first: it corrects the one before.
         #expect(viewModel.send("sorry, per mile") == true)
         try await waitForCondition({ !viewModel.isResponding })
         #expect(viewModel.coachRunGoals.recentMessages() == ["sorry, per mile", "make it 5:20 to 5:40 per km"])
+        // Taking back a fact leaves the suggestion; erasing the chat doesn't.
+        coachFixture.factory.forget()
+        #expect(viewModel.runGoalsSuggestion != nil)
+        coachFixture.factory.forget(discardingReply: true)
+        #expect(viewModel.runGoalsSuggestion == nil)
+        _ = try await tool.call(arguments: .init(action: "clear"))
         viewModel.clearRunGoals()
-        #expect(store.goals == nil)
+        #expect(store.goals == nil && viewModel.runGoalsSuggestion == nil)
         #expect(viewModel.runGoalsText.isEmpty)
         #expect(try await tool.call(arguments: .init(action: "read")) == "No run goals are set.")
     }
@@ -269,6 +289,20 @@ struct CoachChatViewModelTests {
         #expect(viewModel.send("again") == true)
         try await waitForCondition({ !viewModel.isResponding })
         #expect(viewModel.turns.last?.content == "one two three four.")
+    }
+
+    // catches (WP-183): a suggestion coming back with AI after it was off.
+    @Test func turningAIOffDropsTheSuggestion() throws {
+        final class Switch { var isOn = true }
+        let ai = Switch()
+        let store = RunGoalsStore.ephemeral()
+        let coachFixture = try makeCoachViewModel(session: TestCoachSession(), runGoals: store, isAIOn: { ai.isOn })
+        store.suggest(.clear)
+        coachFixture.factory.stopReply()
+        #expect(store.suggestion != nil)
+        ai.isOn = false
+        coachFixture.factory.stopReply()
+        #expect(store.suggestion == nil)
     }
 
     /// Stopped while the conversation is measured, the last wait before the

@@ -11098,3 +11098,23 @@ HealthLoom stopped asking Google for them on 2026-12-15, so the profile had none
 profile leaves clinical types out, and the one filter before every model (`includedInAI`) drops a
 clinical fact an earlier build stored, even one that was turned on. The consent isn't asked again,
 since less is sent than before.
+
+## WP-183 — A second independent review
+
+Another reviewer without knowledge of the earlier ones (2026-12-31): again no exploitable hole. Done
+from its list, with the owner's go-ahead:
+
+- **The coach no longer gets blood oxygen and breathing rate** of a workout: neither the consent for
+  cloud AI nor the privacy policy names them. Steps and Fitbit's minutes of a workout stay out while
+  the user keeps those facts from AI. `ActivityMetric.coachAccess` decides, exhaustively.
+- **The coach suggests run goals, the user accepts them.** Its tool set and cleared them itself. Now
+  a panel above the chat asks, and nothing changes until "Accept".
+- **Names from Google and other apps** reach the coach as one short line, in an answer that says it is
+  data, not instructions.
+- **The wipe tries every file** before it reports the first failure.
+- **"Show details on lock screen" stays on the iPhone it was set on.** It went to the user's other
+  iPhones through iCloud. CloudKit's `lockDetails` field stays, unused: Production keeps its fields.
+- **Not a gap: watch workouts in the wipe.** The review read the code as leaving them in Apple
+  Health. On paired simulators the wipe's own call deleted all 21 of the watch's workouts and all
+  4 routes: HealthKit files the watch app's data under the iPhone app. A real watch is still to be
+  checked.

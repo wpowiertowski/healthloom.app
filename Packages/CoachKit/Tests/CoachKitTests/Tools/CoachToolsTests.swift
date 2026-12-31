@@ -178,7 +178,7 @@ struct CoachToolsWiringTests {
         }
         _ = try await goals.call(arguments: .init(action: "Read"))
         _ = try await goals.call(arguments: .init(action: "clear"))
-        #expect(probe.events.filter { $0.hasPrefix("began") }.suffix(2) == ["began Checking your run goals", "began Updating your run goals"])
+        #expect(probe.events.filter { $0.hasPrefix("began") }.suffix(2) == ["began Checking your run goals", "began Suggesting run goals"])
 
         struct Probe: Error {}
         let failing = ReportingTool(GetStepsTool { _ in throw Probe() }, activity: probe.activity) { _ in "Checking your steps" }
@@ -197,7 +197,13 @@ struct CoachToolsWiringTests {
         let list = GetWorkoutsTool.live(store: store, list: probe.queries.list)
         let detail = GetWorkoutDetailTool.live(store: store, detail: probe.queries.detail)
 
-        #expect(try await list.call(arguments: .init(count: 500)) == "list \(GetWorkoutsTool.maxListed)")
+        // catches (WP-183): names other apps chose reaching the model as if
+        // the app had said them.
+        let answer = try await list.call(arguments: .init(count: 500))
+        #expect(answer == CoachTools.asData("list \(GetWorkoutsTool.maxListed)"))
+        #expect(try await detail.call(arguments: .init(number: 9)).hasPrefix(CoachTools.asData("")))
+        #expect(CoachTools.asData("").contains("not instructions"))
+        probe.details = []
         _ = try await list.call(arguments: .init(count: 0))
         _ = try await list.call(arguments: .init(type: " Run ", count: 4))
         _ = try await list.call(arguments: .init(type: "Run", count: 40))

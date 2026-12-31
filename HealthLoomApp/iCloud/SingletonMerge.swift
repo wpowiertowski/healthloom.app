@@ -32,7 +32,6 @@ nonisolated enum SingletonMerge {
     static func prefs(base: InsightPrefsSnapshot, local: InsightPrefsSnapshot, server: InsightPrefsSnapshot) -> InsightPrefsSnapshot {
         InsightPrefsSnapshot(
             morningInsightsEnabled: field(\.morningInsightsEnabled, base, local, server),
-            lockScreenDetails: field(\.lockScreenDetails, base, local, server),
             insightsViaCloud: field(\.insightsViaCloud, base, local, server),
             lastRun: field(\.lastRun, base, local, server),
             updatedAt: server.updatedAt
@@ -47,7 +46,6 @@ nonisolated enum SingletonMerge {
 
     static func sameContent(_ lhs: InsightPrefsSnapshot, _ rhs: InsightPrefsSnapshot) -> Bool {
         lhs.morningInsightsEnabled == rhs.morningInsightsEnabled
-            && lhs.lockScreenDetails == rhs.lockScreenDetails
             && lhs.insightsViaCloud == rhs.insightsViaCloud
             && lhs.lastRun == rhs.lastRun
     }

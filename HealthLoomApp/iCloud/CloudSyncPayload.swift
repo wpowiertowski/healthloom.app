@@ -39,10 +39,10 @@ nonisolated struct SyncSettingsSnapshot: Sendable, Equatable {
     var updatedAt: Date
 }
 
-/// Single record holding morning-insight preference state.
+/// Single record holding morning-insight preference state. Not whether the
+/// lock screen shows details (WP-183): that is for each iPhone to say.
 nonisolated struct InsightPrefsSnapshot: Sendable, Equatable {
     var morningInsightsEnabled: Bool
-    var lockScreenDetails: Bool
     var insightsViaCloud: Bool
     var lastRun: Date?
     var updatedAt: Date
@@ -94,7 +94,7 @@ nonisolated enum CloudRecordType {
 /// decoder (and `validatedFields`) rejects anything else.
 nonisolated enum CloudRecordFields {
     static let settings: Set<String> = ["v", "disabledTypes", "preferWatch", "updatedAt"]
-    static let insightPrefs: Set<String> = ["v", "enabled", "lockDetails", "viaCloud", "lastRun", "updatedAt"]
+    static let insightPrefs: Set<String> = ["v", "enabled", "viaCloud", "lastRun", "updatedAt"]
 
     static func allowlist(for recordType: String) -> Set<String>? {
         switch recordType {
@@ -162,7 +162,6 @@ nonisolated enum CloudRecordBuilder {
         var fields: [String: CKRecordValue] = [
             "v": CloudSchema.version as CKRecordValue,
             "enabled": (prefs.morningInsightsEnabled ? 1 : 0) as CKRecordValue,
-            "lockDetails": (prefs.lockScreenDetails ? 1 : 0) as CKRecordValue,
             "viaCloud": (prefs.insightsViaCloud ? 1 : 0) as CKRecordValue,
             "updatedAt": prefs.updatedAt as CKRecordValue,
         ]
@@ -231,7 +230,6 @@ nonisolated enum CloudRecordDecoder {
         try checkVersion(record)
         return InsightPrefsSnapshot(
             morningInsightsEnabled: try flag(record, key: "enabled"),
-            lockScreenDetails: try flag(record, key: "lockDetails"),
             insightsViaCloud: try flag(record, key: "viaCloud"),
             lastRun: record["lastRun"] as? Date,
             updatedAt: try date(record, key: "updatedAt")

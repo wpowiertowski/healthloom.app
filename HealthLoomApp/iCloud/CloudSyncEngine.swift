@@ -326,7 +326,6 @@ nonisolated enum CloudSyncFingerprint {
         var disabledTypeRawValues: [String]
         var preferAppleWatch: Bool
         var morningInsightsEnabled: Bool
-        var lockScreenDetails: Bool
         var insightsViaCloud: Bool
         var lastRun: Date?
     }
@@ -565,7 +564,6 @@ final class CloudSyncEngine {
             disabledTypeRawValues: settings.disabledTypeRawValues,
             preferAppleWatch: settings.preferAppleWatch,
             morningInsightsEnabled: prefs.morningInsightsEnabled,
-            lockScreenDetails: prefs.lockScreenDetails,
             insightsViaCloud: prefs.insightsViaCloud,
             lastRun: prefs.lastRun
         )
@@ -918,7 +916,6 @@ final class CloudSyncEngine {
     private func readPrefs() -> InsightPrefsSnapshot {
         InsightPrefsSnapshot(
             morningInsightsEnabled: insightPrefs.morningInsightsEnabled,
-            lockScreenDetails: insightPrefs.lockScreenDetails,
             insightsViaCloud: insightPrefs.insightsViaCloud,
             lastRun: insightPrefs.lastRun,
             updatedAt: now()
@@ -933,7 +930,6 @@ final class CloudSyncEngine {
 
     private func applyPrefs(_ snap: InsightPrefsSnapshot) {
         insightPrefs.morningInsightsEnabled = snap.morningInsightsEnabled
-        insightPrefs.lockScreenDetails = snap.lockScreenDetails
         insightPrefs.insightsViaCloud = snap.insightsViaCloud
         insightPrefs.lastRun = snap.lastRun
         NotificationCenter.default.post(name: .cloudSyncDidApply, object: nil)
@@ -1005,12 +1001,10 @@ final class CloudSyncEngine {
         get {
             guard let stored = defaults.dictionary(forKey: Self.prefsBaselineKey),
                   let enabled = stored["enabled"] as? Bool,
-                  let lockScreen = stored["lockScreen"] as? Bool,
                   let viaCloud = stored["viaCloud"] as? Bool
             else { return nil }
             return InsightPrefsSnapshot(
                 morningInsightsEnabled: enabled,
-                lockScreenDetails: lockScreen,
                 insightsViaCloud: viaCloud,
                 lastRun: (stored["lastRun"] as? Double).map(Date.init(timeIntervalSince1970:)),
                 updatedAt: .distantPast
@@ -1020,7 +1014,6 @@ final class CloudSyncEngine {
             guard let newValue else { return defaults.removeObject(forKey: Self.prefsBaselineKey) }
             var stored: [String: Any] = [
                 "enabled": newValue.morningInsightsEnabled,
-                "lockScreen": newValue.lockScreenDetails,
                 "viaCloud": newValue.insightsViaCloud,
             ]
             stored["lastRun"] = newValue.lastRun?.timeIntervalSince1970

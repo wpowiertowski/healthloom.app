@@ -1,6 +1,6 @@
 // GetWorkoutDetailTool.swift
 //
-// WP-77: the `getWorkoutDetail` coach tool -- everything recorded during one
+// WP-77: the `getWorkoutDetail` coach tool -- what the coach may see of one
 // workout, by its `getWorkouts` number. Without a measurement it answers the
 // overview (figures, every measurement's summary per device, splits); with
 // one it answers that measurement's breakdown by distance and by minute.
@@ -38,7 +38,7 @@ public struct GetWorkoutDetailTool: Tool, Sendable {
     public nonisolated var name: String { "getWorkoutDetail" }
 
     public nonisolated var description: String {
-        "Everything recorded during one workout: its figures, every measurement per device (heart rate, power, "
+        "One workout in detail: its figures, its measurements per device (heart rate, power, "
             + "cadence, stride, ground contact time, vertical oscillation, energy...), splits, and any one measurement's "
             + "breakdown by distance and by minute."
     }
@@ -64,7 +64,7 @@ public struct GetWorkoutDetailTool: Tool, Sendable {
     ) -> GetWorkoutDetailTool {
         GetWorkoutDetailTool { type, number, measurement in
             try await store.gatedAnswer(coveredKeys: coveredKeys, excludedMessage: excludedMessage) {
-                try await detail(type, number, measurement)
+                CoachTools.asData(try await detail(type, number, measurement))
             }
         }
     }

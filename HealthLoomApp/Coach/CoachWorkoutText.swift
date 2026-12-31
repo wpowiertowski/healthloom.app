@@ -3,9 +3,11 @@
 // WP-77: what the coach's workout tools answer -- the text the model reads
 // (and the trace UI shows, D7). Pure: the consolidated Activities entries
 // and the detail screen's series in, text out; `CoachWorkoutReader` does
-// the reading. Everything the detail screen reads is reachable: the
-// overview names every measurement with its per-device summary, and any
-// one of them breaks down by distance and by minute. Routes never appear.
+// the reading, and leaves out what the coach may not see
+// (`ActivityMetric.forCoach`), so these texts never say that something
+// wasn't recorded, only that the coach can't see it. The overview names
+// every other measurement with its per-device summary, and any one of them
+// breaks down by distance and by minute. Routes never appear.
 //
 // Each answer is bounded (splits and buckets are capped), so it fits the
 // on-device model's context; a larger model asks for more by calling again.
@@ -83,7 +85,7 @@ enum CoachWorkoutText {
         for entry in entries where typeWords(entry.title) != nil { counts[entry.title, default: 0] += 1 }
         guard !counts.isEmpty else { return "No named types recorded." }
         let types = counts.sorted { $0.value == $1.value ? $0.key < $1.key : $0.value > $1.value }
-            .map { "\($0.key) (\($0.value))" }
+            .map { "\(OutsideName.line($0.key)) (\($0.value))" }
             .joined(separator: ", ")
         return "Types recorded: \(types)."
     }
@@ -122,7 +124,7 @@ enum CoachWorkoutText {
             if workout.entry.family == .onFoot, let cadence = cadence(in: workout, locale: locale) {
                 averages.append(cadence)
             }
-            lines.append("  " + (averages.isEmpty ? "No measurements recorded beyond these figures." : averages.joined(separator: "; ")))
+            lines.append("  " + (averages.isEmpty ? "No measurements the coach can see beyond these figures." : averages.joined(separator: "; ")))
         }
         if total > listed.count {
             // Review F3: say how to reach them -- a typed list stops at six.
@@ -247,8 +249,8 @@ enum CoachWorkoutText {
                 lines += breakdown(match, of: entry, series: series, locale: locale)
             } else {
                 let recorded = series.map(\.metric.title).joined(separator: ", ")
-                lines.append("No measurement called \"\(measurement)\" was recorded during it."
-                    + (recorded.isEmpty ? "" : " Recorded: \(recorded)."))
+                lines.append("The coach can't see a measurement called \"\(measurement)\" for it; the Activities tab may show one."
+                    + (recorded.isEmpty ? "" : " It can see: \(recorded)."))
             }
         } else {
             lines += overview(of: entry, series: series, locale: locale)
@@ -258,8 +260,9 @@ enum CoachWorkoutText {
     }
 
     private static func overview(of entry: ActivityEntry, series: [ActivityMetricSeries], locale: Locale) -> [String] {
-        guard !series.isEmpty else { return ["No measurements were recorded during it beyond these figures."] }
-        var lines = ["Measurements (pass one as measurement for its breakdown by distance and by minute):"]
+        guard !series.isEmpty else { return ["The coach can see no measurements of it beyond these figures; the Activities tab may show some."] }
+        var lines = ["Measurements the coach can see (the Activities tab may show others; pass one as measurement for its breakdown by "
+            + "distance and by minute):"]
         lines += series.map { "- \($0.metric.title) \u{2014} " + summaries($0, locale: locale) }
         let heartSeries = series.first { $0.metric == .heartRate }
         let heartRate = heartSeries?.lines.first
@@ -324,7 +327,7 @@ enum CoachWorkoutText {
             time.timeZone = calendar.timeZone
             when += "\u{2013}" + entry.end.formatted(time)
         }
-        return "\(name) \u{2014} \(when) \u{00B7} \(entry.sourceLabel)"
+        return "\(OutsideName.line(name)) \u{2014} \(when) \u{00B7} \(OutsideName.line(entry.sourceLabel))"
     }
 
     /// WP-156: what the run was run against, so the coach can say how it

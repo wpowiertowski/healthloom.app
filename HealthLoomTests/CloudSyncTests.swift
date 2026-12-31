@@ -391,13 +391,13 @@ struct CloudSyncTests {
     // local-only change alongside it.
     @Test("a field both devices changed takes the server's value")
     func sameFieldConflictTakesServer() {
-        let base = InsightPrefsSnapshot(morningInsightsEnabled: false, lockScreenDetails: false, insightsViaCloud: false, lastRun: nil, updatedAt: .distantPast)
-        let local = InsightPrefsSnapshot(morningInsightsEnabled: true, lockScreenDetails: false, insightsViaCloud: false, lastRun: Date(timeIntervalSince1970: 100), updatedAt: .distantPast)
-        let server = InsightPrefsSnapshot(morningInsightsEnabled: false, lockScreenDetails: true, insightsViaCloud: false, lastRun: Date(timeIntervalSince1970: 200), updatedAt: .distantPast)
+        let base = InsightPrefsSnapshot(morningInsightsEnabled: false, insightsViaCloud: false, lastRun: nil, updatedAt: .distantPast)
+        let local = InsightPrefsSnapshot(morningInsightsEnabled: true, insightsViaCloud: false, lastRun: Date(timeIntervalSince1970: 100), updatedAt: .distantPast)
+        let server = InsightPrefsSnapshot(morningInsightsEnabled: false, insightsViaCloud: true, lastRun: Date(timeIntervalSince1970: 200), updatedAt: .distantPast)
         let merged = SingletonMerge.prefs(base: base, local: local, server: server)
         #expect(merged.lastRun == Date(timeIntervalSince1970: 200))
         #expect(merged.morningInsightsEnabled, "local-only change kept")
-        #expect(merged.lockScreenDetails, "server-only change kept")
+        #expect(merged.insightsViaCloud, "server-only change kept")
     }
 
     // catches: per-type merge errors -- a type re-enabled here coming back
@@ -559,11 +559,11 @@ struct CloudSyncTests {
         decision = CloudSyncEngine.settingsPushDecision(server: newerServer, snapshot: SyncSettingsSnapshot(disabledTypeRawValues: [GoogleDataType.steps.rawValue], preferAppleWatch: false, updatedAt: now), previouslySeen: now)
         #expect(decision.push == true)
         // Prefs mirror: newer suppresses…
-        let newerPrefs = try CloudRecordBuilder.record(for: InsightPrefsSnapshot(morningInsightsEnabled: true, lockScreenDetails: false, insightsViaCloud: false, lastRun: nil, updatedAt: now))
-        var prefsDecision = CloudSyncEngine.prefsPushDecision(server: newerPrefs, snapshot: InsightPrefsSnapshot(morningInsightsEnabled: true, lockScreenDetails: false, insightsViaCloud: false, lastRun: nil, updatedAt: now), previouslySeen: seen)
+        let newerPrefs = try CloudRecordBuilder.record(for: InsightPrefsSnapshot(morningInsightsEnabled: true, insightsViaCloud: false, lastRun: nil, updatedAt: now))
+        var prefsDecision = CloudSyncEngine.prefsPushDecision(server: newerPrefs, snapshot: InsightPrefsSnapshot(morningInsightsEnabled: true, insightsViaCloud: false, lastRun: nil, updatedAt: now), previouslySeen: seen)
         #expect(prefsDecision == CloudSyncEngine.SingletonPushDecision(push: false, newSeen: now))
         // …differing prefs push…
-        prefsDecision = CloudSyncEngine.prefsPushDecision(server: newerPrefs, snapshot: InsightPrefsSnapshot(morningInsightsEnabled: false, lockScreenDetails: false, insightsViaCloud: false, lastRun: nil, updatedAt: now), previouslySeen: now)
+        prefsDecision = CloudSyncEngine.prefsPushDecision(server: newerPrefs, snapshot: InsightPrefsSnapshot(morningInsightsEnabled: false, insightsViaCloud: false, lastRun: nil, updatedAt: now), previouslySeen: now)
         #expect(prefsDecision.push == true)
         // …and the cross-talk regression: that newer prefs record does
         // NOT suppress a differing settings push.
@@ -967,7 +967,6 @@ struct CloudSyncTests {
         await harness.engine().syncNow()
         let server = InsightPrefsSnapshot(
             morningInsightsEnabled: true,
-            lockScreenDetails: true,
             insightsViaCloud: false,
             lastRun: nil,
             updatedAt: harness.now.addingTimeInterval(50)
@@ -977,7 +976,8 @@ struct CloudSyncTests {
         await harness.engine().syncNow()
         let applied = InsightPreferences(defaults: harness.defaults)
         #expect(applied.morningInsightsEnabled)
-        #expect(applied.lockScreenDetails)
+        // WP-183: each iPhone's own.
+        #expect(!applied.lockScreenDetails)
         // Applied, not re-pushed: no NEW saves past the first-sync push.
         #expect(await harness.db.saved(ofType: CloudRecordType.insightPrefs).count == savesBefore)
     }
@@ -1082,7 +1082,6 @@ struct CloudSyncTests {
         await harness.engine().syncNow()
         let server = InsightPrefsSnapshot(
             morningInsightsEnabled: true,
-            lockScreenDetails: false,
             insightsViaCloud: false,
             lastRun: nil,
             updatedAt: harness.now.addingTimeInterval(50)
@@ -1170,7 +1169,6 @@ struct CloudSyncTests {
         #expect(decodedSettings == settings)
         let prefs = InsightPrefsSnapshot(
             morningInsightsEnabled: true,
-            lockScreenDetails: false,
             insightsViaCloud: true,
             lastRun: Date(timeIntervalSince1970: 1_800_000_002),
             updatedAt: Date(timeIntervalSince1970: 1_800_000_003)
@@ -1332,7 +1330,8 @@ struct CloudKitSchemaTests {
     /// The schema's app fields for a type, with index qualifiers dropped.
     private static func appFields(_ schema: [String: [String: String]], _ type: String) -> [String: String] {
         (schema[type] ?? [:])
-            .filter { !$0.key.hasPrefix("___") }
+            // In Production for good, unused since WP-183.
+            .filter { !$0.key.hasPrefix("___") && !($0.key == "lockDetails" && type == CloudRecordType.insightPrefs) }
             .mapValues { String($0.split(separator: " ")[0]) }
     }
 
@@ -1349,7 +1348,7 @@ struct CloudKitSchemaTests {
                 disabledTypeRawValues: ["steps"], preferAppleWatch: true, updatedAt: now
             )),
             try CloudRecordBuilder.record(for: InsightPrefsSnapshot(
-                morningInsightsEnabled: true, lockScreenDetails: false, insightsViaCloud: true,
+                morningInsightsEnabled: true, insightsViaCloud: true,
                 lastRun: now, updatedAt: now
             )),
         ]
