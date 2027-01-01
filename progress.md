@@ -11233,4 +11233,5 @@ square of the amount. In a simulator: 3 s for 20,000 samples, 40 s for 100,000, 
   name. Each choice tries only the types that can hold it, so a type turned off in Health can't fail
   a wipe that wouldn't find anything there. A type without write access gets the one request and no
   query, which might never answer. Of the recordings only workouts and routes are tried: what the
-  watch measured is Apple's and stays (WP-168), and the screen says so.
+  watch measured is Apple's and stays (WP-168), and the screen says so. With both switches on, only
+  stamped samples go from the other types, because a real watch may name HealthLoom as their source.

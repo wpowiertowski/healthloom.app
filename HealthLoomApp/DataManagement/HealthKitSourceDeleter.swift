@@ -91,7 +91,7 @@ struct HealthKitSourceDeleter {
     ) async -> HealthKitWipe {
         var wipe = HealthKitWipe()
         for type in types where canHold(scope, type) {
-            // Also after a stop inside the type before.
+            // Ends the loop after a stop, whatever the type before ended with.
             if Task.isCancelled {
                 wipe.isComplete = false
                 break
@@ -117,7 +117,7 @@ struct HealthKitSourceDeleter {
                 wipe.counts[type] = 0
                 continue
             }
-            let result = await writer.deleteAppData(ofType: type, scope: scope) { deleted, reached in
+            let result = await writer.deleteAppData(ofType: type, scope: narrowed(scope, for: type)) { deleted, reached in
                 onProgress(type, deleted, reached)
             }
             wipe.counts[type] = result.deleted
@@ -134,8 +134,15 @@ struct HealthKitSourceDeleter {
 
     /// What the watch app itself saves. The heart rate, energy and distance
     /// of a workout come from the watch's own sensors and are Apple's
-    /// (WP-168); left out here, they stay whatever source a real watch names.
+    /// (WP-168). They stay whatever source a real watch names for them: left
+    /// out here, and with both kinds chosen only imports go (`narrowed`).
     static let recordedTypes: Set<HKObjectType> = [HKObjectType.workoutType(), HKSeriesType.workoutRoute()]
+
+    /// What to delete in one type. Of a type the watch app doesn't save, only
+    /// what an import stamped, even when both kinds are chosen.
+    static func narrowed(_ scope: AppDataScope, for type: HKObjectType) -> AppDataScope {
+        scope == .all && !recordedTypes.contains(type) ? .imported : scope
+    }
 
     /// Whether `type` can hold samples of `scope`: no import writes a route.
     static func canHold(_ scope: AppDataScope, _ type: HKObjectType) -> Bool {
