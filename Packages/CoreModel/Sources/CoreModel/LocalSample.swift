@@ -13,12 +13,23 @@ import SwiftData
 /// A normalized, full-fidelity point for a `.localOnly` `GoogleDataType`.
 @Model
 public final class LocalSample {
+    /// WP-185: this is the one table that grows with the history -- Active
+    /// Minutes alone is a row a minute -- and every lookup read all of it:
+    /// 140 ms in a year of data, on the main thread in Today and Activities.
+    /// By type and start: the windows. By type and end: each type's newest,
+    /// and the Activities list. By end: Today's newest.
+    #Index<LocalSample>([\.dataType, \.start], [\.dataType, \.end], [\.end])
+
     /// Google data-point ID — the idempotency key (architecture.md D4). Re-sync upserts
     /// by this value rather than inserting duplicates.
     @Attribute(.unique) public var externalID: String
 
     /// `GoogleDataType.filterName` this sample belongs to.
-    public var dataType: String
+    /// `hashModifier`: an index alone doesn't make the model a new version,
+    /// so a store that already exists would open without getting it. The
+    /// modifier does, and the store is migrated once, rows kept. Change it
+    /// whenever the indexes above change.
+    @Attribute(hashModifier: "indexed") public var dataType: String
 
     /// The full normalized point, type-specific shape, encoded as JSON. Kept as opaque
     /// `Data` here so CoreModel doesn't need a payload schema per type — SyncKit encodes

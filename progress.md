@@ -11131,3 +11131,22 @@ any other string still goes to the formatters.
 - Compared once with the formatters for every day from 1970 to 2100 and every millisecond of a
   second. The suite keeps a short version: 40 s of formatters starved other suites.
 - The sleep decoder had its own copy of the two formatters; it uses the shared reader.
+
+## WP-185 — Indexes for the in-app samples
+
+`LocalSample` is the one table that grows with the history, and it had no index but the unique ID.
+Measured on a Mac with 520,000 rows (about a year of Active Minutes and Zone Minutes):
+
+| Lookup | Before | After |
+|---|---|---|
+| Today's newest sample (main thread) | 146 ms | 0.3 ms |
+| Activities list, 30 days (main thread) | 136 ms | 0.6 ms |
+| One hour for an activity's plot | 154 ms | 1.4 ms |
+| The Data tab's 31 days of one type | 1.66 s | 1.59 s (reading 43,000 rows is the cost) |
+
+- **SwiftData does not add an index to a store that exists:** an index doesn't change the model's
+  version. `hashModifier` on `dataType` does, so the store migrates once. That took 3.8 s for the
+  520,000 rows; killed in the middle, the old store stays and the next launch does it again.
+- The test opens `BeforeIndexes.store`, made by a program built from the earlier models. The old and
+  the new model in one process gave a store without indexes at random.
+- The store grows by about a third. Chat turns and snapshots (200 at most) stay without an index.

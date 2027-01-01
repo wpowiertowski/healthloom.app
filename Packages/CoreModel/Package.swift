@@ -26,6 +26,9 @@ let package = Package(
         .testTarget(
             name: "CoreModelTests",
             dependencies: ["CoreModel"],
+            resources: [
+                .copy("Fixtures"),
+            ],
             swiftSettings: [
                 .defaultIsolation(MainActor.self),
                 .enableUpcomingFeature("NonisolatedNonsendingByDefault"),
