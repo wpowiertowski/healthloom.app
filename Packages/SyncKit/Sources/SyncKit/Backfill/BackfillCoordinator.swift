@@ -2,7 +2,7 @@
 //
 // WP-15 (implementation-plan.md) / architecture.md §4 D5: "Historical
 // backfill is a separate, chunked flow... BackfillCoordinator walks backward
-// in ~30-day chunks per type, checkpointing progress in
+// in chunks per type, checkpointing progress in
 // SyncState.backfillCursor, resumable across app kills, throttled to
 // respect API quotas. Regular incremental sync (D3) starts immediately and
 // is independent of backfill progress."
@@ -67,8 +67,8 @@ import SwiftData
 /// **Cursor semantics** (extends architecture.md D5 / D4 to the field WP-02
 /// already reserved, `SyncState.backfillCursor`): a non-`nil` cursor is the
 /// earliest point this type's backward walk has reached *so far* -- the
-/// next chunk to pull is `[max(horizonDate, cursor - chunkDuration),
-/// cursor)`. `nil` means either "never started" or "fully caught up to
+/// next chunk to pull is `[max(horizonDate, cursor - chunk), cursor)`, where
+/// `chunk` is `BackfillConfiguration.chunkDuration(for:afterEmptyChunks:)`. `nil` means either "never started" or "fully caught up to
 /// whatever horizon was last completed" (honoring `SyncState.backfillCursor`'s
 /// own doc comment literally); telling those two `nil` cases apart, and
 /// resuming an "extend" (a deeper horizon chosen after a shallower one
@@ -102,6 +102,11 @@ public actor BackfillCoordinator {
     private let horizonStore: any BackfillHorizonRecordStore
     private let busyProbe: any BackfillBusyProbe
     private let configuration: BackfillConfiguration
+
+    /// Per type, the chunks in a row for which Google had nothing: they
+    /// lengthen a dense stream's next one (WP-186). Only in memory; a walk
+    /// resumed after a launch starts with short chunks again.
+    private var emptyChunks: [GoogleDataType: Int] = [:]
 
     private var horizon: BackfillHorizon
     private var isPaused = false
@@ -197,6 +202,7 @@ public actor BackfillCoordinator {
         guard horizonStore.isRestartPending(for: type) else { return }
         syncState.backfillCursor = nil
         try context.save()
+        emptyChunks[type] = nil
         horizonStore.setCompletedHorizon(nil, for: type)
         horizonStore.setRestartPending(false, for: type)
     }
@@ -420,7 +426,7 @@ public actor BackfillCoordinator {
 
     // MARK: - Per-type, per-chunk pipeline
 
-    /// Advances `type`'s backfill by exactly one ~30-day chunk, or reports
+    /// Advances `type`'s backfill by exactly one chunk, or reports
     /// why it didn't run one. Public on its own (not just reachable via
     /// `runRound`) so tests can drive/assert individual types deterministically.
     @discardableResult
@@ -536,10 +542,11 @@ public actor BackfillCoordinator {
         }
 
         let chunkEnd = frontier
-        let chunkStart = max(horizonDate, chunkEnd.addingTimeInterval(-configuration.chunkDuration))
+        let chunkDuration = configuration.chunkDuration(for: type, afterEmptyChunks: emptyChunks[type, default: 0])
+        let chunkStart = max(horizonDate, chunkEnd.addingTimeInterval(-chunkDuration))
 
         do {
-            let itemCount = try await pullMapWrite(type: type, start: chunkStart, end: chunkEnd, context: context)
+            let (itemCount, isEmpty) = try await pullMapWrite(type: type, start: chunkStart, end: chunkEnd, context: context)
 
             let reachedHorizon = chunkStart <= horizonDate
             if reachedHorizon {
@@ -566,8 +573,12 @@ public actor BackfillCoordinator {
             if reachedHorizon {
                 horizonStore.setCompletedHorizon(horizon, for: type)
             }
+            emptyChunks[type] = isEmpty ? emptyChunks[type, default: 0] + 1 : nil
             return .processedChunk(window: chunkStart...chunkEnd, itemCount: itemCount)
         } catch {
+            // The retry is a short chunk: a long one that reached data after
+            // a gap may hold too much to finish.
+            emptyChunks[type] = nil
             // Roll back first (same reason as SyncEngine's catch): the
             // success path above may have thrown out of its own save with
             // the cursor already advanced in memory, and the error-row save
@@ -751,7 +762,7 @@ public actor BackfillCoordinator {
         start: Date,
         end: Date,
         context: ModelContext
-    ) async throws -> Int {
+    ) async throws -> (itemCount: Int, isEmpty: Bool) {
         // `await`: `.writability` is a MainActor-isolated computed property
         // (CoreModel's `.defaultIsolation(MainActor.self)`) -- same crossing
         // `SyncEngine.swift`'s header documents.
@@ -819,7 +830,9 @@ public actor BackfillCoordinator {
         PagePipeline.applyDeferredSessionLinks(await conflictFilter.drainDeferredSessionLinks(for: type), context: context)
         _ = await conflictFilter.drainSuppressedCount(for: type)
 
-        return totalItemCount
+        // Nothing returned, rather than nothing new: in a history walked
+        // again every point is already written.
+        return (totalItemCount, walked.newestPointEnd == nil)
     }
 
     // MARK: - SwiftData bookkeeping (mirrors SyncEngine.swift's own helpers)

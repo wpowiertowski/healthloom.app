@@ -74,8 +74,16 @@ public nonisolated enum BackfillHorizon: String, Sendable, Equatable, CaseIterab
 /// "inter-chunk delay for API quota"). A pure value type, mirroring
 /// `SyncConfiguration`'s own shape (SyncEngineTypes.swift).
 public nonisolated struct BackfillConfiguration: Sendable, Equatable {
-    /// Chunk size for the backward walk. WP-15: "~30-day chunks".
+    /// Chunk size for the backward walk. WP-15: "~30-day chunks"; shorter
+    /// for the dense streams (`denseChunkDuration`).
     public var chunkDuration: TimeInterval
+    /// WP-186: the chunk of the dense streams (`SyncConfiguration.denseTypes`).
+    /// Thirty days of heart rate is up to a million points: an interrupted
+    /// chunk started over from nothing, every page copied the IDs of all
+    /// before it, and a stream twice as dense would run into the walk's page
+    /// cap every time. Not one day, as in the sync: each round also waits
+    /// `interChunkDelay`, and a year of days would wait for 12 minutes.
+    public var denseChunkDuration: TimeInterval
     /// Delay between chunks/rounds, real production quota throttling --
     /// injected via `BackoffSleeper` (GoogleHealthClient's own seam, reused
     /// here rather than inventing a parallel one -- see this package's
@@ -87,12 +95,24 @@ public nonisolated struct BackfillConfiguration: Sendable, Equatable {
 
     public init(
         chunkDuration: TimeInterval = 30 * 24 * 3600,
+        denseChunkDuration: TimeInterval = 5 * 24 * 3600,
         interChunkDelay: TimeInterval = 2.0,
         maxRetryDelay: TimeInterval = 120
     ) {
         self.chunkDuration = chunkDuration
+        self.denseChunkDuration = denseChunkDuration
         self.interChunkDelay = interChunkDelay
         self.maxRetryDelay = maxRetryDelay
+    }
+
+    /// The next chunk's length for `type`, after `emptyChunks` chunks in a
+    /// row for which Google had nothing. A dense stream's chunk doubles with
+    /// each, up to `chunkDuration`: "All available history" walks back to
+    /// 1970, and would otherwise ask six times as often about the decades
+    /// before the first watch.
+    nonisolated func chunkDuration(for type: GoogleDataType, afterEmptyChunks emptyChunks: Int) -> TimeInterval {
+        guard SyncConfiguration.denseTypes.contains(type) else { return chunkDuration }
+        return min(denseChunkDuration * pow(2, Double(emptyChunks)), chunkDuration)
     }
 
     /// How long the background walk waits before its next round, after

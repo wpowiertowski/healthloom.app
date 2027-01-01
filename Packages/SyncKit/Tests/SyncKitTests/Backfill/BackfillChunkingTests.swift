@@ -37,6 +37,7 @@ actor StopFlag {
         clock: TestSyncClock,
         horizonStore: any BackfillHorizonRecordStore = InMemoryBackfillHorizonRecordStore(),
         busyProbe: any BackfillBusyProbe = AlwaysAvailableBusyProbe(),
+        configuration: BackfillConfiguration = BackfillTestFixtures.thirtyDayChunks,
         horizon: BackfillHorizon = .year1
     ) -> BackfillCoordinator {
         BackfillCoordinator(
@@ -48,6 +49,7 @@ actor StopFlag {
             conflictFilter: IdentityConflictFilter(),
             horizonStore: horizonStore,
             busyProbe: busyProbe,
+            configuration: configuration,
             horizon: horizon
         )
     }
