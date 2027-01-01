@@ -21,11 +21,18 @@ struct PacedRefreshTests {
         /// seconds pass, and a change or none.
         var duringWaits: [(after: Int, change: (PacedRefresh) -> Void)] = []
         private(set) var paced: PacedRefresh!
+        private var task: Task<Void, Never>?
 
         init() {
             paced = PacedRefresh(now: { [unowned self] in start + .seconds(elapsed) }, sleep: { [unowned self] duration in
                 let seconds = Int(duration.components.seconds)
                 waits.append(seconds)
+                // These waits take no time: a loop that never gets to its
+                // next refresh would spin, and hang the suite.
+                if waits.count > 20 {
+                    Issue.record("It waits and never refreshes: \(waits)")
+                    task?.cancel()
+                }
                 if duringWaits.isEmpty {
                     elapsed += seconds
                 } else {
@@ -48,6 +55,7 @@ struct PacedRefreshTests {
                     return refresh(refreshes.count)
                 }
             }
+            self.task = task
             await task.value
         }
     }
@@ -114,10 +122,95 @@ struct PacedRefreshTests {
         #expect(world.refreshes == [0, 10, 20])
     }
 
+    // catches: a tab opened again within the interval waiting for its rest.
+    @Test func openingTheTabAgainDoesNotWait() async {
+        let world = World()
+        await world.run(refreshes: 1) { _ in true }
+        world.pass(2)
+        world.refreshes = []
+        await world.run(refreshes: 1) { _ in true }
+        #expect(world.refreshes == [2])
+        #expect(world.waits.isEmpty)
+    }
+
+    // catches: a read left behind asking the next run for a retry -- it was
+    // cancelled, so it reports that it read nothing.
+    @Test func aReadLeftBehindDoesNotAskForAnother() async {
+        var waits: [Duration] = []
+        let resting = AsyncStream.makeStream(of: Void.self)
+        let paced = PacedRefresh(sleep: { duration in
+            waits.append(duration)
+            resting.continuation.yield()
+            try? await Task.sleep(for: .seconds(20))
+        })
+        let reading = AsyncStream.makeStream(of: Void.self), release = AsyncStream.makeStream(of: Void.self)
+        let left = Task {
+            await paced.run {
+                reading.continuation.yield()
+                // Not stopped by the cancellation, like a HealthKit query.
+                await Task { for await _ in release.stream { break } }.value
+                return false
+            }
+        }
+        for await _ in reading.stream { break }
+        left.cancel()
+        let opened = Task {
+            await paced.run {
+                release.continuation.yield()
+                await left.value
+                return true
+            }
+        }
+        for await _ in resting.stream { break }
+        // At rest until a change, not waiting for a turn.
+        #expect(waits == [.seconds(3600)])
+        opened.cancel()
+        await opened.value
+    }
+
+    // catches: a wait left behind taking the next run's with it when it
+    // ends, so that no change wakes that one.
+    @Test func aWaitLeftBehindDoesNotHideTheNextOne() async {
+        let started = ContinuousClock.now
+        var waits = 0
+        let resting = AsyncStream.makeStream(of: Void.self), release = AsyncStream.makeStream(of: Void.self)
+        let paced = PacedRefresh(sleep: { _ in
+            waits += 1
+            let isFirst = waits == 1
+            resting.continuation.yield()
+            if isFirst {
+                await Task { for await _ in release.stream { break } }.value
+            } else {
+                try? await Task.sleep(for: .seconds(20))
+            }
+        })
+        let left = Task { await paced.run { true } }
+        for await _ in resting.stream { break }
+        left.cancel()
+        var refreshes = 0
+        let opened = Task {
+            await paced.run {
+                refreshes += 1
+                return true
+            }
+        }
+        for await _ in resting.stream { break }
+        release.continuation.yield()
+        await left.value
+        paced.changed(urgently: true)
+        for await _ in resting.stream { break }
+        #expect(refreshes == 2)
+        opened.cancel()
+        await opened.value
+        #expect(ContinuousClock.now - started < .seconds(15))
+    }
+
     // catches: a change that doesn't wake the real wait, and a tab that is
     // left keeping its loop.
-    @Test(.timeLimit(.minutes(1))) func aChangeWakesItAndLeavingEndsIt() async {
-        let paced = PacedRefresh()
+    @Test func aChangeWakesItAndLeavingEndsIt() async {
+        let started = ContinuousClock.now
+        // Not the hour it asks for: then a wait nothing ends hangs the suite.
+        let paced = PacedRefresh(sleep: { _ in try? await Task.sleep(for: .seconds(20)) })
         let (stream, refreshed) = AsyncStream.makeStream(of: Void.self)
         let task = Task {
             await paced.run {
@@ -127,12 +220,13 @@ struct PacedRefreshTests {
         }
         var refreshes = stream.makeAsyncIterator()
         await refreshes.next()
-        // Let it reach the hour-long wait before the change.
+        // Let it reach its wait before the change.
         while !paced.isWaiting { await Task.yield() }
         paced.changed(urgently: true)
         await refreshes.next()
         while !paced.isWaiting { await Task.yield() }
         task.cancel()
         await task.value
+        #expect(ContinuousClock.now - started < .seconds(15))
     }
 }

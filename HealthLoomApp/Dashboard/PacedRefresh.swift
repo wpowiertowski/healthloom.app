@@ -9,7 +9,9 @@ import Foundation
 
 /// Runs a refresh whenever something has changed, one at a time and at most
 /// once per `interval`. A change during a refresh never interrupts it: the
-/// refresh lands, and the change gets its own after the interval.
+/// refresh lands, and the change gets its own after the interval. Leaving
+/// the tab does; its Apple Health queries can't be stopped, so a tab opened
+/// again at once reads beside the last of them.
 @MainActor
 final class PacedRefresh {
     /// From the end of one refresh to the start of the next.
@@ -23,6 +25,9 @@ final class PacedRefresh {
     private var isUrgent = false
     private var lastEnd: ContinuousClock.Instant?
     private var wait: Task<Void, Never>?
+    /// Which `run` the state above belongs to: one that was cancelled during
+    /// its refresh may end after the next has begun.
+    private var current = 0
     /// For tests: the loop is at rest, or waiting for its turn.
     var isWaiting: Bool { wait != nil }
 
@@ -47,9 +52,11 @@ final class PacedRefresh {
     /// returns false when it couldn't read; it is tried again after the
     /// interval.
     func run(_ refresh: () async -> Bool) async {
+        current += 1
+        let own = current
         isDue = true
         isUrgent = true
-        while !Task.isCancelled {
+        while !Task.isCancelled, own == current {
             guard isDue else {
                 // Nothing to do until `changed` ends the wait.
                 await waitFor(.seconds(3600))
@@ -64,7 +71,9 @@ final class PacedRefresh {
             }
             isDue = false
             isUrgent = false
-            if await !refresh() { isDue = true }
+            let hasRead = await refresh()
+            guard own == current else { return }
+            if !hasRead { isDue = true }
             lastEnd = now()
         }
     }
@@ -78,6 +87,6 @@ final class PacedRefresh {
         } onCancel: {
             wait.cancel()
         }
-        self.wait = nil
+        if self.wait == wait { self.wait = nil }
     }
 }
