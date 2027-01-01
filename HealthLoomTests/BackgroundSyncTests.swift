@@ -71,9 +71,13 @@ private final class BGRecordingHealthStore: HealthStoreProtocol, @unchecked Send
         ofType sampleType: HKSampleType
     ) async throws(HealthKitWriterError) -> Int { 0 }
 
-    func deleteAllAppData(
-        ofType objectType: HKObjectType
+    func deleteAppData(
+        ofType objectType: HKObjectType, scope: AppDataScope, starting: Range<Date>?
     ) async throws(HealthKitWriterError) -> Int { 0 }
+
+    func nextAppData(
+        ofType objectType: HKObjectType, scope: AppDataScope, from: Date, limit: Int
+    ) async throws(HealthKitWriterError) -> Range<Date>? { nil }
 
     func sharingStatus(for objectType: HKObjectType) -> HKAuthorizationStatus { .sharingAuthorized }
 }

@@ -282,6 +282,72 @@ import Testing
         #expect(report.total == 2)
     }
 
+    // MARK: - deleteAppData (WP-190)
+
+    // catches: the wipe asking for a type's whole history in one request
+    // again, which takes time with the square of its size -- also after a
+    // gap of years, where a first version did -- and samples missed at a
+    // batch's edge, with equal starts, or dated in the future.
+    @Test func appDataIsDeletedInBatchesUntilNothingIsLeft() async throws {
+        let mock = MockHealthStore()
+        let batch = HealthKitWriter.deletionBatch
+        let start = Self.date("2018-01-01T00:00:00Z"), dense = Self.date("2026-07-01T00:00:00Z")
+        func seed(_ start: Date) {
+            mock.seed(Self.stepsSample(externalID: "s", start: start, end: start), isAppWritten: true)
+        }
+        seed(start)
+        for index in 0..<(2 * batch) { seed(dense.addingTimeInterval(Double(index / 3) * 5)) } // three at each start
+        seed(Self.date("2100-01-01T00:00:00Z"))
+
+        var progress: [(deleted: Int, reached: Date)] = []
+        let result = try await HealthKitWriter(store: mock).deleteAppData(
+            ofType: Self.stepsType, scope: .all, onProgress: { progress.append(($0, $1)) }
+        )
+        #expect(result == AppDataDeletion(deleted: 2 * batch + 2, isComplete: true))
+        #expect(mock.entries.isEmpty)
+        #expect(progress.count == 2 || progress.count == 3)
+        // At most a batch each, and the rest of the last start.
+        let counts = zip(progress, [(deleted: 0, reached: start)] + progress).map { $0.deleted - $1.deleted }
+        #expect(counts.allSatisfy { $0 <= batch + 2 })
+        #expect(progress.map(\.reached) == progress.map(\.reached).sorted())
+        #expect(mock.deleteAppDataRanges.count == progress.count + 1)
+        #expect(mock.deleteAppDataRanges.last == .some(nil))
+    }
+
+    // catches: watch recordings deleted with the imports, which can come
+    // back while they can't -- or imports spared with the recordings.
+    @Test(arguments: [(AppDataScope.imported, ["recorded", "other app"]), (.recorded, ["imported", "other app"]), (.all, ["other app"])])
+    func appDataIsDeletedByOrigin(scope: AppDataScope, left: [String]) async throws {
+        let mock = MockHealthStore()
+        let imported = Self.stepsSample(externalID: "imported"), recorded = Self.stepsSample(externalID: "", stampExternalID: false)
+        let other = Self.stepsSample(externalID: "", stampExternalID: false)
+        mock.seed(imported, isAppWritten: true)
+        mock.seed(recorded, isAppWritten: true)
+        mock.seed(other, isAppWritten: false)
+        _ = try await HealthKitWriter(store: mock).deleteAppData(ofType: Self.stepsType, scope: scope)
+        let names = mock.entries.map { entry in
+            entry.sample === imported ? "imported" : entry.sample === recorded ? "recorded" : "other app"
+        }
+        #expect(names == left)
+    }
+
+    // catches: a stop that isn't heard until the type is done.
+    @Test func aStoppedDeletionEndsAfterTheRequestUnderWay() async throws {
+        let mock = MockHealthStore()
+        let batch = HealthKitWriter.deletionBatch
+        for index in 0..<(batch + 5) {
+            let start = Self.date("2026-07-01T00:00:00Z").addingTimeInterval(Double(index))
+            mock.seed(Self.stepsSample(externalID: "s", start: start, end: start), isAppWritten: true)
+        }
+        mock.onDeleteAppData = { withUnsafeCurrentTask { $0?.cancel() } }
+        let result = try await Task {
+            try await HealthKitWriter(store: mock).deleteAppData(ofType: Self.stepsType, scope: .all)
+        }.value
+        #expect(result == AppDataDeletion(deleted: batch, isComplete: false))
+        #expect(mock.entries.count == 5)
+        #expect(mock.deleteAppDataRanges.count == 1)
+    }
+
     // MARK: - Workouts (WP-12 replaced the stub with a real HKWorkoutBuilder
     // integration -- see WorkoutSavingTests.swift for saveWorkout(_:)'s own
     // orchestration/dedupe tests, mirroring this file's MockHealthStore-based

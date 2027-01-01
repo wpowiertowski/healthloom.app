@@ -364,10 +364,44 @@ public final class HealthKitWriter: Sendable {
     public func deleteAllAppData(types: [HKObjectType]) async throws(HealthKitWriterError) -> AppDataWipeReport {
         var counts: [String: Int] = [:]
         for type in types {
-            counts[type.identifier] = try await store.deleteAllAppData(ofType: type)
+            counts[type.identifier] = try await deleteAppData(ofType: type, scope: .all).deleted
         }
         return AppDataWipeReport(deletedCounts: counts)
     }
+
+    /// Deletes this app's samples of one type from the oldest on,
+    /// `deletionBatch` at a time (WP-190). One request for everything takes
+    /// time with the square of the amount -- 3 s for 20,000 samples in a
+    /// simulator, 300 s for 300,000 -- and with years of history the wipe
+    /// looked stuck. In batches, 300,000 took 51 s. By number, not by time:
+    /// days that grew longer where there was little ended, after a gap of
+    /// years, in one request for all the rest.
+    ///
+    /// Stops between two requests when the task is cancelled. `onProgress`
+    /// gets the number deleted and the time reached after each.
+    public func deleteAppData(
+        ofType type: HKObjectType,
+        scope: AppDataScope,
+        onProgress: (_ deleted: Int, _ reached: Date) -> Void = { _, _ in }
+    ) async throws(HealthKitWriterError) -> AppDataDeletion {
+        var deleted = 0
+        var from = Date.distantPast
+        while !Task.isCancelled,
+              let batch = try await store.nextAppData(ofType: type, scope: scope, from: from, limit: Self.deletionBatch) {
+            deleted += try await store.deleteAppData(ofType: type, scope: scope, starting: batch)
+            from = batch.upperBound // never back: one that can't be deleted would be tried for ever
+            onProgress(deleted, batch.upperBound)
+        }
+        if Task.isCancelled { return AppDataDeletion(deleted: deleted, isComplete: false) }
+        // Once without a range: a type HealthKit refuses throws here even
+        // when the walk found nothing.
+        deleted += try await store.deleteAppData(ofType: type, scope: scope, starting: nil)
+        return AppDataDeletion(deleted: deleted, isComplete: true)
+    }
+
+    /// Each request takes about a third of a second with this many, so a
+    /// stop is heard at once.
+    static let deletionBatch = 2_000
 
     /// WP-12: replaces the WP-08 stub with a real `HKWorkoutBuilder`
     /// integration — `beginCollection → add(samples) → endCollection →

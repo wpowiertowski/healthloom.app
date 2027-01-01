@@ -65,7 +65,7 @@ import Testing
             deps: WipeCoordinator.Dependencies(
                 revokeGoogle: { throw GoogleAuthError.revocationFailed(status: 503) },
                 deleteAllKeys: { try await SavedKeys.deleteAll(in: keys) },
-                deleteHealthKit: { [:] }, deleteCloudKit: { 0 }, deleteStore: { [] }, resetDefaults: {}
+                deleteHealthKit: { _ in [:] }, deleteCloudKit: { 0 }, deleteStore: { [] }, resetDefaults: {}
             ),
             includeHealthKit: false
         )
@@ -81,7 +81,7 @@ import Testing
         let coordinator = WipeCoordinator(
             deps: WipeCoordinator.Dependencies(
                 revokeGoogle: { throw GoogleAuthError.tokenStorageFailure },
-                deleteAllKeys: {}, deleteHealthKit: { [:] }, deleteCloudKit: { 0 }, deleteStore: { [] }, resetDefaults: {}
+                deleteAllKeys: {}, deleteHealthKit: { _ in [:] }, deleteCloudKit: { 0 }, deleteStore: { [] }, resetDefaults: {}
             ),
             includeHealthKit: false
         )
