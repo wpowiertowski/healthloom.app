@@ -151,7 +151,7 @@ public final class HealthKitAuth: Sendable {
     /// NOTE: the wipe resolves via `resolveAllSampleTypes(for:)`, a superset of this
     /// set, so it attempts every type this app could have written. A delete in a type
     /// the app can't share is expected to be refused like a save (code 4; Apple
-    /// documents it for saves) -- `deleteAllAppData(types:)` throws it, so the wipe's
+    /// documents it for saves) -- `deleteAppData(ofType:scope:)` reports it, so the wipe's
     /// HealthKit step shows as failed instead of done.
     public func authorizedShareTypes(
         sharing types: [GoogleDataType],

@@ -38,6 +38,10 @@ import UIKit
 @MainActor
 @Observable
 final class AppEnvironment {
+    /// Disconnect & wipe is running, or done and waiting for a restart: the
+    /// shell hides its tabs (WP-190).
+    var isWiping = false
+
     /// The four P0 data types this WP's onboarding/dashboard slice covers
     /// (implementation-plan.md WP-10 / architecture.md §1 phase goal).
     /// Mirrors `HealthKitAuth.p0WriteTypes` -- kept as its own constant here

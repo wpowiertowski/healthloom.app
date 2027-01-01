@@ -108,12 +108,14 @@ struct HomeView: View {
         // from Data would stay on top after switching to Activities.
         .id(selection)
         // Set on the stack so pushed destinations inherit it too.
-        .environment(\.tabBarClearance, tabBarHeight)
+        .environment(\.tabBarClearance, appEnvironment.isWiping ? 0 : tabBarHeight)
         .overlay(alignment: .bottom) {
-            HomeTabBar(tabs: HomeTab.shown(isAIOn: isAIOn), selection: $selection)
-                // Measured, not a constant: the labels scale with Dynamic
-                // Type, and a fixed clearance would under-reserve at AX sizes.
-                .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { tabBarHeight = $0 }
+            if !appEnvironment.isWiping {
+                HomeTabBar(tabs: HomeTab.shown(isAIOn: isAIOn), selection: $selection)
+                    // Measured, not a constant: the labels scale with Dynamic
+                    // Type, and a fixed clearance would under-reserve at AX sizes.
+                    .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { tabBarHeight = $0 }
+            }
         }
         .background(Theme.canvas.ignoresSafeArea())
         // Applied at the shell so every pushed screen's system navigation

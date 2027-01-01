@@ -97,17 +97,35 @@ public nonisolated enum AppDataScope: Sendable, Hashable {
     /// Recorded with the watch app, which stamps none. Nothing brings it back.
     case recorded
     case all
+
+    /// What the wipe screen's two switches choose; nil with both off.
+    public init?(imports: Bool, recordings: Bool) {
+        switch (imports, recordings) {
+        case (true, true): self = .all
+        case (true, false): self = .imported
+        case (false, true): self = .recorded
+        case (false, false): return nil
+        }
+    }
 }
 
 /// How far `HealthKitWriter.deleteAppData` got with one type.
-public nonisolated struct AppDataDeletion: Sendable, Hashable {
-    public var deleted: Int
-    /// False when the task was cancelled before the end.
-    public var isComplete: Bool
+public nonisolated struct AppDataDeletion: Sendable, Equatable {
+    public nonisolated enum End: Sendable, Equatable {
+        case finished
+        /// The task was cancelled before the end.
+        case stopped
+        /// HealthKit refused a request.
+        case refused(HealthKitWriterError)
+    }
 
-    public init(deleted: Int, isComplete: Bool) {
+    /// Also counts what went before a stop or a refusal.
+    public var deleted: Int
+    public var end: End
+
+    public init(deleted: Int, end: End) {
         self.deleted = deleted
-        self.isComplete = isComplete
+        self.end = end
     }
 }
 
