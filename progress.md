@@ -11131,3 +11131,25 @@ any other string still goes to the formatters.
 - Compared once with the formatters for every day from 1970 to 2100 and every millisecond of a
   second. The suite keeps a short version: 40 s of formatters starved other suites.
 - The sleep decoder had its own copy of the two formatters; it uses the shared reader.
+
+## WP-185 — Indexes for the in-app samples
+
+`LocalSample` is the one table that grows with the history, and it had no index but the unique ID.
+Measured on a Mac with 520,000 rows (about a year of Active Minutes and Zone Minutes):
+
+| Lookup | Before | After |
+|---|---|---|
+| Today's newest sample (main thread) | 146 ms | 0.3 ms |
+| Activities list, 30 days (main thread) | 136 ms | 0.6 ms |
+| One hour for an activity's plot | 154 ms | 1.4 ms |
+| The Data tab's 31 days of one type | 1.66 s | 1.59 s (reading 43,000 rows is the cost) |
+
+- **Only a new store gets them.** SwiftData adds no index to a store that exists, unless the model's
+  version changes too; that would rebuild the whole store at launch, before the first screen. On a
+  Mac: 3 to 5 s for 520,000 rows (one year), 10 s for three years, 27 s for five. iOS ends a launch
+  after about 20 s, so a phone with a long history might never get through it. The owner starts over
+  with a new store instead (2026-12-31); an old one still opens, as slow as before.
+- A new store fills its indexes as the import goes, so a launch doesn't get slower with "All
+  available history": with 520,000 rows it opened in 0.02 s.
+- The indexes take about 70 bytes a row, 37 MB for that year. Chat turns and snapshots (200 at most)
+  stay without one.

@@ -13,6 +13,15 @@ import SwiftData
 /// A normalized, full-fidelity point for a `.localOnly` `GoogleDataType`.
 @Model
 public final class LocalSample {
+    /// WP-185: this is the one table that grows with the history -- Active
+    /// Minutes alone is a row a minute -- and every lookup by type or time
+    /// read all of it: 140 ms in a year of data, on the main thread in Today
+    /// and Activities.
+    /// By type and start: the windows. By type and end: each type's newest,
+    /// and the Activities list. By end: Today's newest. Only a store created
+    /// with them has them: SwiftData adds no index to one that exists.
+    #Index<LocalSample>([\.dataType, \.start], [\.dataType, \.end], [\.end])
+
     /// Google data-point ID — the idempotency key (architecture.md D4). Re-sync upserts
     /// by this value rather than inserting duplicates.
     @Attribute(.unique) public var externalID: String
