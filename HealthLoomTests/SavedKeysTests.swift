@@ -65,9 +65,9 @@ import Testing
             deps: WipeCoordinator.Dependencies(
                 revokeGoogle: { throw GoogleAuthError.revocationFailed(status: 503) },
                 deleteAllKeys: { try await SavedKeys.deleteAll(in: keys) },
-                deleteHealthKit: { _ in [:] }, deleteCloudKit: { 0 }, deleteStore: { [] }, resetDefaults: {}
+                deleteHealthKit: { _, _ in HealthKitWipe() }, deleteCloudKit: { 0 }, deleteStore: { [] }, resetDefaults: {}
             ),
-            includeHealthKit: false
+            healthKitScope: nil
         )
         await coordinator.run()
         #expect(coordinator.failedSteps == [.revokeGoogle])
@@ -81,9 +81,9 @@ import Testing
         let coordinator = WipeCoordinator(
             deps: WipeCoordinator.Dependencies(
                 revokeGoogle: { throw GoogleAuthError.tokenStorageFailure },
-                deleteAllKeys: {}, deleteHealthKit: { _ in [:] }, deleteCloudKit: { 0 }, deleteStore: { [] }, resetDefaults: {}
+                deleteAllKeys: {}, deleteHealthKit: { _, _ in HealthKitWipe() }, deleteCloudKit: { 0 }, deleteStore: { [] }, resetDefaults: {}
             ),
-            includeHealthKit: false
+            healthKitScope: nil
         )
         await coordinator.run()
         #expect(coordinator.states[.revokeGoogle] == .failed(WipeCoordinator.notAsked))

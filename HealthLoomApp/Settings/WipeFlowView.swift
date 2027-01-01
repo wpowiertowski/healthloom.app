@@ -1,9 +1,9 @@
 // WipeFlowView.swift
 //
-// WP-35 (implementation-plan.md): the "Disconnect & wipe" confirmation
-// flow + the JSON export row, hosted in `SettingsView`. Phases:
-// confirm (destructive alert) → options (HealthKit opt-out, default ON)
-// → running (per-step ledger from `WipeCoordinator`) → done (restart
+// WP-35 (implementation-plan.md): the "Disconnect & wipe" flow, hosted in
+// `SettingsView`. Phases: options (what goes from Apple Health, both off by
+// default; recordings ask once more) → running (per-step ledger from
+// `WipeCoordinator`, with a stop for Apple Health) → done (restart
 // instruction — the store files are gone, so the open container is
 // invalid and nothing here touches SwiftData again).
 //
@@ -68,11 +68,12 @@ struct WipeFlowView: View {
                 // off, and the button pushed out (WP-188).
                 ScrollView { optionsView }
                     .scrollBounceBehavior(.basedOnSize)
-            case .running:
-                stepLedger
-            case .done:
-                stepLedger
-                doneView
+            case .running, .done:
+                ScrollView {
+                    stepLedger
+                    if phase == .done { doneView }
+                }
+                .scrollBounceBehavior(.basedOnSize)
             }
             Spacer(minLength: 0)
         }
@@ -86,15 +87,11 @@ struct WipeFlowView: View {
         // stop a long deletion (WP-190).
         .onChange(of: phase) { _, phase in
             UIApplication.shared.isIdleTimerDisabled = phase == .running
+            // Hides the tab bar: another tab would take this screen, and the
+            // stop, away while the wipe goes on.
+            appEnvironment.isWiping = phase != .options
         }
         .onDisappear { UIApplication.shared.isIdleTimerDisabled = false }
-        .confirmationDialog("Delete your watch recordings?", isPresented: $confirmsRecordings, titleVisibility: .visible) {
-            Button("Delete recordings and everything else", role: .destructive) { start() }
-                .accessibilityIdentifier("wipe.confirmRecordings")
-            Button("Cancel", role: .cancel) {}
-        } message: {
-            Text("They are in Apple Health only. Nothing can bring them back.")
-        }
     }
 
     @ViewBuilder
@@ -103,7 +100,7 @@ struct WipeFlowView: View {
             WipeStepLedger(
                 states: coordinator.states,
                 healthKitProgress: coordinator.healthKitProgress,
-                onStopHealthKit: coordinator.didStopHealthKit ? nil : { coordinator.stopDeletingHealthKit() }
+                onStopHealthKit: coordinator.isStoppingHealthKit ? nil : { coordinator.stopDeletingHealthKit() }
             )
         }
     }
@@ -129,7 +126,7 @@ struct WipeFlowView: View {
             )
             healthToggle(
                 "Workouts recorded on Apple Watch", isOn: $deletesRecordings, identifier: "wipe.includeRecordings",
-                note: "Recorded with HealthLoom's watch app, with their routes and readings. Nothing can bring them back."
+                note: "Saved by HealthLoom's watch app, with their routes. Nothing can bring them back. The heart rate and calories the watch measured stay."
             )
             Text("Data from other apps always stays.")
                 .font(Theme.font(Theme.Step.caption, .regular, relativeTo: .caption))
@@ -140,6 +137,15 @@ struct WipeFlowView: View {
 
             ThemedPrimaryButton(title: "Disconnect & wipe", accessibilityIdentifier: "wipe.confirm") {
                 if deletesRecordings { confirmsRecordings = true } else { start() }
+            }
+            // An alert, not a confirmation dialog: that one is a popover here,
+            // without a Cancel to see.
+            .alert("Delete your watch recordings?", isPresented: $confirmsRecordings) {
+                Button("Delete", role: .destructive) { start() }
+                    .accessibilityIdentifier("wipe.confirmRecordings")
+                Button("Cancel", role: .cancel) {}
+            } message: {
+                Text("They are in Apple Health only. Nothing can bring them back.")
             }
             .padding(.horizontal, Theme.Inset.screenGutter)
             .padding(.top, 20)
@@ -163,14 +169,7 @@ struct WipeFlowView: View {
     }
 
     /// What goes from Apple Health; nil leaves it alone.
-    private var scope: AppDataScope? {
-        switch (deletesImports, deletesRecordings) {
-        case (true, true): return .all
-        case (true, false): return .imported
-        case (false, true): return .recorded
-        case (false, false): return nil
-        }
-    }
+    private var scope: AppDataScope? { AppDataScope(imports: deletesImports, recordings: deletesRecordings) }
 
     /// "Heart rate: 120,000 deleted, up to March 2024".
     static func progressText(for type: HKObjectType, deleted: Int, reached: Date, locale: Locale = .current) -> String {
@@ -180,7 +179,7 @@ struct WipeFlowView: View {
     }
 
     private func start() {
-        coordinator = WipeCoordinator(deps: liveDeps(), includeHealthKit: scope != nil)
+        coordinator = WipeCoordinator(deps: liveDeps(), healthKitScope: scope)
         phase = .running
         Task {
             await coordinator?.run()
@@ -211,7 +210,7 @@ struct WipeFlowView: View {
     private var doneView: some View {
         VStack(alignment: .leading, spacing: 0) {
             if let coordinator, coordinator.failedSteps.isEmpty {
-                Text(coordinator.didStopHealthKit || scope != .all ? "Done. What is left in Apple Health stays there." : "Everything is deleted.")
+                Text(coordinator.healthKitIsEmpty ? "Everything HealthLoom saved is deleted." : "Done. What is left in Apple Health stays there.")
                     .font(Theme.font(Theme.Step.lead, .medium, relativeTo: .title3))
                     .foregroundStyle(Theme.ink)
                     .padding(.horizontal, Theme.Inset.screenGutter)
@@ -278,14 +277,14 @@ struct WipeFlowView: View {
             },
             deleteAllKeys: { try await SavedKeys.deleteAll(in: keys) },
             // N3: no copy loop — the deleter dict returns directly.
-            deleteHealthKit: { [scope] showProgress in
+            deleteHealthKit: { scope, showProgress in
                 let types = try HealthKitSourceDeleter.wipeableTypes().map { $0 as HKObjectType }
                 // Round-4-sync item 9: server-side delete-by-source —
                 // no unbounded fetch, no Swift-side bundle filter.
                 return await HealthKitSourceDeleter.deleteAppWrittenLive(
                     types: types,
                     writer: HealthKitWriter(healthStore: HKHealthStore()),
-                    scope: scope ?? .imported, // never nil here: the step is skipped
+                    scope: scope,
                     onProgress: { type, deleted, reached in
                         showProgress(Self.progressText(for: type, deleted: deleted, reached: reached))
                     }
@@ -340,6 +339,7 @@ struct WipeStepLedger: View {
                         Text(detail(step))
                             .font(Theme.font(Theme.Step.caption, .regular, relativeTo: .caption))
                             .foregroundStyle(Theme.secondary)
+                            .accessibilityAddTraits(states[step] == .running ? .updatesFrequently : [])
                         if step == .healthKit, states[step] == .running {
                             stopButton
                         }
@@ -348,6 +348,9 @@ struct WipeStepLedger: View {
                 }
                 .padding(.horizontal, Theme.Inset.screenGutter)
                 .padding(.vertical, 10)
+                // `.contain`: without it the row's identifier replaces the stop
+                // button's.
+                .accessibilityElement(children: .contain)
                 .accessibilityIdentifier("wipe.step.\(step.rawValue)")
             }
             Spacer(minLength: 0)
@@ -358,7 +361,10 @@ struct WipeStepLedger: View {
     @ViewBuilder
     private var stopButton: some View {
         if let onStopHealthKit {
-            Button(action: onStopHealthKit) {
+            Button {
+                onStopHealthKit()
+                AccessibilityNotification.Announcement("Stopping").post()
+            } label: {
                 Text("Stop and keep the rest")
                     .font(Theme.font(Theme.Step.caption, .medium, relativeTo: .footnote))
                     .foregroundStyle(Theme.accentDeep)

@@ -85,9 +85,9 @@ final class WipeCoordinator {
         /// Skipped entirely when the user opts out. Throws when the wipe
         /// set itself can't be derived (unknown mapping) — failing the
         /// step loudly instead of wiping an unknown subset. Calls its
-        /// argument with a line for the step row as it goes, and ends early,
+        /// second argument with a line for the step row as it goes, and ends early,
         /// with what it has done, when its task is cancelled (WP-190).
-        let deleteHealthKit: (@escaping (String) -> Void) async throws -> [HKObjectType: Result<Int, Error>]
+        let deleteHealthKit: (AppDataScope, @escaping (String) -> Void) async throws -> HealthKitWipe
         /// iCloud private-DB deletion (round-6 item 1): server records
         /// go BEFORE local watermarks reset (the engine orders it) so a
         /// relaunch cannot repull wiped data. Returns the deleted-record
@@ -107,7 +107,7 @@ final class WipeCoordinator {
             quiesceWriters: @escaping () async -> Void = {},
             revokeGoogle: @escaping () async throws -> RevocationOutcome,
             deleteAllKeys: @escaping () async throws -> Void,
-            deleteHealthKit: @escaping (@escaping (String) -> Void) async throws -> [HKObjectType: Result<Int, Error>],
+            deleteHealthKit: @escaping (AppDataScope, @escaping (String) -> Void) async throws -> HealthKitWipe,
             deleteCloudKit: @escaping () async throws -> Int,
             deleteStore: @escaping () throws -> [URL],
             resetDefaults: @escaping () -> Void
@@ -129,9 +129,12 @@ final class WipeCoordinator {
     private(set) var isFinished = false
     /// How far the Apple Health step is, while it runs.
     private(set) var healthKitProgress: String?
-    /// The user ended the Apple Health step (`stopDeletingHealthKit`).
-    private(set) var didStopHealthKit = false
-    private var healthKitTask: Task<[HKObjectType: Result<Int, Error>], Error>?
+    /// The user asked the Apple Health step to end (`stopDeletingHealthKit`).
+    private(set) var isStoppingHealthKit = false
+    /// Nothing HealthLoom saved is left there: all of it was chosen, and all
+    /// of it went.
+    private(set) var healthKitIsEmpty = false
+    private var healthKitTask: Task<HealthKitWipe, Error>?
 
     /// Ends the Apple Health step after the request under way; the steps
     /// after it still run, so the wipe ends in a clean state. With years of
@@ -139,7 +142,7 @@ final class WipeCoordinator {
     /// out of it (WP-190).
     func stopDeletingHealthKit() {
         guard healthKitTask != nil else { return }
-        didStopHealthKit = true
+        isStoppingHealthKit = true
         healthKitTask?.cancel()
     }
 
@@ -151,11 +154,12 @@ final class WipeCoordinator {
     }
 
     private let deps: Dependencies
-    private let includeHealthKit: Bool
+    private let healthKitScope: AppDataScope?
 
-    init(deps: Dependencies, includeHealthKit: Bool = true) {
+    /// `healthKitScope` nil leaves Apple Health alone.
+    init(deps: Dependencies, healthKitScope: AppDataScope?) {
         self.deps = deps
-        self.includeHealthKit = includeHealthKit
+        self.healthKitScope = healthKitScope
     }
 
     /// Runs every step, recording each outcome. Never throws — failure is
@@ -189,29 +193,30 @@ final class WipeCoordinator {
         }
 
         // 3. HealthKit (optional): app-written samples only.
-        if includeHealthKit {
+        if let healthKitScope {
             await perform(.healthKit) {
                 let task = Task {
-                    try await self.deps.deleteHealthKit { self.healthKitProgress = $0 }
+                    try await self.deps.deleteHealthKit(healthKitScope) { self.healthKitProgress = $0 }
                 }
                 self.healthKitTask = task
                 defer {
                     self.healthKitTask = nil
                     self.healthKitProgress = nil
                 }
-                let outcomes = try await task.value
-                let deleted = outcomes.values.compactMap { try? $0.get() }.reduce(0, +)
-                let failedNames = outcomes.compactMap { type, result -> String? in
-                    guard (try? result.get()) == nil else { return nil }
-                    return HealthKitSourceDeleter.displayName(for: type)
+                let wipe = try await task.value
+                if !wipe.failures.isEmpty {
+                    throw WipeError.healthKitPartial(
+                        deleted: wipe.deleted,
+                        failedTypeNames: wipe.failures.keys.map(HealthKitSourceDeleter.displayName(for:)).sorted(),
+                        isLocked: wipe.failures.values.contains { ($0 as? HealthKitWriterError) == .protectedDataUnavailable },
+                        isStopped: !wipe.isComplete
+                    )
                 }
-                if !failedNames.isEmpty {
-                    throw WipeError.healthKitPartial(deleted: deleted, failedTypeNames: failedNames)
+                guard wipe.isComplete else {
+                    return "stopped after \(wipe.deleted.formatted()) sample(s); the rest stays in Apple Health"
                 }
-                if self.didStopHealthKit {
-                    return "stopped after \(deleted.formatted()) sample(s); the rest stays in Apple Health"
-                }
-                return "\(deleted.formatted()) sample(s) deleted"
+                self.healthKitIsEmpty = healthKitScope == .all
+                return "\(wipe.deleted.formatted()) sample(s) deleted"
             }
         } else {
             states[.healthKit] = .done(detail: "kept in Apple Health")
@@ -315,14 +320,18 @@ enum WipeQuiesce {
 }
 
 enum WipeError: Error, Equatable {
-    case healthKitPartial(deleted: Int, failedTypeNames: [String])
+    case healthKitPartial(deleted: Int, failedTypeNames: [String], isLocked: Bool = false, isStopped: Bool = false)
 
     var stepDetail: String {
         switch self {
-        case .healthKitPartial(let deleted, let names):
+        case .healthKitPartial(let deleted, let names, let isLocked, let isStopped):
             let listed = names.prefix(3).joined(separator: ", ")
             let more = names.count > 3 ? " and \(names.count - 3) more" : ""
-            return "Deleted \(deleted.formatted()) sample(s); couldn't verify \(listed)\(more) — re-enable HealthKit access and run again."
+            let stopped = isStopped ? " Stopped before the rest." : ""
+            if isLocked {
+                return "Deleted \(deleted.formatted()) sample(s), then the phone was locked during \(listed)\(more).\(stopped) Keep it unlocked and run again."
+            }
+            return "Deleted \(deleted.formatted()) sample(s); couldn't verify \(listed)\(more).\(stopped) Re-enable HealthKit access and run again."
         }
     }
 }

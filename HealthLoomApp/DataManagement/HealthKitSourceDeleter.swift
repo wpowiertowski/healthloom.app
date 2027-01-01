@@ -74,22 +74,27 @@ struct HealthKitSourceDeleter {
     }
 
     /// WP-190: in batches (`HealthKitWriter.deleteAppData`), and only what
-    /// `scope` names. When the task is cancelled the type under
-    /// way counts with what was deleted, and the ones after it aren't begun.
+    /// `scope` names, in the types that can hold it: a type turned off in
+    /// Health must not fail a wipe that was never going to find anything
+    /// there. When the task is cancelled the type under way counts with what
+    /// was deleted, and the ones after it aren't begun.
     static func deleteAppWrittenLive(
         types: [HKObjectType],
         writer: HealthKitWriter,
-        scope: AppDataScope = .all,
+        scope: AppDataScope,
         authorizationStatus: (HKObjectType) -> HKAuthorizationStatus = { type in
             (type as? HKSampleType).map {
                 HKHealthStore().authorizationStatus(for: $0)
             } ?? .notDetermined
         },
         onProgress: (HKObjectType, _ deleted: Int, _ reached: Date) -> Void = { _, _, _ in }
-    ) async -> [HKObjectType: Result<Int, Error>] {
-        var outcomes: [HKObjectType: Result<Int, Error>] = [:]
-        for type in types {
-            if Task.isCancelled { break }
+    ) async -> HealthKitWipe {
+        var wipe = HealthKitWipe()
+        for type in types where canHold(scope, type) {
+            if Task.isCancelled {
+                wipe.isComplete = false
+                break
+            }
             // Round-6 item 14 + fix-round F1: denied types are NOT
             // excluded pre-loop — every type attempts and lands a
             // ledger row. The status table, stated exactly:
@@ -108,23 +113,40 @@ struct HealthKitSourceDeleter {
             //   throw, still speaks for itself.
             let status = authorizationStatus(type)
             if status == .notDetermined, !(type is HKCorrelationType) {
-                outcomes[type] = .success(0)
+                wipe.counts[type] = 0
                 continue
             }
-            do {
-                let result = try await writer.deleteAppData(ofType: type, scope: scope) { deleted, reached in
-                    onProgress(type, deleted, reached)
-                }
-                if result.deleted == 0, result.isComplete, status == .sharingDenied {
-                    outcomes[type] = .failure(WipeRevokedUnverifiable(typeIdentifier: type.identifier))
-                } else {
-                    outcomes[type] = .success(result.deleted)
-                }
-            } catch {
-                outcomes[type] = .failure(error)
+            let result = await writer.deleteAppData(ofType: type, scope: scope) { deleted, reached in
+                onProgress(type, deleted, reached)
+            }
+            wipe.counts[type] = result.deleted
+            if let failure = result.failure {
+                wipe.failures[type] = failure
+            } else if !result.isComplete {
+                wipe.isComplete = false
+                break
+            } else if result.deleted == 0, status == .sharingDenied {
+                wipe.failures[type] = WipeRevokedUnverifiable(typeIdentifier: type.identifier)
             }
         }
-        return outcomes
+        return wipe
+    }
+
+    /// What the watch app saves or has the live workout builder save
+    /// (`WatchHealthRequest.share`, which a test compares).
+    static let recordedTypes: Set<HKObjectType> = [
+        HKObjectType.workoutType(), HKSeriesType.workoutRoute(),
+        HKQuantityType(.heartRate), HKQuantityType(.activeEnergyBurned),
+        HKQuantityType(.distanceWalkingRunning), HKQuantityType(.distanceSwimming),
+    ]
+
+    /// Whether `type` can hold samples of `scope`: no import writes a route.
+    static func canHold(_ scope: AppDataScope, _ type: HKObjectType) -> Bool {
+        switch scope {
+        case .all: return true
+        case .imported: return type != HKSeriesType.workoutRoute()
+        case .recorded: return recordedTypes.contains(type)
+        }
     }
 
     /// Production seams over one store. Bundle ownership is decided per
@@ -257,6 +279,7 @@ extension HealthKitSourceDeleter {
         if type == HKObjectType.workoutType() { return "workouts" }
         if type == HKSeriesType.workoutRoute() { return "workout routes" }
         if type == HKObjectType.categoryType(forIdentifier: .sleepAnalysis) { return "sleep" }
+        if type == HKObjectType.correlationType(forIdentifier: .food) { return "food" }
         let quantities: [(HKQuantityTypeIdentifier, String)] = [
             (.stepCount, "steps"),
             (.distanceWalkingRunning, "walking and running distance"),
@@ -274,6 +297,14 @@ extension HealthKitSourceDeleter {
             (.bodyMass, "weight"),
             (.oxygenSaturation, "blood oxygen"),
             (.respiratoryRate, "respiratory rate"),
+            (.flightsClimbed, "floors"),
+            (.basalEnergyBurned, "resting energy"),
+            (.vo2Max, "cardio fitness"),
+            (.height, "height"),
+            (.bodyFatPercentage, "body fat"),
+            (.bloodGlucose, "blood glucose"),
+            (.bodyTemperature, "body temperature"),
+            (.dietaryWater, "water"),
         ]
         for (identifier, name) in quantities {
             if type == HKObjectType.quantityType(forIdentifier: identifier) {
@@ -282,6 +313,17 @@ extension HealthKitSourceDeleter {
         }
         return "health data"
     }
+}
+
+/// What the wipe's Apple Health step did.
+struct HealthKitWipe {
+    /// Deleted per type, also where it then failed.
+    var counts: [HKObjectType: Int] = [:]
+    var failures: [HKObjectType: any Error] = [:]
+    /// False when it was stopped with types, or parts of one, left.
+    var isComplete = true
+
+    var deleted: Int { counts.values.reduce(0, +) }
 }
 
 enum HealthKitDeleteError: Error {

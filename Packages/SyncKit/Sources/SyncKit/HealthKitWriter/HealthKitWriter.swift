@@ -364,7 +364,11 @@ public final class HealthKitWriter: Sendable {
     public func deleteAllAppData(types: [HKObjectType]) async throws(HealthKitWriterError) -> AppDataWipeReport {
         var counts: [String: Int] = [:]
         for type in types {
-            counts[type.identifier] = try await deleteAppData(ofType: type, scope: .all).deleted
+            let result = await deleteAppData(ofType: type, scope: .all)
+            if let failure = result.failure { throw failure }
+            // A caller that marks itself done must not take a part for all.
+            guard result.isComplete else { throw .underlying("deletion stopped") }
+            counts[type.identifier] = result.deleted
         }
         return AppDataWipeReport(deletedCounts: counts)
     }
@@ -377,26 +381,36 @@ public final class HealthKitWriter: Sendable {
     /// days that grew longer where there was little ended, after a gap of
     /// years, in one request for all the rest.
     ///
-    /// Stops between two requests when the task is cancelled. `onProgress`
-    /// gets the number deleted and the time reached after each.
+    /// Stops between two requests when the task is cancelled, and ends with
+    /// the first one HealthKit refuses. `onProgress` gets the number deleted
+    /// and the time reached after each.
     public func deleteAppData(
         ofType type: HKObjectType,
         scope: AppDataScope,
         onProgress: (_ deleted: Int, _ reached: Date) -> Void = { _, _ in }
-    ) async throws(HealthKitWriterError) -> AppDataDeletion {
+    ) async -> AppDataDeletion {
         var deleted = 0
-        var from = Date.distantPast
-        while !Task.isCancelled,
-              let batch = try await store.nextAppData(ofType: type, scope: scope, from: from, limit: Self.deletionBatch) {
-            deleted += try await store.deleteAppData(ofType: type, scope: scope, starting: batch)
-            from = batch.upperBound // never back: one that can't be deleted would be tried for ever
-            onProgress(deleted, batch.upperBound)
+        do {
+            // Only with write access is the query sure to answer; without it
+            // one never came back on a simulator (`HealthKitSourceDeleter
+            // .live`), and nothing could have ended the wait.
+            if store.sharingStatus(for: type) == .sharingAuthorized {
+                var from = Date.distantPast
+                while !Task.isCancelled,
+                      let batch = try await store.nextAppData(ofType: type, scope: scope, from: from, limit: Self.deletionBatch) {
+                    deleted += try await store.deleteAppData(ofType: type, scope: scope, starting: batch)
+                    from = batch.upperBound // never back: one that can't be deleted would be tried for ever
+                    onProgress(deleted, batch.upperBound)
+                }
+            }
+            if Task.isCancelled { return AppDataDeletion(deleted: deleted, isComplete: false) }
+            // Once without a range: a type HealthKit refuses throws here even
+            // when there was no walk, or nothing on it.
+            deleted += try await store.deleteAppData(ofType: type, scope: scope, starting: nil)
+            return AppDataDeletion(deleted: deleted, isComplete: true)
+        } catch {
+            return AppDataDeletion(deleted: deleted, isComplete: true, failure: error)
         }
-        if Task.isCancelled { return AppDataDeletion(deleted: deleted, isComplete: false) }
-        // Once without a range: a type HealthKit refuses throws here even
-        // when the walk found nothing.
-        deleted += try await store.deleteAppData(ofType: type, scope: scope, starting: nil)
-        return AppDataDeletion(deleted: deleted, isComplete: true)
     }
 
     /// Each request takes about a third of a second with this many, so a

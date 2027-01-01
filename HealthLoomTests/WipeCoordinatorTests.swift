@@ -157,7 +157,7 @@ struct HealthKitSourceDeleterLiveTests {
         ]
         let stepsType = try StubSource.stepsType()
         let sleepType = try #require(HKObjectType.categoryType(forIdentifier: .sleepAnalysis))
-        let outcomes = await HealthKitSourceDeleter.deleteAppWrittenLive(
+        let wipe = await HealthKitSourceDeleter.deleteAppWrittenLive(
             types: [stepsType, sleepType],
             writer: HealthKitWriter(store: store),
             scope: .imported,
@@ -166,8 +166,8 @@ struct HealthKitSourceDeleterLiveTests {
         #expect(store.scopes == [.imported]) // recordings aren't touched
         #expect(store.queryCalls == 0)
         #expect(store.deletedTypes == [stepsType, sleepType])
-        #expect(try outcomes[stepsType]?.get() == 10_000)
-        #expect(try outcomes[sleepType]?.get() == 42)
+        #expect(wipe.counts[stepsType] == 10_000)
+        #expect(wipe.counts[sleepType] == 42)
     }
 
     // catches: a denied grant's silent zero reported as wiped; and (stack
@@ -185,9 +185,10 @@ struct HealthKitSourceDeleterLiveTests {
         store.cannedCounts = [sleepType.identifier: 7, food.identifier: 3]
         // The store refuses a type HealthKit was never asked about.
         store.deleteError = [restType.identifier: .underlying("not authorized")]
-        let outcomes = await HealthKitSourceDeleter.deleteAppWrittenLive(
+        let wipe = await HealthKitSourceDeleter.deleteAppWrittenLive(
             types: [stepsType, sleepType, restType, food],
             writer: HealthKitWriter(store: store),
+            scope: .all,
             authorizationStatus: { type in
                 switch type {
                 case stepsType: .sharingDenied
@@ -196,13 +197,10 @@ struct HealthKitSourceDeleterLiveTests {
                 }
             }
         )
-        guard case .failure = try #require(outcomes[stepsType]) else {
-            Issue.record("denied silent zero should fail")
-            return
-        }
-        #expect(try outcomes[sleepType]?.get() == 7)
-        #expect(try outcomes[restType]?.get() == 0) // never asked: provably empty
-        #expect(try outcomes[food]?.get() == 3)
+        #expect(Array(wipe.failures.keys) == [stepsType])
+        #expect(wipe.counts[sleepType] == 7)
+        #expect(wipe.counts[restType] == 0) // never asked: provably empty
+        #expect(wipe.counts[food] == 3)
         #expect(store.deletedTypes == [stepsType, sleepType, food])
     }
 
@@ -216,16 +214,43 @@ struct HealthKitSourceDeleterLiveTests {
         let sleepType = try #require(HKObjectType.categoryType(forIdentifier: .sleepAnalysis))
         store.deleteError = [stepsType.identifier: .underlying("boom")]
         store.cannedCounts = [sleepType.identifier: 7]
-        let outcomes = await HealthKitSourceDeleter.deleteAppWrittenLive(
+        let wipe = await HealthKitSourceDeleter.deleteAppWrittenLive(
             types: [stepsType, sleepType],
             writer: HealthKitWriter(store: store),
+            scope: .all,
             authorizationStatus: { _ in .sharingAuthorized }
         )
-        guard case .failure = try #require(outcomes[stepsType]) else {
-            Issue.record("steps should fail")
-            return
+        #expect(Array(wipe.failures.keys) == [stepsType])
+        #expect(wipe.counts[sleepType] == 7)
+    }
+
+    // catches (WP-190): a wipe of one kind failing on a type turned off in
+    // Health that this kind never has -- steps for the recordings, routes
+    // for the imports.
+    @Test("each scope tries only the types that can hold it")
+    func typesFollowTheScope() async throws {
+        let steps = try StubSource.stepsType()
+        let route = HKSeriesType.workoutRoute(), workout = HKObjectType.workoutType()
+        func deleted(_ scope: AppDataScope) async -> (types: Set<HKObjectType>, failed: Int) {
+            let store = RecordingWipeStore()
+            let wipe = await HealthKitSourceDeleter.deleteAppWrittenLive(
+                types: [steps, route, workout], writer: HealthKitWriter(store: store), scope: scope,
+                authorizationStatus: { $0 == (scope == .recorded ? steps : route) ? .sharingDenied : .sharingAuthorized }
+            )
+            return (Set(store.deletedTypes), wipe.failures.count)
         }
-        #expect(try outcomes[sleepType]?.get() == 7)
+        #expect(await deleted(.imported) == ([steps, workout], 0))
+        #expect(await deleted(.recorded) == ([route, workout], 0))
+        #expect(await deleted(.all) == ([steps, route, workout], 1))
+        #expect(HealthKitSourceDeleter.recordedTypes == Set(WatchHealthRequest.share.map { $0 as HKObjectType }))
+    }
+
+    // catches: "Health data: 1,000 deleted" -- the line is there to say what.
+    @Test("every type the wipe deletes has a name")
+    func everyTypeHasAName() throws {
+        for type in try HealthKitSourceDeleter.wipeableTypes() {
+            #expect(HealthKitSourceDeleter.displayName(for: type) != "health data", "\(type)")
+        }
     }
 }
 
@@ -377,14 +402,14 @@ struct WipeCoordinatorTests {
                 deleteAllKeys: {
                     try await SavedKeys.deleteAll(in: keys)
                 },
-                deleteHealthKit: { _ in
+                deleteHealthKit: { _, _ in
                     hkCalls += 1
                     // Absent type object (no HealthKit) fails the step
                     // instead of silently reporting zero types.
                     guard let steps = HKObjectType.quantityType(forIdentifier: .stepCount) else {
                         throw WipeBoom()
                     }
-                    return [steps: .success(3)]
+                    return HealthKitWipe(counts: [steps: 3])
                 },
                 deleteCloudKit: {
                     cloudCalls += 1
@@ -397,7 +422,7 @@ struct WipeCoordinatorTests {
                     defaults.removePersistentDomain(forName: suiteName)
                 }
             ),
-            includeHealthKit: true
+            healthKitScope: .all
         )
         await coordinator.run()
 
@@ -436,12 +461,12 @@ struct WipeCoordinatorTests {
             deps: WipeCoordinator.Dependencies(
                 revokeGoogle: { throw WipeBoom() },
                 deleteAllKeys: {},
-                deleteHealthKit: { _ in [:] },
+                deleteHealthKit: { _, _ in HealthKitWipe() },
                 deleteCloudKit: { 0 },
                 deleteStore: { [] },
                 resetDefaults: {}
             ),
-            includeHealthKit: true
+            healthKitScope: .all
         )
         await coordinator.run()
         guard case .failed = coordinator.states[.revokeGoogle] else {
@@ -475,12 +500,12 @@ struct WipeCoordinatorTests {
                 deps: WipeCoordinator.Dependencies(
                     revokeGoogle: { .nothingStored },
                     deleteAllKeys: {},
-                    deleteHealthKit: { _ in [:] },
+                    deleteHealthKit: { _, _ in HealthKitWipe() },
                     deleteCloudKit: { throw error },
                     deleteStore: { [] },
                     resetDefaults: {}
                 ),
-                includeHealthKit: false
+                healthKitScope: nil
             )
             await coordinator.run()
             guard case .failed(let detail) = coordinator.states[.cloudKit] else {
@@ -504,15 +529,15 @@ struct WipeCoordinatorTests {
             deps: WipeCoordinator.Dependencies(
                 revokeGoogle: { .nothingStored },
                 deleteAllKeys: {},
-                deleteHealthKit: { _ in
+                deleteHealthKit: { _, _ in
                     hkCalls += 1
-                    return [:]
+                    return HealthKitWipe()
                 },
                 deleteCloudKit: { 0 },
                 deleteStore: { [] },
                 resetDefaults: {}
             ),
-            includeHealthKit: false
+            healthKitScope: nil
         )
         await coordinator.run()
         #expect(hkCalls == 0)
@@ -536,16 +561,17 @@ struct WipeCoordinatorTests {
             deps: WipeCoordinator.Dependencies(
                 revokeGoogle: { .revoked },
                 deleteAllKeys: {},
-                deleteHealthKit: { showProgress in
+                deleteHealthKit: { _, showProgress in
                     showProgress("Steps: 7 deleted")
                     show.yield()
                     try? await Task.sleep(for: .seconds(60)) // until stopped
-                    return [steps: .success(7)]
+                    return HealthKitWipe(counts: [steps: 7], isComplete: false)
                 },
                 deleteCloudKit: { order.append("cloud"); return 0 },
                 deleteStore: { order.append("store"); return [] },
                 resetDefaults: { order.append("defaults") }
-            )
+            ),
+            healthKitScope: .all
         )
         let started = ContinuousClock.now
         let run = Task { await coordinator.run() }
@@ -554,11 +580,44 @@ struct WipeCoordinatorTests {
         coordinator.stopDeletingHealthKit()
         await run.value
         #expect(ContinuousClock.now - started < .seconds(30))
-        #expect(coordinator.didStopHealthKit)
+        #expect(!coordinator.healthKitIsEmpty)
         #expect(coordinator.states[.healthKit] == .done(detail: "stopped after 7 sample(s); the rest stays in Apple Health"))
         #expect(coordinator.healthKitProgress == nil)
         #expect(order == ["cloud", "store", "defaults"])
         #expect(coordinator.failedSteps.isEmpty)
+    }
+
+    // catches (WP-190): a deletion that failed midway reported as "Deleted
+    // 0", with advice about access when the phone was locked; and "everything
+    // is deleted" after a failure, or when only one kind was chosen.
+    @Test("the Apple Health step says what it did and what it didn't")
+    func healthKitOutcomes() async throws {
+        let heartRate = try #require(HKObjectType.quantityType(forIdentifier: .heartRate))
+        func run(_ wipe: HealthKitWipe, _ scope: AppDataScope = .all) async -> (state: WipeCoordinator.StepState?, isEmpty: Bool) {
+            let coordinator = WipeCoordinator(
+                deps: WipeCoordinator.Dependencies(
+                    revokeGoogle: { .revoked }, deleteAllKeys: {}, deleteHealthKit: { _, _ in wipe },
+                    deleteCloudKit: { 0 }, deleteStore: { [] }, resetDefaults: {}
+                ),
+                healthKitScope: scope
+            )
+            await coordinator.run()
+            return (coordinator.states[.healthKit], coordinator.healthKitIsEmpty)
+        }
+        let done = await run(HealthKitWipe(counts: [heartRate: 7]))
+        #expect(done.state == .done(detail: "7 sample(s) deleted") && done.isEmpty)
+        #expect(await run(HealthKitWipe(counts: [heartRate: 7]), .imported).isEmpty == false)
+
+        let locked = await run(HealthKitWipe(counts: [heartRate: 900], failures: [heartRate: HealthKitWriterError.protectedDataUnavailable]))
+        #expect(locked.state == .failed(
+            "Deleted 900 sample(s), then the phone was locked during heart rate. Keep it unlocked and run again."
+        ) && !locked.isEmpty)
+        let refused = await run(HealthKitWipe(
+            counts: [heartRate: 5], failures: [heartRate: HealthKitWriterError.notAuthorized], isComplete: false
+        ))
+        #expect(refused.state == .failed(
+            "Deleted 5 sample(s); couldn't verify heart rate. Stopped before the rest. Re-enable HealthKit access and run again."
+        ))
     }
 
     @Test("the progress line names the type, the count and the month reached")
@@ -580,12 +639,12 @@ struct WipeCoordinatorTests {
                 quiesceWriters: { order.append("quiesce") },
                 revokeGoogle: { order.append("revoke"); return .revoked },
                 deleteAllKeys: { order.append("keys") },
-                deleteHealthKit: { _ in order.append("hk"); return [:] },
+                deleteHealthKit: { _, _ in order.append("hk"); return HealthKitWipe() },
                 deleteCloudKit: { order.append("cloud"); return 0 },
                 deleteStore: { order.append("store"); return [] },
                 resetDefaults: { order.append("defaults") }
             ),
-            includeHealthKit: true
+            healthKitScope: .all
         )
         await coordinator.run()
         #expect(order.first == "quiesce")
@@ -605,12 +664,12 @@ struct WipeCoordinatorTests {
             deps: WipeCoordinator.Dependencies(
                 revokeGoogle: { throw HostileRevokeError(detail: "revoke failed: \(token)") },
                 deleteAllKeys: {},
-                deleteHealthKit: { _ in [:] },
+                deleteHealthKit: { _, _ in HealthKitWipe() },
                 deleteCloudKit: { 0 },
                 deleteStore: { [] },
                 resetDefaults: {}
             ),
-            includeHealthKit: true
+            healthKitScope: .all
         )
         await coordinator.run()
         guard case .failed(let message) = coordinator.states[.revokeGoogle] else {

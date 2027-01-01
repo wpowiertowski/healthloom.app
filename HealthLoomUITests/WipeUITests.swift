@@ -2,9 +2,10 @@
 //
 // WP-35 (implementation-plan.md) UI coverage: the export row prepares a
 // shareable file, and the wipe flow runs end-to-end to its completion
-// screen. Step *outcomes* are not asserted here (HealthKit authorization
-// on a simulator is undetermined, so the HK row may legitimately fail;
-// unit tests pin per-step semantics) — what is deterministic is flow
+// screen, with the imported Apple Health data chosen. Step *outcomes* are
+// not asserted here (HealthKit authorization on a simulator is
+// undetermined, so the HK row may legitimately fail; unit tests pin
+// per-step semantics) — what is deterministic is flow
 // completion. The wipe runs against the seeded in-memory container, so
 // no store files exist and nothing real is at risk.
 
@@ -60,6 +61,16 @@ final class WipeUITests: XCTestCase {
             if anyElement["wipe.close"].waitForExistence(timeout: 3) { break }
         }
         XCTAssertTrue(anyElement["wipe.confirm"].waitForExistence(timeout: 10))
+        // WP-190: watch recordings are asked about once more.
+        let recordings = anyElement["wipe.includeRecordings"]
+        pressSwitch(recordings)
+        anyElement["wipe.confirm"].tap()
+        XCTAssertTrue(anyElement["wipe.confirmRecordings"].waitForExistence(timeout: 5))
+        app.alerts.buttons["Cancel"].tap()
+        XCTAssertTrue(anyElement["wipe.confirmRecordings"].waitForNonExistence(timeout: 5))
+        XCTAssertTrue(anyElement["wipe.close"].exists, "the wipe began without an answer")
+        pressSwitch(recordings)
+        pressSwitch(anyElement["wipe.includeImports"])
         anyElement["wipe.confirm"].tap()
 
         // Every step runs (success or recorded failure); the flow always
@@ -72,5 +83,7 @@ final class WipeUITests: XCTestCase {
         }
         XCTAssertTrue(done.exists || donePartial.exists)
         XCTAssertTrue(anyElement["wipe.step.store"].exists)
+        // Another tab would take this screen away.
+        XCTAssertFalse(anyElement["tabbar.today"].exists)
     }
 }

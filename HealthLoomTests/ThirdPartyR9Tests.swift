@@ -38,12 +38,12 @@ struct ThirdPartyR9WipeQuiesceTests {
                     return .revoked
                 },
                 deleteAllKeys: {},
-                deleteHealthKit: { _ in [:] },
+                deleteHealthKit: { _, _ in HealthKitWipe() },
                 deleteCloudKit: { 0 },
                 deleteStore: { [] },
                 resetDefaults: {}
             ),
-            includeHealthKit: true
+            healthKitScope: .all
         )
         let task = Task { await coordinator.run() }
         await gate.waitUntilEntered()

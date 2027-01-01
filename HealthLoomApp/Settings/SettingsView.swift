@@ -495,7 +495,7 @@ struct SettingsView: View {
             }
             .padding(.top, 20)
 
-            Text("Export downloads LocalSample rows, your knowledge profile, and chat history as one JSON file. Disconnect & wipe signs out of Google, deletes saved keys, HealthKit samples HealthLoom wrote, all app data, and settings — then restart the app.")
+            Text("Export downloads LocalSample rows, your knowledge profile, and chat history as one JSON file. Disconnect & wipe signs out of Google, deletes saved keys, all app data, and settings, and what HealthLoom saved to Apple Health if you choose so — then restart the app.")
                 .font(Theme.font(Theme.Step.caption, .regular, relativeTo: .caption))
                 .foregroundStyle(Theme.secondary)
                 .lineSpacing(3)

@@ -136,8 +136,9 @@ Sync Now, first sync and background alike; per-type run state keeps them indepen
 **D4 — Idempotency via external ID metadata.**
 Every HealthKit sample is stamped with `HKMetadataKeyExternalUUID` = Google data-point ID
 plus `healthloom.sourceDevice`. Re-sync skips existing IDs; "update" = delete-by-external-ID +
-re-insert (HK samples are immutable); "disconnect & wipe" = delete-by-source, the watch app's
-workouts and routes included (deleting a workout doesn't delete its route).
+re-insert (HK samples are immutable); "disconnect & wipe" = delete-by-source, in batches. The user
+chooses imported data (stamped) and watch recordings (not stamped; their routes included, since
+deleting a workout doesn't delete its route) separately, both off (WP-190).
 **One activity can be deleted (WP-168).** A workout HealthLoom saved goes from Apple Health
 with its route or its distance and energy samples. Apple Health lets no app delete another's
 workout, so one another app saved has no such action. `RemovedActivities` remembers what was

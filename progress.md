@@ -11227,5 +11227,10 @@ square of the amount. In a simulator: 3 s for 20,000 samples, 40 s for 100,000, 
 - **Two switches, both off,** instead of one that was on: data copied from Google, which another
   import brings back, and workouts recorded with the watch app, which nothing does. Imported samples
   carry an external ID, recordings none (`AppDataScope`). Recordings ask once more.
-- The screen stays on meanwhile: a locked phone suspends the app and seals Apple Health. Back and
-  Close are gone while it runs, because leaving hid the wipe and didn't end it.
+- The screen stays on meanwhile: a locked phone suspends the app and seals Apple Health. Back, Close
+  and the tab bar are gone while it runs, because leaving hid the wipe and didn't end it.
+- **From the review:** a failure midway reports what was deleted before it, and a locked phone by
+  name. Each choice tries only the types that can hold it, so a type turned off in Health can't fail
+  a wipe that wouldn't find anything there. A type without write access gets the one request and no
+  query, which might never answer. The heart rate and calories the watch measured are Apple's and
+  stay (WP-168); the screen says so.

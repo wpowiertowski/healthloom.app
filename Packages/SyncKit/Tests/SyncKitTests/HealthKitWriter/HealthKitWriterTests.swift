@@ -300,7 +300,7 @@ import Testing
         seed(Self.date("2100-01-01T00:00:00Z"))
 
         var progress: [(deleted: Int, reached: Date)] = []
-        let result = try await HealthKitWriter(store: mock).deleteAppData(
+        let result = await HealthKitWriter(store: mock).deleteAppData(
             ofType: Self.stepsType, scope: .all, onProgress: { progress.append(($0, $1)) }
         )
         #expect(result == AppDataDeletion(deleted: 2 * batch + 2, isComplete: true))
@@ -324,7 +324,7 @@ import Testing
         mock.seed(imported, isAppWritten: true)
         mock.seed(recorded, isAppWritten: true)
         mock.seed(other, isAppWritten: false)
-        _ = try await HealthKitWriter(store: mock).deleteAppData(ofType: Self.stepsType, scope: scope)
+        _ = await HealthKitWriter(store: mock).deleteAppData(ofType: Self.stepsType, scope: scope)
         let names = mock.entries.map { entry in
             entry.sample === imported ? "imported" : entry.sample === recorded ? "recorded" : "other app"
         }
@@ -340,12 +340,60 @@ import Testing
             mock.seed(Self.stepsSample(externalID: "s", start: start, end: start), isAppWritten: true)
         }
         mock.onDeleteAppData = { withUnsafeCurrentTask { $0?.cancel() } }
-        let result = try await Task {
-            try await HealthKitWriter(store: mock).deleteAppData(ofType: Self.stepsType, scope: .all)
+        let result = await Task {
+            await HealthKitWriter(store: mock).deleteAppData(ofType: Self.stepsType, scope: .all)
         }.value
         #expect(result == AppDataDeletion(deleted: batch, isComplete: false))
         #expect(mock.entries.count == 5)
         #expect(mock.deleteAppDataRanges.count == 1)
+    }
+
+    // catches: thousands deleted before HealthKit refused (the phone locked
+    // midway) reported as none.
+    @Test func aRefusalMidwayKeepsTheCount() async throws {
+        let mock = MockHealthStore()
+        let batch = HealthKitWriter.deletionBatch
+        for index in 0..<(batch + 5) {
+            let start = Self.date("2026-07-01T00:00:00Z").addingTimeInterval(Double(index))
+            mock.seed(Self.stepsSample(externalID: "s", start: start, end: start), isAppWritten: true)
+        }
+        mock.onDeleteAppData = {
+            if mock.deleteAppDataRanges.count == 2 { mock.deleteAllAppDataError = .protectedDataUnavailable }
+        }
+        let result = await HealthKitWriter(store: mock).deleteAppData(ofType: Self.stepsType, scope: .all)
+        #expect(result == AppDataDeletion(deleted: batch, isComplete: true, failure: .protectedDataUnavailable))
+    }
+
+    // catches: the query of a type without write access, which may never
+    // answer and can't be stopped.
+    @Test(arguments: [HKAuthorizationStatus.sharingDenied, .notDetermined])
+    func withoutWriteAccessThereIsOneRequestAndNoQuery(status: HKAuthorizationStatus) async throws {
+        let mock = MockHealthStore()
+        mock.sharingStatuses[Self.stepsType.identifier] = status
+        mock.seed(Self.stepsSample(externalID: "s"), isAppWritten: true)
+        let result = await HealthKitWriter(store: mock).deleteAppData(ofType: Self.stepsType, scope: .all)
+        #expect(result == AppDataDeletion(deleted: 1, isComplete: true))
+        #expect(mock.deleteAppDataRanges == [nil])
+    }
+
+    // catches: a stopped deletion taken for a finished one by a repair that
+    // then never runs again.
+    @Test func aStoppedSweepThrows() async throws {
+        let mock = MockHealthStore()
+        mock.seed(Self.stepsSample(externalID: "s"), isAppWritten: true)
+        mock.onDeleteAppData = { withUnsafeCurrentTask { $0?.cancel() } }
+        await #expect(throws: HealthKitWriterError.self) {
+            try await Task { try await HealthKitWriter(store: mock).deleteAllAppData(types: [Self.stepsType]) }.value
+        }
+    }
+
+    // catches: the two switches mixed up, which would delete the recordings,
+    // and without asking.
+    @Test func theSwitchesChooseTheScope() {
+        #expect(AppDataScope(imports: true, recordings: false) == .imported)
+        #expect(AppDataScope(imports: false, recordings: true) == .recorded)
+        #expect(AppDataScope(imports: true, recordings: true) == .all)
+        #expect(AppDataScope(imports: false, recordings: false) == nil)
     }
 
     // MARK: - Workouts (WP-12 replaced the stub with a real HKWorkoutBuilder
