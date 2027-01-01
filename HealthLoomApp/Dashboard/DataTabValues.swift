@@ -56,6 +56,9 @@ final class DataTabValues {
     private let file: KeptFile?
     private let isQuiesced: () -> Bool
     private(set) var snapshot: DataTabSnapshot
+    /// When the last refresh landed, and whether Sync Now was running then
+    /// (`refreshDelay`).
+    @ObservationIgnored private var lastRefresh: (date: Date, isSyncing: Bool)?
 
     /// `file` nil keeps the values in memory only: UI-test launches
     /// must not open on the numbers an earlier launch left behind.
@@ -65,8 +68,20 @@ final class DataTabValues {
         self.snapshot = file?.read(DataTabSnapshot.self) ?? .empty
     }
 
+    /// The shortest time between two refreshes while data is landing.
+    static let refreshInterval: TimeInterval = 10
+
+    /// How long a refresh waits (WP-187). A sync or backfill saves after
+    /// every few pages, and each save read every row's 30 days again. Not
+    /// at all for the first one, or when Sync Now has started or ended.
+    func refreshDelay(isSyncing: Bool, now: Date) -> TimeInterval {
+        guard let lastRefresh, lastRefresh.isSyncing == isSyncing else { return 0 }
+        return min(max(lastRefresh.date.addingTimeInterval(Self.refreshInterval).timeIntervalSince(now), 0), Self.refreshInterval)
+    }
+
     /// Shows `fresh` and keeps it for the next launch.
-    func update(_ fresh: DataTabSnapshot) {
+    func update(_ fresh: DataTabSnapshot, isSyncing: Bool, now: Date = Date()) {
+        lastRefresh = (now, isSyncing)
         guard !isQuiesced(), fresh != snapshot else { return }
         snapshot = fresh
         try? file?.write(fresh)

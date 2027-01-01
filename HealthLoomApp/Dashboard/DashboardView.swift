@@ -157,7 +157,14 @@ struct DashboardView: View {
         // backfill never flip `isRunning`, so the rows went stale.
         // WP-81: the two sources load side by side, and a refresh a newer
         // one superseded drops its result rather than landing after it.
+        // WP-187: at most one every few seconds while a sync lands data. A
+        // newer change cancels the wait, and waits for what is left of it.
         .task(id: Self.refreshKey(syncStates, isSyncing: appEnvironment.foregroundSync.isRunning)) {
+            let isSyncing = appEnvironment.foregroundSync.isRunning
+            let delay = appEnvironment.dataTabValues.refreshDelay(isSyncing: isSyncing, now: Date())
+            if delay > 0 {
+                do { try await Task.sleep(for: .seconds(delay)) } catch { return }
+            }
             let summarizer = LocalRowSummarizer(modelContainer: appEnvironment.modelContainer)
             let p0Types = AppEnvironment.p0Types
             let localTypes = AppEnvironment.p1LocalOnlyTypes
@@ -173,7 +180,7 @@ struct DashboardView: View {
             // back empty, and keeping that would open the tab on "No recent
             // data" after the unlock (WP-89 review F5).
             guard !Task.isCancelled, UIApplication.shared.isProtectedDataAvailable else { return }
-            appEnvironment.dataTabValues.update(fresh)
+            appEnvironment.dataTabValues.update(fresh, isSyncing: isSyncing)
         }
     }
 

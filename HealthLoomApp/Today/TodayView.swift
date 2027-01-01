@@ -293,27 +293,30 @@ struct TodayView: View {
         return ends
     }
 
-    /// Last night's HRV is read once and shared by the HRV row and the
-    /// readiness score (WP-74: each fetched and averaged it separately).
+    /// Everything side by side (WP-187); one query waited for the last, and
+    /// the slowest, 30 nights of HRV, went first. Last night's HRV and sleep
+    /// are read once, for their rows and for the readiness score.
     private func refresh() async {
-        let nightlyHRV = await provider.nightlyHRV()
-        await refreshReadings(nightlyHRV: nightlyHRV)
-        await refreshReadiness(nightlyHRV: nightlyHRV)
-    }
-
-    private func refreshReadings(nightlyHRV: NightlyHRV.Snapshot?) async {
-        readings = await provider.readings(
-            for: preferences.visibleKinds, nightlyHRV: nightlyHRV, feedEnds: Self.feedEnds(syncStates)
-        )
-        unavailableKinds = await provider.unavailableKinds(among: preferences.visibleKinds)
+        let kinds = preferences.visibleKinds
+        let feedEnds = Self.feedEnds(syncStates)
+        async let hrv = provider.nightlyHRV()
+        async let sleep = provider.lastNight()
+        async let rows = provider.readings(for: kinds, feedEnds: feedEnds)
+        async let unavailable = provider.unavailableKinds(among: kinds)
+        let (nightlyHRV, lastNight) = await (hrv, sleep)
+        async let aggregates = readinessProvider.aggregates(nightlyHRV: nightlyHRV, lastNight: lastNight)
+        let night = provider.nightReadings(for: kinds, nightlyHRV: nightlyHRV, lastNight: lastNight)
+        readings = await rows.merging(night) { _, night in night }
+        unavailableKinds = await unavailable
+        showReadiness(await aggregates)
     }
 
     /// WP-33 step 1's readiness binding: aggregates -> engine -> history
     /// -> hero. Any HealthKit gap (denied/unavailable/empty) surfaces as
     /// all-nil inputs, which `display` maps to `.pending` — the hero never
     /// renders the engine's all-nil fallback score.
-    private func refreshReadiness(nightlyHRV: NightlyHRV.Snapshot?) async {
-        let inputs = ReadinessInputsProvider.assemble(await readinessProvider.aggregates(nightlyHRV: nightlyHRV))
+    private func showReadiness(_ aggregates: ReadinessAggregates) {
+        let inputs = ReadinessInputsProvider.assemble(aggregates)
         let result = ReadinessEngine.score(inputs: inputs, recentScores: scoreHistory.recentScores())
         // Round-10 item 5: this record is the TOGGLE-INDEPENDENT path
         // — daily Today opens accumulate history (and the delta)

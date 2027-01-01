@@ -540,6 +540,19 @@ struct TodayRunningTotalTests {
         #expect(TodayMetricsProvider.cumulativeReading(sum: nil, feedReachedToday: true, healthReadable: false, now: Self.now) == nil)
     }
 
+    // catches (WP-187): the sleep row losing its value or its waking time
+    // now that it is filled from the night shared with readiness, or a
+    // hidden row getting one.
+    @MainActor
+    @Test func theSleepRowShowsTheSharedNight() {
+        let provider = TodayMetricsProvider(calendar: Self.calendar)
+        let night = LastNightSleep.Summary(asleep: 7.5 * 3600, efficiency: 0.9, wokeAt: Self.midnight.addingTimeInterval(7 * 3600))
+        #expect(provider.nightReadings(for: [.steps, .sleep, .hrv], nightlyHRV: nil, lastNight: night)
+            == [.sleep: TodayMetricReading(value: 7.5 * 3600, date: night.wokeAt)])
+        #expect(provider.nightReadings(for: [.steps], nightlyHRV: nil, lastNight: night).isEmpty)
+        #expect(provider.nightReadings(for: [.sleep], nightlyHRV: nil, lastNight: nil).isEmpty)
+    }
+
     // catches: the view reading the wrong field (the sync cursor, which
     // moves on a run that received nothing), or an unknown row crashing it.
     @Test func feedEndsComeFromEachRowsNewestPoint() {

@@ -49,24 +49,49 @@ final class TodayMetricsProvider {
         )
     }
 
-    /// `nightlyHRV` is `nightlyHRV(now:)`'s result, shared with readiness.
+    /// Last night's sleep for both the sleep row and readiness (WP-187).
+    func lastNight(now: Date = Date()) async -> LastNightSleep.Summary? {
+        await LastNightSleep.fetch(from: healthStore, calendar: calendar, now: now)
+    }
+
+    /// The two rows whose night Today shares with readiness. Kept apart from
+    /// `readings`, which doesn't wait for them.
+    func nightReadings(
+        for kinds: [TodayMetricKind], nightlyHRV: NightlyHRV.Snapshot?, lastNight: LastNightSleep.Summary?
+    ) -> [TodayMetricKind: TodayMetricReading] {
+        var readings: [TodayMetricKind: TodayMetricReading] = [:]
+        if kinds.contains(.hrv) {
+            // WP-65: last night's average (8 pm-6 am, `NightlyHRV`) -- the
+            // number the readiness score uses, not the latest single reading.
+            readings[.hrv] = nightlyHRV.map { Self.hrvReading($0, calendar: calendar) }
+        }
+        if kinds.contains(.sleep) {
+            readings[.sleep] = lastNight.map { TodayMetricReading(value: $0.asleep, date: $0.wokeAt) }
+        }
+        return readings
+    }
+
+    /// Every row but HRV and sleep (`nightReadings`), read side by side
+    /// (WP-187): one after another, the last row waited for all before it.
     /// `feedEnds`: each type's `SyncState.latestPointEnd` -- when its Google
     /// feed last delivered a point, still minutes included (WP-112).
     func readings(
         for kinds: [TodayMetricKind],
-        nightlyHRV: NightlyHRV.Snapshot?,
         feedEnds: [GoogleDataType: Date] = [:],
         now: Date = Date()
     ) async -> [TodayMetricKind: TodayMetricReading] {
         guard HKHealthStore.isHealthDataAvailable() else { return [:] }
         let reached = Self.feedsReached(since: calendar.startOfDay(for: now), feedEnds: feedEnds)
-        var readings: [TodayMetricKind: TodayMetricReading] = [:]
-        for kind in kinds {
-            if let reading = await reading(for: kind, nightlyHRV: nightlyHRV, feedReachedToday: reached.contains(kind), now: now) {
+        return await withTaskGroup(of: (TodayMetricKind, TodayMetricReading?).self) { group in
+            for kind in kinds {
+                group.addTask { (kind, await self.reading(for: kind, feedReachedToday: reached.contains(kind), now: now)) }
+            }
+            var readings: [TodayMetricKind: TodayMetricReading] = [:]
+            for await (kind, reading) in group {
                 readings[kind] = reading
             }
+            return readings
         }
-        return readings
     }
 
     /// The Google feed a running-total row's zero rests on (WP-112).
@@ -117,7 +142,7 @@ final class TodayMetricsProvider {
     }
 
     private func reading(
-        for kind: TodayMetricKind, nightlyHRV: NightlyHRV.Snapshot?, feedReachedToday: Bool, now: Date
+        for kind: TodayMetricKind, feedReachedToday: Bool, now: Date
     ) async -> TodayMetricReading? {
         switch kind {
         case .steps:
@@ -128,16 +153,12 @@ final class TodayMetricsProvider {
             return await cumulativeReading(.activeEnergyBurned, unit: .kilocalorie(), feedReachedToday: feedReachedToday, now: now)
         case .heart:
             return await latestSample(.heartRate, unit: HKUnit.count().unitDivided(by: .minute()), now: now)
-        case .hrv:
-            // WP-65: last night's average (8 pm-6 am, `NightlyHRV`) -- the
-            // number the readiness score uses, not the latest single reading.
-            return nightlyHRV.map { Self.hrvReading($0, calendar: calendar) }
+        case .hrv, .sleep:
+            return nil // `nightReadings`
         case .bloodOxygen:
             return await latestSample(.oxygenSaturation, unit: .percent(), now: now)
         case .weight:
             return await latestSample(.bodyMass, unit: .gramUnit(with: .kilo), now: now)
-        case .sleep:
-            return await lastNightAsleepSeconds(now: now)
         }
     }
 
@@ -301,27 +322,5 @@ final class TodayMetricsProvider {
             date: snapshot.night.startOfEveningDate(in: calendar),
             latest: snapshot.latest.map { TodayLatestReading(value: $0.milliseconds, date: $0.time) }
         )
-    }
-
-    private func lastNightAsleepSeconds(now: Date) async -> TodayMetricReading? {
-        // WP-59: the readiness score's night, not a copy of it
-        // (`LastNightSleep`): 6 pm yesterday to noon, overlaps counted once.
-        guard let type = HKObjectType.categoryType(forIdentifier: .sleepAnalysis),
-              let window = LastNightSleep.window(now: now, calendar: calendar)
-        else { return nil }
-        let predicate = HKQuery.predicateForSamples(withStart: window.start, end: window.end, options: [])
-        let preference = SleepSourcePreference.current()
-        return await withCheckedContinuation { (continuation: CheckedContinuation<TodayMetricReading?, Never>) in
-            let query = HKSampleQuery(
-                sampleType: type,
-                predicate: predicate,
-                limit: HKObjectQueryNoLimit,
-                sortDescriptors: nil
-            ) { _, samples, _ in
-                let night = LastNightSleep.summary(of: SleepStageSample.from(samples), in: window, preference: preference)
-                continuation.resume(returning: night.map { TodayMetricReading(value: $0.asleep, date: $0.wokeAt) })
-            }
-            healthStore.execute(query)
-        }
     }
 }
