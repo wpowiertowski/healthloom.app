@@ -156,6 +156,7 @@ import Testing
     // catches: the Data tab reading every in-app sample on the main thread
     // (the WP-67 hang): the summarizer must run on its own actor, read only
     // the last 30 days per type, and still find the newest sample.
+    @MainActor // the reader refuses to run on its thread
     @Test func theSummarizerReadsRecentSamplesOffTheMainActor() async throws {
         let container = try CoreModel.makeContainer(inMemory: true)
         let context = ModelContext(container)

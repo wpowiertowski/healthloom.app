@@ -33,6 +33,9 @@ nonisolated enum LocalKnowledgeReader {
         localOnlyTypes: [GoogleDataType],
         windowDays: Int
     ) async throws -> Result {
+        // Fails where a test awaits it from the main actor and it no longer
+        // leaves that: without `@concurrent` it would run there.
+        dispatchPrecondition(condition: .notOnQueue(.main))
         let modelContext = ModelContext(container)
         let exercise = GoogleDataType.exercise.rawValue
         let sessions = try modelContext.fetch(FetchDescriptor<LocalSample>(

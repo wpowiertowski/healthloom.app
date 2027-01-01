@@ -177,6 +177,7 @@ nonisolated enum ExportWriter {
     /// the task is cancelled.
     @concurrent
     static func write(from container: ModelContainer, now: Date = Date(), in directory: URL? = nil) async throws -> URL {
+        dispatchPrecondition(condition: .notOnQueue(.main)) // see `LocalKnowledgeReader`
         let context = ModelContext(container)
         let profile = try context.fetch(FetchDescriptor<KnowledgeProfile>()).first
         let turns = try context.fetch(FetchDescriptor<ChatTurn>(sortBy: [SortDescriptor(\.createdAt)]))

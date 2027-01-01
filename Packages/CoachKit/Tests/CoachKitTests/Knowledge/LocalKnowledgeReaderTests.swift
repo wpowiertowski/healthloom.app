@@ -20,8 +20,8 @@ import Testing
 
     // catches: the local fields or exercise sessions going missing (or
     // widening past their windows) once the read moved off the main actor --
-    // and, by running on the reader's own actor, an isolation mistake in the
-    // derivation it calls (the build-21 crash class).
+    // and an isolation mistake in the derivation it calls (the build-21
+    // crash class), or the read back on the main thread this test is on.
     @Test func readsEachWindow() async throws {
         let container = try CoreModel.makeContainer(inMemory: true)
         let context = ModelContext(container)

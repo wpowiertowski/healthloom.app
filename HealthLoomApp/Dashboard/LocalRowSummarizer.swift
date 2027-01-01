@@ -55,6 +55,7 @@ nonisolated enum LocalRowSummarizer {
     static func summaries(
         in container: ModelContainer, for types: [GoogleDataType], now: Date, calendar: Calendar
     ) async -> [GoogleDataType: LocalRowSummary] {
+        dispatchPrecondition(condition: .notOnQueue(.main)) // see `LocalKnowledgeReader`
         let modelContext = ModelContext(container)
         let since = calendar.date(byAdding: .day, value: -(RollingTrend.monthDays + 1), to: now) ?? now
         var result: [GoogleDataType: LocalRowSummary] = [:]

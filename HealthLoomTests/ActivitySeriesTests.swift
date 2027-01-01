@@ -394,6 +394,7 @@ import Testing
     // catches: the in-app reader leaking other types or rows outside the
     // activity into its charts, or reading the wrong payload key (every
     // zone minute read as nothing).
+    @MainActor // the reader refuses to run on its thread
     @Test func theInAppReaderReadsOnlyTheActivitysMinutes() async throws {
         let container = try CoreModel.makeContainer(inMemory: true)
         let context = ModelContext(container)

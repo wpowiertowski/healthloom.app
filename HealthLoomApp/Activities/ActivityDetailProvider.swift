@@ -214,6 +214,7 @@ nonisolated enum ActivityLocalSampleReader {
 
     @concurrent
     static func samples(in container: ModelContainer, from start: Date, to end: Date) async throws -> [ActivitySample] {
+        dispatchPrecondition(condition: .notOnQueue(.main)) // see `LocalKnowledgeReader`
         let modelContext = ModelContext(container)
         var samples: [ActivitySample] = []
         for (type, metric) in metrics {
