@@ -11175,9 +11175,11 @@ pages before it, and a stream more than twice as dense would hit the page cap on
   simulator (three types allowed, 20,000 heart-rate samples) the values were the same, in 5 ms
   instead of 12. Not measured on a phone.
 - **The Data tab read all its rows again after every save of a sync or import,** and each save
-  cancelled the read before it. Now at most once in ten seconds
-  (`DataTabValues.refreshDelay`), and at once when Sync Now starts or ends. A change during the wait
-  waits for the rest of it, so a steady stream of saves can't hold the refresh off.
+  cancelled the read before it: with saves closer together than a read takes, nothing was shown until
+  they stopped. `PacedRefresh` runs one read at a time, at most one every ten seconds, and a save
+  never cancels it. It doesn't wait when Sync Now starts or ends, or when the tab opens. A read the
+  phone's lock refused is tried again. (The first version only spaced the waits; its review found
+  that a save still cancelled the read.)
 - **`make stress` tests something again.** Since the app asks for Apple Health at its first launch, the
   sheet lay over the tabs and the test failed on any build. It allows access first now. Today appears
   in 1.4 to 1.7 s during a sync, with this change and without it.

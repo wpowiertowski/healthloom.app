@@ -57,6 +57,8 @@ struct DashboardView: View {
         }
     }
 
+    @State private var pacedRefresh = PacedRefresh()
+
     /// WP-56: 7-day vs 30-day trends from Apple Health, per P0 row, and
     /// WP-67's in-app summaries -- the last known ones until a refresh
     /// lands (WP-81), so the rows never open empty.
@@ -155,33 +157,38 @@ struct DashboardView: View {
         // or finishes (the run's end brings new days into Apple Health).
         // WP-74: and whenever any sync lands data -- background syncs and
         // backfill never flip `isRunning`, so the rows went stale.
-        // WP-81: the two sources load side by side, and a refresh a newer
-        // one superseded drops its result rather than landing after it.
-        // WP-187: at most one every few seconds while a sync lands data. A
-        // newer change cancels the wait, and waits for what is left of it.
-        .task(id: Self.refreshKey(syncStates, isSyncing: appEnvironment.foregroundSync.isRunning)) {
-            let isSyncing = appEnvironment.foregroundSync.isRunning
-            let delay = appEnvironment.dataTabValues.refreshDelay(isSyncing: isSyncing, now: Date())
-            if delay > 0 {
-                do { try await Task.sleep(for: .seconds(delay)) } catch { return }
-            }
-            let summarizer = LocalRowSummarizer(modelContainer: appEnvironment.modelContainer)
-            let p0Types = AppEnvironment.p0Types
-            let localTypes = AppEnvironment.p1LocalOnlyTypes
-            let provider = DataTrendProvider()
-            async let trends = provider.trends(for: p0Types)
-            async let latestReadings = provider.latestReadings(for: p0Types)
-            async let localSummaries = summarizer.summaries(for: localTypes, now: Date(), calendar: .current)
-            let fresh = await DataTabSnapshot(
-                trends: trends, localSummaries: localSummaries, latestReadings: latestReadings
-            )
-            // A refresh while the phone is locked (a Sync Now run ending
-            // on the lock) reads a sealed Apple Health: every query comes
-            // back empty, and keeping that would open the tab on "No recent
-            // data" after the unlock (WP-89 review F5).
-            guard !Task.isCancelled, UIApplication.shared.isProtectedDataAvailable else { return }
-            appEnvironment.dataTabValues.update(fresh, isSyncing: isSyncing)
+        // WP-81: the two sources load side by side.
+        // WP-187: one refresh at a time, and while a sync lands data at most
+        // one every few seconds (`PacedRefresh`). Sync Now's start and end
+        // don't wait.
+        .onChange(of: Self.refreshKey(syncStates, isSyncing: appEnvironment.foregroundSync.isRunning)) { old, new in
+            pacedRefresh.changed(urgently: old.isSyncing != new.isSyncing)
         }
+        .task {
+            await pacedRefresh.run { await refreshRows() }
+        }
+    }
+
+    /// Reads every row's numbers again; false when that wasn't possible.
+    private func refreshRows() async -> Bool {
+        guard UIApplication.shared.isProtectedDataAvailable else { return false }
+        let summarizer = LocalRowSummarizer(modelContainer: appEnvironment.modelContainer)
+        let p0Types = AppEnvironment.p0Types
+        let localTypes = AppEnvironment.p1LocalOnlyTypes
+        let provider = DataTrendProvider()
+        async let trends = provider.trends(for: p0Types)
+        async let latestReadings = provider.latestReadings(for: p0Types)
+        async let localSummaries = summarizer.summaries(for: localTypes, now: Date(), calendar: .current)
+        let fresh = await DataTabSnapshot(
+            trends: trends, localSummaries: localSummaries, latestReadings: latestReadings
+        )
+        // A refresh while the phone is locked (a Sync Now run ending
+        // on the lock) reads a sealed Apple Health: every query comes
+        // back empty, and keeping that would open the tab on "No recent
+        // data" after the unlock (WP-89 review F5).
+        guard !Task.isCancelled, UIApplication.shared.isProtectedDataAvailable else { return false }
+        appEnvironment.dataTabValues.update(fresh)
+        return true
     }
 
     /// What the trends and in-app rows depend on: whether Sync Now is

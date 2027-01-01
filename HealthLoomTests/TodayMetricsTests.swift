@@ -13,6 +13,7 @@ import Foundation
 import SwiftUI
 import Testing
 @testable import HealthLoom
+@testable import SyncKit
 
 // MARK: - Order/visibility preferences (WP-33 step 2)
 
@@ -551,6 +552,23 @@ struct TodayRunningTotalTests {
             == [.sleep: TodayMetricReading(value: 7.5 * 3600, date: night.wokeAt)])
         #expect(provider.nightReadings(for: [.steps], nightlyHRV: nil, lastNight: night).isEmpty)
         #expect(provider.nightReadings(for: [.sleep], nightlyHRV: nil, lastNight: nil).isEmpty)
+    }
+
+    // catches (WP-187): the HRV row left at "No data yet", or dated by the
+    // morning instead of the night's evening.
+    @MainActor
+    @Test func theHRVRowShowsTheSharedNight() throws {
+        let twoAM = Self.midnight.addingTimeInterval(2 * 3600), fourAM = Self.midnight.addingTimeInterval(4 * 3600)
+        let readings = [(twoAM, 40.0), (fourAM, 50.0)].map {
+            NightlyHRV.Reading(time: $0.0, milliseconds: $0.1, origin: .fitbit, statistic: .rmssd, timeZone: nil)
+        }
+        let snapshot = try #require(NightlyHRV.snapshot(
+            readings, preference: .fitbit, timeZone: Self.calendar.timeZone, now: Self.now
+        ))
+        #expect(TodayMetricsProvider(calendar: Self.calendar).nightReadings(for: [.hrv, .sleep], nightlyHRV: snapshot, lastNight: nil)
+            == [.hrv: TodayMetricReading(
+                value: 45, date: Self.midnight.addingTimeInterval(-86_400), latest: TodayLatestReading(value: 50, date: fourAM)
+            )])
     }
 
     // catches: the view reading the wrong field (the sync cursor, which

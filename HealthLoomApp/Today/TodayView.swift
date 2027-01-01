@@ -306,7 +306,11 @@ struct TodayView: View {
         let (nightlyHRV, lastNight) = await (hrv, sleep)
         async let aggregates = readinessProvider.aggregates(nightlyHRV: nightlyHRV, lastNight: lastNight)
         let night = provider.nightReadings(for: kinds, nightlyHRV: nightlyHRV, lastNight: lastNight)
-        readings = await rows.merging(night) { _, night in night }
+        let fresh = await rows.merging(night) { _, night in night }
+        // The rows were changed meanwhile: `.task(id:)` reads the new ones,
+        // and this must not land over them.
+        guard kinds == preferences.visibleKinds else { return }
+        readings = fresh
         unavailableKinds = await unavailable
         showReadiness(await aggregates)
     }
