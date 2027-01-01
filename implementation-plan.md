@@ -1530,6 +1530,8 @@ chose its first four points.
 - *WP-186:* the history import takes dense data in five-day steps.
 - *WP-187:* Today reads its figures side by side; the Data tab refreshes at most every ten
   seconds while a sync lands data.
+- *WP-188:* the export is written in pieces, so that it works with years of history; the delete
+  screen says that it deletes the watch app's workouts (owner, 2026-12-31).
 
 ### Open questions (decide before the affected WP)
 1. D18: glass capsule kept and made pose-aware, or system `TabView`? (WP-148)

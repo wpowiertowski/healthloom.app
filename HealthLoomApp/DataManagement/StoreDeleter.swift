@@ -131,7 +131,7 @@ enum StoreDeleter {
     /// Seamed over `directory` (default: sandbox tmp) so tests drive the failure
     /// arm without touching the real tmp: a throwing enumeration fails loudly.
     @discardableResult
-    static func deleteExportFiles(in directory: URL? = nil) throws -> [URL] {
+    nonisolated static func deleteExportFiles(in directory: URL? = nil) throws -> [URL] {
         let tmp = directory ?? FileManager.default.temporaryDirectory
         // Third-party r9: the enumeration THROWS (never `try? ?? []`). The old
         // fall-through reported success with zero files removed when the tmp
@@ -145,7 +145,11 @@ enum StoreDeleter {
             $0.lastPathComponent.hasPrefix("healthloom-export-") && $0.pathExtension == "json"
         }
         for url in staged {
-            try FileManager.default.removeItem(at: url)
+            do {
+                try FileManager.default.removeItem(at: url)
+            } catch CocoaError.fileNoSuchFile {
+                // A stopped export has just removed its own.
+            }
         }
         return staged
     }
