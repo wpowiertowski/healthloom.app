@@ -1,8 +1,8 @@
 // ISO8601Formatting.swift
 //
 // Shared RFC 3339 / ISO 8601 date (de)serialization for the Health API's
-// `startTime`/`endTime` fields. Two formatters because fixtures/real
-// responses may or may not include fractional seconds.
+// times. A fast reader for the shapes the API sends (WP-184), and two
+// formatters for any other string: with and without fractional seconds.
 
 import Foundation
 
@@ -39,7 +39,8 @@ public nonisolated enum ISO8601Formatting {
     }
 
     /// `yyyy-MM-ddTHH:mm:ss`, 1 to 9 digits of fraction or none, then `Z` or
-    /// `±HH:mm`; nil for anything else, impossible dates included.
+    /// `±HH:mm` up to 18:59, in the years 1970 to 2100; nil for anything
+    /// else, impossible dates included.
     ///
     /// The result is the formatters' to the last bit: whole milliseconds
     /// since 1970, the rest cut off, divided once. A point's ID is made from
