@@ -135,26 +135,25 @@ nonisolated enum ExportBuilder {
     /// Creates an export file for the share sheet (round-6 item 13): sweeps
     /// previous ones first (F3 — so a stale UNPROTECTED export from an older
     /// build never lingers past the next export or wipe). `write` fills it;
-    /// when that throws, nothing of it stays.
-    ///
-    /// Complete protection once written, like the store data it is a copy
-    /// of. While it is being written, `completeUnlessOpen`: a long export
-    /// goes on when the phone locks, and a closed file is as sealed.
-    static func stageForSharing(_ write: ((Data) throws -> Void) throws -> Void) throws -> URL {
-        try StoreDeleter.deleteExportFiles()
-        let url = FileManager.default.temporaryDirectory.appending(
-            path: "healthloom-export-\(Int(Date().timeIntervalSince1970)).json",
+    /// when that throws, or the task is cancelled by the end, nothing of it
+    /// stays. `directory` nil is the sandbox's tmp, which the sweeps cover.
+    static func stageForSharing(in directory: URL? = nil, _ write: ((Data) throws -> Void) throws -> Void) throws -> URL {
+        try StoreDeleter.deleteExportFiles(in: directory)
+        // Its own name: an export left behind by a closed Settings deletes
+        // its file, never the next one's.
+        let url = (directory ?? FileManager.default.temporaryDirectory).appending(
+            path: "healthloom-export-\(UUID().uuidString).json",
             directoryHint: .notDirectory
         )
         guard FileManager.default.createFile(
-            atPath: url.path, contents: nil, attributes: [.protectionKey: writingProtection]
+            atPath: url.path, contents: nil, attributes: [.protectionKey: stagedProtection]
         ) else { throw CocoaError(.fileWriteUnknown) }
         do {
             let file = try FileHandle(forWritingTo: url)
             defer { try? file.close() }
             try write { try file.write(contentsOf: $0) }
             try file.synchronize()
-            try FileManager.default.setAttributes([.protectionKey: stagedProtection], ofItemAtPath: url.path)
+            try Task.checkCancellation()
         } catch {
             try? FileManager.default.removeItem(at: url)
             throw error
@@ -162,10 +161,11 @@ nonisolated enum ExportBuilder {
         return url
     }
 
-    /// Named so that tests pin the decision anywhere (enforcement is
-    /// iOS-only, like the store files').
-    static let writingProtection = FileProtectionType.completeUnlessOpen
-    static let stagedProtection = FileProtectionType.complete
+    /// Sealed while the phone is locked, like `complete`, but a file that is
+    /// open stays writable, so a long export goes on through a lock. Not
+    /// raised to `complete` at the end: that needs the phone unlocked. Named
+    /// so that tests pin the decision anywhere (enforcement is iOS-only).
+    static let stagedProtection = FileProtectionType.completeUnlessOpen
 }
 
 /// Writes the export (WP-188). Not a `@ModelActor`: called from the main
@@ -174,11 +174,11 @@ nonisolated enum ExportWriter {
     /// The staged file; throws, leaving none, when it can't be written or
     /// the task is cancelled.
     @concurrent
-    static func write(from container: ModelContainer, now: Date = Date()) async throws -> URL {
+    static func write(from container: ModelContainer, now: Date = Date(), in directory: URL? = nil) async throws -> URL {
         let context = ModelContext(container)
         let profile = try context.fetch(FetchDescriptor<KnowledgeProfile>()).first
         let turns = try context.fetch(FetchDescriptor<ChatTurn>(sortBy: [SortDescriptor(\.createdAt)]))
-        return try ExportBuilder.stageForSharing { output in
+        return try ExportBuilder.stageForSharing(in: directory) { output in
             var stream = try ExportBuilder.Stream(profile: profile, turns: turns, now: now)
             try eachDay(in: container) { try output(stream.append($0)) }
             try output(stream.finish())
@@ -186,6 +186,9 @@ nonisolated enum ExportWriter {
     }
 
     /// The samples by when they ended, oldest first, a day of them at a time.
+    /// Not one snapshot: a sample whose end a running sync moves meanwhile
+    /// can be missed or come twice, and one an import adds behind the day
+    /// being read is left out.
     private static func eachDay(in container: ModelContainer, _ body: ([ExportBuilder.SampleRecord]) throws -> Void) throws {
         var from = Date.distantPast
         while let start = try firstEnd(from: from, in: container) {

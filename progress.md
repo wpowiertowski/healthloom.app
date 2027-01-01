@@ -11191,8 +11191,9 @@ pages before it, and a stream more than twice as dense would hit the page cap on
   a phone ends an app long before that. `ExportWriter` reads a day at a time in the background and
   writes as it goes: 31 MB, and the same file to the byte.
 - It is not a `@ModelActor`: one called from the main actor runs on the main thread.
-- Leaving Settings stops the export, and a failed one leaves no file behind. While it is written the
-  file is `completeUnlessOpen`, so locking the phone doesn't fail it; then `complete`, as before.
-- **"Delete all data" said "nothing from your watch",** but it deletes the workouts recorded with
+- Leaving Settings stops the export, and a failed or stopped one leaves no file behind. The file is
+  `completeUnlessOpen` (it was `complete`): sealed while the phone is locked, but an export under way
+  goes on through a lock.
+- **"Disconnect & wipe" said "nothing from your watch",** but it deletes the workouts recorded with
   HealthLoom's own watch app, which can't be imported again. It says so now, and the screen scrolls:
   at the large text sizes the explanation was cut off.

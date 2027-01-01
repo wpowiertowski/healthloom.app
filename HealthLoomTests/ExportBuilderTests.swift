@@ -81,7 +81,7 @@ struct ExportBuilderTests {
     /// Seconds after `end`: none, one, one day, around a day's edges, several
     /// at once, more than a year apart.
     nonisolated private static let sampleEnds: [[Int]] = [
-        [], [0], [0, 60], [0, 86_399, 86_400, 86_401, 172_800], [0, 0, 0], [0, 34_560_000, 34_646_401],
+        [], [0], [0, 60], [0, 86_399, 86_400, 86_401, 172_800], Array(repeating: 0, count: 20), [0, 34_560_000, 34_646_401],
     ]
 
     // catches (WP-188): an export that isn't the one document any more now
@@ -93,7 +93,7 @@ struct ExportBuilderTests {
         let context = ModelContext(container)
         let samples = ends.enumerated().map { index, seconds in
             let sample = Self.sample()
-            sample.externalID = "sample-\(index)"
+            sample.externalID = String(format: "sample-%02d", index)
             sample.end = Self.end.addingTimeInterval(Double(seconds))
             sample.payloadJSON = Data("{\"note\":\"two\\nlines, \\\"samples\\\" : [\"}".utf8)
             sample.linkedWatchWorkoutUUID = index == 1 ? UUID() : nil
@@ -108,8 +108,10 @@ struct ExportBuilderTests {
         for turn in Self.turns() { context.insert(turn) }
         try context.save()
 
-        let url = try await ExportWriter.write(from: container, now: Self.now)
-        defer { try? FileManager.default.removeItem(at: url) }
+        let folder = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let url = try await ExportWriter.write(from: container, now: Self.now, in: folder)
         #expect(String(data: try Data(contentsOf: url), encoding: .utf8) == String(data: expected, encoding: .utf8))
     }
 

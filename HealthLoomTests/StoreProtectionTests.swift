@@ -6,7 +6,7 @@
 // - Item 12: the store-file protection DECISION is pinned (named
 //   constant — enforcement is iOS-only, unobservable on macOS and,
 //   empirically, the simulator; devices enforce).
-// - Item 13: staged exports carry Complete in their write options
+// - Item 13: staged exports are sealed while the phone is locked
 //   (pinned), and staging sweeps stale copies first (observed).
 
 import CoreModel
@@ -54,12 +54,18 @@ struct StoreProtectionTests {
         }
     }
 
-    @Test("staged export options carry Complete protection")
-    func stagedWriteOptionsProtected() {
+    /// A folder of the test's own: the sweeps delete every export in theirs.
+    private func exportFolder() throws -> URL {
+        let folder = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        return folder
+    }
+
+    @Test("staged exports are sealed while the phone is locked")
+    func stagedExportIsProtected() {
         // Round-6 item 13: pins the DECISION (see the item-12 note
         // above on why the class itself is unobservable off-device).
-        #expect(ExportBuilder.stagedProtection == .complete)
-        #expect(ExportBuilder.writingProtection == .completeUnlessOpen)
+        #expect(ExportBuilder.stagedProtection == .completeUnlessOpen)
     }
 
     @Test("staging sweeps stale copies and writes content")
@@ -67,32 +73,52 @@ struct StoreProtectionTests {
         // The OBSERVABLE half of item 13 (runs everywhere): a stale
         // staged file is gone after staging, and the staged bytes are
         // exactly the encoded payload.
-        let stale = FileManager.default.temporaryDirectory.appending(
-            path: "healthloom-export-stale.json",
-            directoryHint: .notDirectory
-        )
+        let folder = try exportFolder()
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let stale = folder.appending(path: "healthloom-export-stale.json", directoryHint: .notDirectory)
         try Data("stale".utf8).write(to: stale, options: .atomic)
         let payload = Data("payload".utf8)
-        let url = try ExportBuilder.stageForSharing { output in
+        let url = try ExportBuilder.stageForSharing(in: folder) { output in
             try output(payload.prefix(3))
             try output(payload.dropFirst(3))
         }
-        defer { try? FileManager.default.removeItem(at: url) }
         #expect(!FileManager.default.fileExists(atPath: stale.path))
         #expect(try Data(contentsOf: url) == payload)
     }
 
-    // catches (WP-188): half an export, unprotected by any sweep, left
-    // behind when the write fails or Settings is left.
+    // catches (WP-188): half an export left behind when the write fails.
     @Test("a failed write leaves no file")
     func failedWriteLeavesNothing() throws {
+        let folder = try exportFolder()
+        defer { try? FileManager.default.removeItem(at: folder) }
         #expect(throws: OpenBoom.self) {
-            _ = try ExportBuilder.stageForSharing { output in
+            _ = try ExportBuilder.stageForSharing(in: folder) { output in
                 try output(Data("half".utf8))
                 throw OpenBoom()
             }
         }
-        #expect(try StoreDeleter.deleteExportFiles().isEmpty)
+        #expect(try StoreDeleter.deleteExportFiles(in: folder).isEmpty)
+    }
+
+    // catches (WP-188): an export going on after Settings is left, or its
+    // file staying -- also when it is cancelled with nothing left to read.
+    @Test("a cancelled export stops and leaves no file", arguments: [0, 400])
+    func cancelledExportLeavesNothing(days: Int) async throws {
+        let folder = try exportFolder()
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let container = try CoreModel.makeContainer(inMemory: true)
+        let context = ModelContext(container)
+        for day in 0..<days {
+            let end = Date(timeIntervalSince1970: 1_700_000_000 + Double(day) * 86_400)
+            context.insert(LocalSample(
+                externalID: "\(day)", dataType: "active-minutes", payloadJSON: Data("{}".utf8), start: end, end: end, source: "Fitbit Air"
+            ))
+        }
+        try context.save()
+        let export = Task { try await ExportWriter.write(from: container, in: folder) }
+        export.cancel()
+        await #expect(throws: CancellationError.self) { try await export.value }
+        #expect(try StoreDeleter.deleteExportFiles(in: folder).isEmpty)
     }
 
     @Test("dismissal sweep empties the staged inventory")
@@ -100,15 +126,12 @@ struct StoreProtectionTests {
         // Round-10 item 15: the staged file must not survive past
         // dismissal — the view sweeps on disappear + re-prepare via
         // `deleteExportFiles`. Stage, sweep, prove the inventory empty.
-        let url = try ExportBuilder.stageForSharing { try $0(Data("payload".utf8)) }
+        let folder = try exportFolder()
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let url = try ExportBuilder.stageForSharing(in: folder) { try $0(Data("payload".utf8)) }
         #expect(FileManager.default.fileExists(atPath: url.path))
-        _ = try StoreDeleter.deleteExportFiles()
-        let remaining = try FileManager.default.contentsOfDirectory(
-            at: FileManager.default.temporaryDirectory,
-            includingPropertiesForKeys: nil
-        ).filter {
-            $0.lastPathComponent.hasPrefix("healthloom-export-") && $0.pathExtension == "json"
-        }
+        _ = try StoreDeleter.deleteExportFiles(in: folder)
+        let remaining = try FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil)
         #expect(remaining.isEmpty)
     }
 }

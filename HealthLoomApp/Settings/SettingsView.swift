@@ -699,13 +699,12 @@ struct SettingsView: View {
                 let url = try await ExportWriter.write(from: container)
                 // Settings was left meanwhile: nobody will share it.
                 guard !Task.isCancelled else {
-                    sweepStagedExport()
+                    try? FileManager.default.removeItem(at: url)
                     return
                 }
                 exportURL = url
-            } catch is CancellationError {
-                return
             } catch {
+                guard !Task.isCancelled else { return }
                 exportError = "Couldn't prepare the export file."
             }
         }
