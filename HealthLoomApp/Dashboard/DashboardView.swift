@@ -172,13 +172,13 @@ struct DashboardView: View {
     /// Reads every row's numbers again; false when that wasn't possible.
     private func refreshRows() async -> Bool {
         guard UIApplication.shared.isProtectedDataAvailable else { return false }
-        let summarizer = LocalRowSummarizer(modelContainer: appEnvironment.modelContainer)
+        let container = appEnvironment.modelContainer
         let p0Types = AppEnvironment.p0Types
         let localTypes = AppEnvironment.p1LocalOnlyTypes
         let provider = DataTrendProvider()
         async let trends = provider.trends(for: p0Types)
         async let latestReadings = provider.latestReadings(for: p0Types)
-        async let localSummaries = summarizer.summaries(for: localTypes, now: Date(), calendar: .current)
+        async let localSummaries = LocalRowSummarizer.summaries(in: container, for: localTypes, now: Date(), calendar: .current)
         let fresh = await DataTabSnapshot(
             trends: trends, localSummaries: localSummaries, latestReadings: latestReadings
         )

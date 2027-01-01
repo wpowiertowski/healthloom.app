@@ -1522,7 +1522,7 @@ whole code base first (2026-12-31), then: "exclude backups and start on all the 
 - *WP-183:* a second review's list: what a workout tells the coach, goals only by the user's tap,
   outside names as data, a wipe that tries every file, lock-screen details per iPhone.
 
-#### WP-184 – WP-187 · Faster sync, import and tabs
+#### WP-184 – WP-189 · Faster sync, import and tabs
 A review of the whole code for speed and reuse (2026-12-31) found no slow algorithm; the owner
 chose its first four points.
 - *WP-184:* Google's timestamps are read a thousand times faster, to the same bit.
@@ -1532,6 +1532,8 @@ chose its first four points.
   seconds while a sync lands data.
 - *WP-188:* the export is written in pieces, so that it works with years of history; the delete
   screen says that it deletes the watch app's workouts (owner, 2026-12-31).
+- *WP-189:* the coach's read of the in-app samples leaves the main thread, as it was meant to
+  (owner, 2026-12-31).
 
 ### Open questions (decide before the affected WP)
 1. D18: glass capsule kept and made pose-aware, or system `TabView`? (WP-148)

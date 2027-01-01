@@ -20,9 +20,9 @@ import Testing
 
     // catches: the local fields or exercise sessions going missing (or
     // widening past their windows) once the read moved off the main actor --
-    // and, by running on the reader's own actor, an isolation mistake in the
-    // derivation it calls (the build-21 crash class).
-    @Test func readsEachWindowOnItsOwnActor() async throws {
+    // and an isolation mistake in the derivation it calls (the build-21
+    // crash class), or the read back on the main thread this test is on.
+    @Test func readsEachWindow() async throws {
         let container = try CoreModel.makeContainer(inMemory: true)
         let context = ModelContext(container)
         let now = Date()
@@ -34,7 +34,8 @@ import Testing
         context.insert(Self.sample("ex-old", .exercise, start: now.addingTimeInterval(-400 * 86_400)))
         try context.save()
 
-        let result = try await LocalKnowledgeReader(modelContainer: container).read(
+        let result = try await LocalKnowledgeReader.read(
+            from: container,
             exerciseSince: now.addingTimeInterval(-30 * 86_400),
             localOnlySince: now.addingTimeInterval(-7 * 86_400),
             now: now,

@@ -46,11 +46,17 @@ nonisolated struct LocalRowSummary: Codable, Sendable, Equatable {
     }
 }
 
-@ModelActor
-actor LocalRowSummarizer {
+/// Not a `@ModelActor`: awaited from the main actor, that runs on the main
+/// thread (WP-189). `@concurrent` never does.
+nonisolated enum LocalRowSummarizer {
     /// One summary per type: its samples from the last 31 days (the trend's
     /// 30 completed days plus today) and its newest sample's end.
-    func summaries(for types: [GoogleDataType], now: Date, calendar: Calendar) -> [GoogleDataType: LocalRowSummary] {
+    @concurrent
+    static func summaries(
+        in container: ModelContainer, for types: [GoogleDataType], now: Date, calendar: Calendar
+    ) async -> [GoogleDataType: LocalRowSummary] {
+        dispatchPrecondition(condition: .notOnQueue(.main)) // see `LocalKnowledgeReader`
+        let modelContext = ModelContext(container)
         let since = calendar.date(byAdding: .day, value: -(RollingTrend.monthDays + 1), to: now) ?? now
         var result: [GoogleDataType: LocalRowSummary] = [:]
         for type in types {

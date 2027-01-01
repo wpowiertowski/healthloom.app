@@ -245,7 +245,7 @@ public final class KnowledgeStore {
         let fetchedWorkouts = await workouts
 
         // WP-70: the local samples are fetched and derived on a background
-        // context (`LocalKnowledgeReader`) -- a month of per-minute Active
+        // context (`LocalKnowledgeReader`) -- a week of per-minute Active
         // Minutes decoded on the main actor stuttered the UI. Same bounds
         // as before: code review (2026-08-28) finding #10 (each fetch
         // bounded to its derivation's window, so exercise supplements can't
@@ -253,7 +253,8 @@ public final class KnowledgeStore {
         // and code review (2026-09-01) (upper-bounded at `now`, so a
         // future-dated sample ages out; a fetch failure propagates rather
         // than erasing previously derived fields).
-        let local = try await LocalKnowledgeReader(modelContainer: modelContainer).read(
+        let local = try await LocalKnowledgeReader.read(
+            from: modelContainer,
             exerciseSince: workoutsStart,
             localOnlySince: localOnlyStart,
             now: now,

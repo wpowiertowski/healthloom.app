@@ -11197,3 +11197,18 @@ pages before it, and a stream more than twice as dense would hit the page cap on
 - **"Disconnect & wipe" said "nothing from your watch",** but it deletes the workouts recorded with
   HealthLoom's own watch app, which can't be imported again. It says so now, and the screen scrolls:
   at the large text sizes the explanation was cut off.
+
+## WP-189 — The coach's read really leaves the main thread
+
+WP-70 moved the knowledge refresh's read of the in-app samples to a `@ModelActor`, and WP-77 the
+activity detail's. Both still ran on the main thread: a model actor works on the thread that awaits
+it, and both are awaited from the main actor. The week of Active Minutes a refresh reads (10,080 rows)
+blocked the main thread for 0.63 s on a Mac.
+
+- The readers are plain `@concurrent` functions with a context of their own. The read takes as long as
+  before; the main thread is held for 0.12 s at most.
+- `LocalRowSummarizer` (the Data tab) was awaited with `async let` and did run in the background; it
+  has the same shape now, so that it doesn't depend on the caller.
+- Each reader, and the export, refuses to run on the main thread (`dispatchPrecondition`), so the
+  tests that await them from the main actor fail if `@concurrent` is lost. Another test keeps
+  `@ModelActor` out of the code that uses SwiftData.

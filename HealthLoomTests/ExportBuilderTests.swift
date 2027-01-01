@@ -87,6 +87,7 @@ struct ExportBuilderTests {
     // catches (WP-188): an export that isn't the one document any more now
     // that it is written in pieces -- a comma or an indent wrong, a day
     // missing or twice, a row at a day's edge lost, another order.
+    @MainActor // the writer refuses to run on its thread
     @Test("the written file is the encoded document", arguments: sampleEnds)
     func writtenInPieces(ends: [Int]) async throws {
         let container = try CoreModel.makeContainer(inMemory: true)

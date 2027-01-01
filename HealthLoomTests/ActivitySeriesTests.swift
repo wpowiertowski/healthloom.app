@@ -394,6 +394,7 @@ import Testing
     // catches: the in-app reader leaking other types or rows outside the
     // activity into its charts, or reading the wrong payload key (every
     // zone minute read as nothing).
+    @MainActor // the reader refuses to run on its thread
     @Test func theInAppReaderReadsOnlyTheActivitysMinutes() async throws {
         let container = try CoreModel.makeContainer(inMemory: true)
         let context = ModelContext(container)
@@ -411,7 +412,7 @@ import Testing
         row("steps-in", .steps, minute: 7, minutes: 9)
         try context.save()
 
-        let samples = try await ActivityLocalSampleReader(modelContainer: container).samples(from: Self.start, to: Self.end)
+        let samples = try await ActivityLocalSampleReader.samples(in: container, from: Self.start, to: Self.end)
         #expect(samples.map(\.metric).sorted { $0.rawValue < $1.rawValue } == [.activeMinutes, .activeZoneMinutes])
         #expect(samples.first { $0.metric == .activeZoneMinutes }?.value == 2)
         #expect(samples.allSatisfy { $0.origin == .fitbit })
