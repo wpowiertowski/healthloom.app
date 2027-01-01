@@ -76,7 +76,7 @@ final class ActivityDetailProvider {
             for await batch in group { all.append(contentsOf: batch) }
             return all
         }
-        let local = try? await ActivityLocalSampleReader(modelContainer: modelContainer).samples(from: start, to: end)
+        let local = try? await ActivityLocalSampleReader.samples(in: modelContainer, from: start, to: end)
         samples.append(contentsOf: local ?? [])
 
         var route: ActivityRoute?
@@ -204,17 +204,19 @@ nonisolated private final class CoordinateBox: @unchecked Sendable {
 
 /// Fitbit's per-minute in-app rows inside an activity, read off the main
 /// actor (a long session is hundreds of rows).
-@ModelActor
-actor ActivityLocalSampleReader {
+/// Not a `@ModelActor` (see `LocalRowSummarizer`).
+nonisolated enum ActivityLocalSampleReader {
     /// The in-app types the detail plots and the metric each becomes.
     static let metrics: [(type: GoogleDataType, metric: ActivityMetric)] = [
         (.activeZoneMinutes, .activeZoneMinutes),
         (.activeMinutes, .activeMinutes),
     ]
 
-    func samples(from start: Date, to end: Date) throws -> [ActivitySample] {
+    @concurrent
+    static func samples(in container: ModelContainer, from start: Date, to end: Date) async throws -> [ActivitySample] {
+        let modelContext = ModelContext(container)
         var samples: [ActivitySample] = []
-        for (type, metric) in Self.metrics {
+        for (type, metric) in metrics {
             let key = type.rawValue
             let rows = try modelContext.fetch(FetchDescriptor<LocalSample>(
                 predicate: #Predicate { $0.dataType == key && $0.start >= start && $0.start < end }

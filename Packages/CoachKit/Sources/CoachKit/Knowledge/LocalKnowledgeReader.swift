@@ -12,8 +12,9 @@ import CoreModel
 import Foundation
 import SwiftData
 
-@ModelActor
-actor LocalKnowledgeReader {
+/// Not a `@ModelActor`: awaited from the main actor, that runs on the main
+/// thread (WP-189). `@concurrent` never does.
+nonisolated enum LocalKnowledgeReader {
     struct Result: Sendable {
         /// Fitbit exercise sessions in the workouts window.
         var exerciseSupplements: [ExerciseSupplement]
@@ -23,13 +24,16 @@ actor LocalKnowledgeReader {
 
     /// Fetch failures propagate: reading "no samples" on a failed fetch
     /// would erase the previously derived local-only fields on save.
-    func read(
+    @concurrent
+    static func read(
+        from container: ModelContainer,
         exerciseSince: Date,
         localOnlySince: Date,
         now: Date,
         localOnlyTypes: [GoogleDataType],
         windowDays: Int
-    ) throws -> Result {
+    ) async throws -> Result {
+        let modelContext = ModelContext(container)
         let exercise = GoogleDataType.exercise.rawValue
         let sessions = try modelContext.fetch(FetchDescriptor<LocalSample>(
             predicate: #Predicate { $0.dataType == exercise && $0.start >= exerciseSince && $0.start <= now }

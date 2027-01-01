@@ -165,14 +165,26 @@ import Testing
         context.insert(Self.localSample(.electrocardiogram, start: Self.day(-3), minutes: nil))
         try context.save()
 
-        let summaries = await LocalRowSummarizer(modelContainer: container)
-            .summaries(for: [.activeZoneMinutes, .electrocardiogram, .activeMinutes], now: Self.now, calendar: Self.calendar)
+        let summaries = await LocalRowSummarizer.summaries(
+            in: container, for: [.activeZoneMinutes, .electrocardiogram, .activeMinutes], now: Self.now, calendar: Self.calendar
+        )
 
         let zone = try #require(summaries[.activeZoneMinutes])
         #expect(DataTrendText.local(type: .activeZoneMinutes, summary: zone, locale: Self.locale, units: .metric).value == "30 min")
         #expect(zone.lastSample == Self.day(-1).addingTimeInterval(900))
         #expect(summaries[.electrocardiogram]?.recentCount == 1)
         #expect(summaries[.activeMinutes] == LocalRowSummary(trend: nil, recentCount: 0, lastSample: nil))
+    }
+
+    // catches (WP-189): days of per-minute rows read on the main thread
+    // again. A `@ModelActor` reads on the thread that awaits it, so from the
+    // main actor it only looks like background work; `@concurrent` is.
+    @Test func noReaderIsAModelActor() throws {
+        for directory in ["HealthLoomApp", "Packages/CoachKit/Sources", "Packages/SyncKit/Sources", "Packages/CoreModel/Sources"] {
+            for source in try scanSources(in: directory) {
+                #expect(!source.code.contains("@ModelActor"), "\(source.file)")
+            }
+        }
     }
 }
 

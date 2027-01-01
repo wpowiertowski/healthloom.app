@@ -411,7 +411,7 @@ import Testing
         row("steps-in", .steps, minute: 7, minutes: 9)
         try context.save()
 
-        let samples = try await ActivityLocalSampleReader(modelContainer: container).samples(from: Self.start, to: Self.end)
+        let samples = try await ActivityLocalSampleReader.samples(in: container, from: Self.start, to: Self.end)
         #expect(samples.map(\.metric).sorted { $0.rawValue < $1.rawValue } == [.activeMinutes, .activeZoneMinutes])
         #expect(samples.first { $0.metric == .activeZoneMinutes }?.value == 2)
         #expect(samples.allSatisfy { $0.origin == .fitbit })
