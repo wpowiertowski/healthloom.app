@@ -73,18 +73,23 @@ struct HealthKitSourceDeleter {
         }
     }
 
+    /// WP-190: in batches (`HealthKitWriter.deleteAppData`), and only what
+    /// `scope` names. When the task is cancelled the type under
+    /// way counts with what was deleted, and the ones after it aren't begun.
     static func deleteAppWrittenLive(
         types: [HKObjectType],
         writer: HealthKitWriter,
+        scope: AppDataScope = .all,
         authorizationStatus: (HKObjectType) -> HKAuthorizationStatus = { type in
             (type as? HKSampleType).map {
                 HKHealthStore().authorizationStatus(for: $0)
             } ?? .notDetermined
         },
-        onProgress: (HKObjectType, Int) -> Void = { _, _ in }
+        onProgress: (HKObjectType, _ deleted: Int, _ reached: Date) -> Void = { _, _, _ in }
     ) async -> [HKObjectType: Result<Int, Error>] {
         var outcomes: [HKObjectType: Result<Int, Error>] = [:]
         for type in types {
+            if Task.isCancelled { break }
             // Round-6 item 14 + fix-round F1: denied types are NOT
             // excluded pre-loop — every type attempts and lands a
             // ledger row. The status table, stated exactly:
@@ -107,13 +112,13 @@ struct HealthKitSourceDeleter {
                 continue
             }
             do {
-                let report = try await writer.deleteAllAppData(types: [type])
-                let count = report.deletedCounts[type.identifier] ?? 0
-                if count == 0, status == .sharingDenied {
+                let result = try await writer.deleteAppData(ofType: type, scope: scope) { deleted, reached in
+                    onProgress(type, deleted, reached)
+                }
+                if result.deleted == 0, result.isComplete, status == .sharingDenied {
                     outcomes[type] = .failure(WipeRevokedUnverifiable(typeIdentifier: type.identifier))
                 } else {
-                    onProgress(type, count)
-                    outcomes[type] = .success(count)
+                    outcomes[type] = .success(result.deleted)
                 }
             } catch {
                 outcomes[type] = .failure(error)

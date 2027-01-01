@@ -11212,3 +11212,20 @@ blocked the main thread for 0.63 s on a Mac.
 - Each reader, and the export, refuses to run on the main thread (`dispatchPrecondition`), so the
   tests that await them from the main actor fail if `@concurrent` is lost. Another test keeps
   `@ModelActor` out of the code that uses SwiftData.
+
+## WP-190 — A wipe that shows its work and can be stopped
+
+"Disconnect & wipe" looked stuck for over 15 minutes on the owner's phone (2027-01-01) and was
+killed. It wasn't stuck: it deleted each type with one request, and HealthKit takes time with the
+square of the amount. In a simulator: 3 s for 20,000 samples, 40 s for 100,000, 300 s for 300,000.
+
+- **In batches of 2,000 samples** (`HealthKitWriter.deleteAppData`), oldest first: 300,000 in 51 s, no
+  request over 0.35 s. Batches by time didn't do: made longer where there is little, they ended after
+  a gap of years in one request for all the rest (307 s).
+- **The step says what goes:** "Heart rate: 120,000 deleted, up to March 2024". "Stop and keep the
+  rest" ends it after the batch under way, and the other steps still run.
+- **Two switches, both off,** instead of one that was on: data copied from Google, which another
+  import brings back, and workouts recorded with the watch app, which nothing does. Imported samples
+  carry an external ID, recordings none (`AppDataScope`). Recordings ask once more.
+- The screen stays on meanwhile: a locked phone suspends the app and seals Apple Health. Back and
+  Close are gone while it runs, because leaving hid the wipe and didn't end it.

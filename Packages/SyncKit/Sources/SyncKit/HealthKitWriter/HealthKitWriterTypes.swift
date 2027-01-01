@@ -89,6 +89,28 @@ nonisolated public struct AppWrittenSampleRecord: Sendable, Hashable {
     }
 }
 
+/// Which of the app's own samples in Apple Health a wipe deletes (WP-190).
+public nonisolated enum AppDataScope: Sendable, Hashable {
+    /// Copied from Google: each carries an external ID
+    /// (`HKMetadataKeyExternalUUID`, D4), and another import brings it back.
+    case imported
+    /// Recorded with the watch app, which stamps none. Nothing brings it back.
+    case recorded
+    case all
+}
+
+/// How far `HealthKitWriter.deleteAppData` got with one type.
+public nonisolated struct AppDataDeletion: Sendable, Hashable {
+    public var deleted: Int
+    /// False when the task was cancelled before the end.
+    public var isComplete: Bool
+
+    public init(deleted: Int, isComplete: Bool) {
+        self.deleted = deleted
+        self.isComplete = isComplete
+    }
+}
+
 /// Per-type outcome of `HealthKitWriter.deleteAllAppData(types:)`
 /// (architecture.md D4 "disconnect & wipe" / WP-35's delete-by-source flow).
 ///

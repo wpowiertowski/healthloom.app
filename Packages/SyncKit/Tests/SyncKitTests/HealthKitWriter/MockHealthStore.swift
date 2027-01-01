@@ -34,8 +34,10 @@ final class MockHealthStore: HealthStoreProtocol, @unchecked Sendable {
     /// the resulting count.
     private(set) var deleteObjectsCalls: [(objectType: HKObjectType, externalIDs: Set<String>)] = []
 
-    /// Every `deleteAllAppData(ofType:)` call received, in order.
-    private(set) var deleteAllAppDataCalls: [HKObjectType] = []
+    /// The range of every `deleteAppData` call received, in order.
+    private(set) var deleteAppDataRanges: [Range<Date>?] = []
+    /// Runs during each `deleteAppData` call.
+    var onDeleteAppData: (() -> Void)?
 
     /// If set, the next call to the matching method throws this error instead
     /// of performing its normal in-memory operation -- lets tests exercise
@@ -185,17 +187,40 @@ final class MockHealthStore: HealthStoreProtocol, @unchecked Sendable {
     }
 
     @discardableResult
-    func deleteAllAppData(ofType objectType: HKObjectType) async throws(HealthKitWriterError) -> Int {
-        deleteAllAppDataCalls.append(objectType)
+    func deleteAppData(
+        ofType objectType: HKObjectType, scope: AppDataScope, starting: Range<Date>?
+    ) async throws(HealthKitWriterError) -> Int {
+        deleteAppDataRanges.append(starting)
+        onDeleteAppData?()
         if let deleteAllAppDataError {
             self.deleteAllAppDataError = nil
             throw deleteAllAppDataError
         }
         let before = entries.count
         entries.removeAll { entry in
-            entry.sample.sampleType == objectType && entry.isAppWritten
+            entry.sample.sampleType == objectType && Self.isIn(scope, entry)
+                && starting.map { $0.contains(entry.sample.startDate) } ?? true
         }
         return before - entries.count
+    }
+
+    func nextAppData(
+        ofType objectType: HKObjectType, scope: AppDataScope, from: Date, limit: Int
+    ) async throws(HealthKitWriterError) -> Range<Date>? {
+        let starts = entries
+            .filter { $0.sample.sampleType == objectType && Self.isIn(scope, $0) && $0.sample.startDate >= from }
+            .map(\.sample.startDate).sorted().prefix(limit)
+        guard let first = starts.first, let last = starts.last else { return nil }
+        return first..<last.addingTimeInterval(0.001)
+    }
+
+    private static func isIn(_ scope: AppDataScope, _ entry: (sample: HKSample, isAppWritten: Bool)) -> Bool {
+        let isImported = entry.sample.metadata?[HKMetadataKeyExternalUUID] != nil
+        switch scope {
+        case .all: return entry.isAppWritten
+        case .imported: return entry.isAppWritten && isImported
+        case .recorded: return entry.isAppWritten && !isImported
+        }
     }
 
     func sharingStatus(for objectType: HKObjectType) -> HKAuthorizationStatus {

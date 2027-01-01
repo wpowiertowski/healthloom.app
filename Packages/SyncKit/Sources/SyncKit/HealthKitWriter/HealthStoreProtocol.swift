@@ -108,15 +108,23 @@ public protocol HealthStoreProtocol: Sendable {
         ofType sampleType: HKSampleType
     ) async throws(HealthKitWriterError) -> Int
 
-    /// Delete every object of `objectType` this app itself wrote — "delete-
-    /// by-source" (architecture.md D4 / WP-35's disconnect-and-wipe flow).
-    /// The real adapter scopes this to `HKSource.default()` (the running
-    /// app); test doubles use their own bookkeeping of which entries were
-    /// written via `save(_:)` on themselves. Returns the number deleted.
+    /// Delete the objects of `objectType` in `scope` that this app itself
+    /// wrote — "delete-by-source" (architecture.md D4 / WP-35's
+    /// disconnect-and-wipe flow), those that start in `starting` or, with
+    /// nil, all of them. The real adapter scopes this to `HKSource.default()`
+    /// (the running app); test doubles use their own bookkeeping of which
+    /// entries were written via `save(_:)` on themselves. Returns the number
+    /// deleted.
     @discardableResult
-    func deleteAllAppData(
-        ofType objectType: HKObjectType
+    func deleteAppData(
+        ofType objectType: HKObjectType, scope: AppDataScope, starting: Range<Date>?
     ) async throws(HealthKitWriterError) -> Int
+
+    /// The stretch of time in which the next `limit` of what `deleteAppData`
+    /// would delete start, at `from` or later; nil with none left.
+    func nextAppData(
+        ofType objectType: HKObjectType, scope: AppDataScope, from: Date, limit: Int
+    ) async throws(HealthKitWriterError) -> Range<Date>?
 
     /// This app's current share (write) authorization for `objectType` --
     /// `HKHealthStore.authorizationStatus(for:)`, untranslated. Write
@@ -269,14 +277,52 @@ public final class HealthKitStore: HealthStoreProtocol, Sendable {
     }
 
     @discardableResult
-    public func deleteAllAppData(
-        ofType objectType: HKObjectType
+    public func deleteAppData(
+        ofType objectType: HKObjectType, scope: AppDataScope, starting: Range<Date>?
     ) async throws(HealthKitWriterError) -> Int {
-        let predicate = HKQuery.predicateForObjects(from: .default())
+        var predicates = [Self.predicate(for: scope)]
+        if let starting {
+            // By start alone, so that each sample is in exactly one range.
+            predicates.append(HKQuery.predicateForSamples(
+                withStart: starting.lowerBound, end: starting.upperBound, options: .strictStartDate
+            ))
+        }
         do {
-            return try await healthStore.deleteObjects(of: objectType, predicate: predicate)
+            return try await healthStore.deleteObjects(
+                of: objectType, predicate: NSCompoundPredicate(andPredicateWithSubpredicates: predicates)
+            )
         } catch {
             throw HealthKitWriterError(wrapping: error)
+        }
+    }
+
+    public func nextAppData(
+        ofType objectType: HKObjectType, scope: AppDataScope, from: Date, limit: Int
+    ) async throws(HealthKitWriterError) -> Range<Date>? {
+        guard let sampleType = objectType as? HKSampleType else { return nil }
+        let samples = try await querySamples(
+            ofType: sampleType,
+            matching: NSCompoundPredicate(andPredicateWithSubpredicates: [
+                Self.predicate(for: scope),
+                HKQuery.predicateForSamples(withStart: from, end: nil, options: .strictStartDate),
+            ]),
+            limit: limit,
+            sortedBy: NSSortDescriptor(key: HKSampleSortIdentifierStartDate, ascending: true)
+        )
+        guard let first = samples.first, let last = samples.last else { return nil }
+        return first.startDate..<last.startDate.addingTimeInterval(0.001) // the last one included
+    }
+
+    private static func predicate(for scope: AppDataScope) -> NSPredicate {
+        let own = HKQuery.predicateForObjects(from: .default())
+        let imported = HKQuery.predicateForObjects(withMetadataKey: HKMetadataKeyExternalUUID)
+        switch scope {
+        case .all: return own
+        case .imported: return NSCompoundPredicate(andPredicateWithSubpredicates: [own, imported])
+        case .recorded:
+            return NSCompoundPredicate(andPredicateWithSubpredicates: [
+                own, NSCompoundPredicate(notPredicateWithSubpredicate: imported),
+            ])
         }
     }
 
@@ -295,15 +341,17 @@ public final class HealthKitStore: HealthStoreProtocol, Sendable {
     /// async/await.
     private func querySamples(
         ofType sampleType: HKSampleType,
-        matching predicate: NSPredicate
+        matching predicate: NSPredicate,
+        limit: Int = HKObjectQueryNoLimit,
+        sortedBy sort: NSSortDescriptor? = nil
     ) async throws(HealthKitWriterError) -> [HKSample] {
         do {
             return try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<[HKSample], Error>) in
                 let query = HKSampleQuery(
                     sampleType: sampleType,
                     predicate: predicate,
-                    limit: HKObjectQueryNoLimit,
-                    sortDescriptors: nil
+                    limit: limit,
+                    sortDescriptors: sort.map { [$0] }
                 ) { _, samples, error in
                     if let error {
                         continuation.resume(throwing: error)

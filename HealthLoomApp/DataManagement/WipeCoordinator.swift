@@ -44,7 +44,7 @@ final class WipeCoordinator {
             switch self {
             case .revokeGoogle: return "Revoking Google access"
             case .keychain: return "Deleting saved keys"
-            case .healthKit: return "Deleting HealthKit samples"
+            case .healthKit: return "Deleting Apple Health data"
             case .cloudKit: return "Deleting iCloud data"
             case .store: return "Deleting app data"
             case .defaults: return "Resetting settings"
@@ -84,8 +84,10 @@ final class WipeCoordinator {
         /// App-written HealthKit deletion (live or stubbed deleter).
         /// Skipped entirely when the user opts out. Throws when the wipe
         /// set itself can't be derived (unknown mapping) — failing the
-        /// step loudly instead of wiping an unknown subset.
-        let deleteHealthKit: () async throws -> [HKObjectType: Result<Int, Error>]
+        /// step loudly instead of wiping an unknown subset. Calls its
+        /// argument with a line for the step row as it goes, and ends early,
+        /// with what it has done, when its task is cancelled (WP-190).
+        let deleteHealthKit: (@escaping (String) -> Void) async throws -> [HKObjectType: Result<Int, Error>]
         /// iCloud private-DB deletion (round-6 item 1): server records
         /// go BEFORE local watermarks reset (the engine orders it) so a
         /// relaunch cannot repull wiped data. Returns the deleted-record
@@ -105,7 +107,7 @@ final class WipeCoordinator {
             quiesceWriters: @escaping () async -> Void = {},
             revokeGoogle: @escaping () async throws -> RevocationOutcome,
             deleteAllKeys: @escaping () async throws -> Void,
-            deleteHealthKit: @escaping () async throws -> [HKObjectType: Result<Int, Error>],
+            deleteHealthKit: @escaping (@escaping (String) -> Void) async throws -> [HKObjectType: Result<Int, Error>],
             deleteCloudKit: @escaping () async throws -> Int,
             deleteStore: @escaping () throws -> [URL],
             resetDefaults: @escaping () -> Void
@@ -125,6 +127,21 @@ final class WipeCoordinator {
     )
     private(set) var isRunning = false
     private(set) var isFinished = false
+    /// How far the Apple Health step is, while it runs.
+    private(set) var healthKitProgress: String?
+    /// The user ended the Apple Health step (`stopDeletingHealthKit`).
+    private(set) var didStopHealthKit = false
+    private var healthKitTask: Task<[HKObjectType: Result<Int, Error>], Error>?
+
+    /// Ends the Apple Health step after the request under way; the steps
+    /// after it still run, so the wipe ends in a clean state. With years of
+    /// history the step takes minutes, and closing the app was the only way
+    /// out of it (WP-190).
+    func stopDeletingHealthKit() {
+        guard healthKitTask != nil else { return }
+        didStopHealthKit = true
+        healthKitTask?.cancel()
+    }
 
     var failedSteps: [Step] {
         Step.allCases.filter {
@@ -174,7 +191,15 @@ final class WipeCoordinator {
         // 3. HealthKit (optional): app-written samples only.
         if includeHealthKit {
             await perform(.healthKit) {
-                let outcomes = try await self.deps.deleteHealthKit()
+                let task = Task {
+                    try await self.deps.deleteHealthKit { self.healthKitProgress = $0 }
+                }
+                self.healthKitTask = task
+                defer {
+                    self.healthKitTask = nil
+                    self.healthKitProgress = nil
+                }
+                let outcomes = try await task.value
                 let deleted = outcomes.values.compactMap { try? $0.get() }.reduce(0, +)
                 let failedNames = outcomes.compactMap { type, result -> String? in
                     guard (try? result.get()) == nil else { return nil }
@@ -183,10 +208,13 @@ final class WipeCoordinator {
                 if !failedNames.isEmpty {
                     throw WipeError.healthKitPartial(deleted: deleted, failedTypeNames: failedNames)
                 }
-                return "\(deleted) sample(s) deleted"
+                if self.didStopHealthKit {
+                    return "stopped after \(deleted.formatted()) sample(s); the rest stays in Apple Health"
+                }
+                return "\(deleted.formatted()) sample(s) deleted"
             }
         } else {
-            states[.healthKit] = .done(detail: "skipped by user")
+            states[.healthKit] = .done(detail: "kept in Apple Health")
         }
 
         // 4. iCloud (round-6 item 1): server records, then watermarks
@@ -294,7 +322,7 @@ enum WipeError: Error, Equatable {
         case .healthKitPartial(let deleted, let names):
             let listed = names.prefix(3).joined(separator: ", ")
             let more = names.count > 3 ? " and \(names.count - 3) more" : ""
-            return "Deleted \(deleted) sample(s); couldn't verify \(listed)\(more) — re-enable HealthKit access and run again."
+            return "Deleted \(deleted.formatted()) sample(s); couldn't verify \(listed)\(more) — re-enable HealthKit access and run again."
         }
     }
 }

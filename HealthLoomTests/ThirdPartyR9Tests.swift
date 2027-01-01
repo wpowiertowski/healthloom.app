@@ -38,7 +38,7 @@ struct ThirdPartyR9WipeQuiesceTests {
                     return .revoked
                 },
                 deleteAllKeys: {},
-                deleteHealthKit: { [:] },
+                deleteHealthKit: { _ in [:] },
                 deleteCloudKit: { 0 },
                 deleteStore: { [] },
                 resetDefaults: {}

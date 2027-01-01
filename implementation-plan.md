@@ -1535,6 +1535,11 @@ chose its first four points.
 - *WP-189:* the coach's read of the in-app samples leaves the main thread, as it was meant to
   (owner, 2026-12-31).
 
+#### WP-190 · A wipe that shows its work and can be stopped
+The owner's wipe (2027-01-01) said "Working…" for over 15 minutes and had to be killed. It deletes
+Apple Health data in batches, with progress and a stop, and asks for imported data and for watch
+recordings separately, both off.
+
 ### Open questions (decide before the affected WP)
 1. D18: glass capsule kept and made pose-aware, or system `TabView`? (WP-148)
 2. Runtimes: when to install, and when to bump the runner image. (WP-147, WP-155)
