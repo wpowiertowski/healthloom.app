@@ -8,6 +8,7 @@
 
 import CoreModel
 import Foundation
+import SwiftData
 import Testing
 @testable import HealthLoom
 
@@ -75,6 +76,41 @@ struct ExportBuilderTests {
         )
         let json = String(data: try ExportBuilder.encode(document), encoding: .utf8)
         #expect(json == Self.goldenJSON)
+    }
+
+    /// Seconds after `end`: none, one, one day, around a day's edges, several
+    /// at once, more than a year apart.
+    nonisolated private static let sampleEnds: [[Int]] = [
+        [], [0], [0, 60], [0, 86_399, 86_400, 86_401, 172_800], [0, 0, 0], [0, 34_560_000, 34_646_401],
+    ]
+
+    // catches (WP-188): an export that isn't the one document any more now
+    // that it is written in pieces -- a comma or an indent wrong, a day
+    // missing or twice, a row at a day's edge lost, another order.
+    @Test("the written file is the encoded document", arguments: sampleEnds)
+    func writtenInPieces(ends: [Int]) async throws {
+        let container = try CoreModel.makeContainer(inMemory: true)
+        let context = ModelContext(container)
+        let samples = ends.enumerated().map { index, seconds in
+            let sample = Self.sample()
+            sample.externalID = "sample-\(index)"
+            sample.end = Self.end.addingTimeInterval(Double(seconds))
+            sample.payloadJSON = Data("{\"note\":\"two\\nlines, \\\"samples\\\" : [\"}".utf8)
+            sample.linkedWatchWorkoutUUID = index == 1 ? UUID() : nil
+            return sample
+        }
+        let expected = try ExportBuilder.encode(ExportBuilder.build(
+            samples: samples, profile: Self.profile(), turns: Self.turns(), now: Self.now
+        ))
+        // Newest first into the store: the file's order is its own.
+        for sample in samples.reversed() { context.insert(sample) }
+        context.insert(Self.profile())
+        for turn in Self.turns() { context.insert(turn) }
+        try context.save()
+
+        let url = try await ExportWriter.write(from: container, now: Self.now)
+        defer { try? FileManager.default.removeItem(at: url) }
+        #expect(String(data: try Data(contentsOf: url), encoding: .utf8) == String(data: expected, encoding: .utf8))
     }
 
     // Verified by eye on first record: sorted keys, ISO-8601 dates,

@@ -58,8 +58,8 @@ struct StoreProtectionTests {
     func stagedWriteOptionsProtected() {
         // Round-6 item 13: pins the DECISION (see the item-12 note
         // above on why the class itself is unobservable off-device).
-        #expect(ExportBuilder.stagedWriteOptions.contains(.completeFileProtection))
-        #expect(ExportBuilder.stagedWriteOptions.contains(.atomic))
+        #expect(ExportBuilder.stagedProtection == .complete)
+        #expect(ExportBuilder.writingProtection == .completeUnlessOpen)
     }
 
     @Test("staging sweeps stale copies and writes content")
@@ -73,10 +73,26 @@ struct StoreProtectionTests {
         )
         try Data("stale".utf8).write(to: stale, options: .atomic)
         let payload = Data("payload".utf8)
-        let url = try ExportBuilder.stageForSharing(payload)
+        let url = try ExportBuilder.stageForSharing { output in
+            try output(payload.prefix(3))
+            try output(payload.dropFirst(3))
+        }
         defer { try? FileManager.default.removeItem(at: url) }
         #expect(!FileManager.default.fileExists(atPath: stale.path))
         #expect(try Data(contentsOf: url) == payload)
+    }
+
+    // catches (WP-188): half an export, unprotected by any sweep, left
+    // behind when the write fails or Settings is left.
+    @Test("a failed write leaves no file")
+    func failedWriteLeavesNothing() throws {
+        #expect(throws: OpenBoom.self) {
+            _ = try ExportBuilder.stageForSharing { output in
+                try output(Data("half".utf8))
+                throw OpenBoom()
+            }
+        }
+        #expect(try StoreDeleter.deleteExportFiles().isEmpty)
     }
 
     @Test("dismissal sweep empties the staged inventory")
@@ -84,7 +100,7 @@ struct StoreProtectionTests {
         // Round-10 item 15: the staged file must not survive past
         // dismissal — the view sweeps on disappear + re-prepare via
         // `deleteExportFiles`. Stage, sweep, prove the inventory empty.
-        let url = try ExportBuilder.stageForSharing(Data("payload".utf8))
+        let url = try ExportBuilder.stageForSharing { try $0(Data("payload".utf8)) }
         #expect(FileManager.default.fileExists(atPath: url.path))
         _ = try StoreDeleter.deleteExportFiles()
         let remaining = try FileManager.default.contentsOfDirectory(

@@ -61,7 +61,10 @@ struct WipeFlowView: View {
 
             switch phase {
             case .options:
-                optionsView
+                // Scrolls: at the large text sizes what gets deleted was cut
+                // off, and the button pushed out (WP-188).
+                ScrollView { optionsView }
+                    .scrollBounceBehavior(.basedOnSize)
             case .running:
                 stepLedger
             case .done:
@@ -101,7 +104,7 @@ struct WipeFlowView: View {
             .padding(.horizontal, Theme.Inset.screenGutter)
             .padding(.top, 20)
 
-            Text("Only samples HealthLoom itself wrote are removed — nothing from your watch or other apps.")
+            Text("Removes only what HealthLoom saved to Apple Health, including workouts recorded with its Apple Watch app. Data from other apps stays.")
                 .font(Theme.font(Theme.Step.caption, .regular, relativeTo: .caption))
                 .foregroundStyle(Theme.secondary)
                 .frame(maxWidth: .infinity, alignment: .leading)

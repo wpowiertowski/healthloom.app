@@ -11183,3 +11183,16 @@ pages before it, and a stream more than twice as dense would hit the page cap on
 - **`make stress` tests something again.** Since the app asks for Apple Health at its first launch, the
   sheet lay over the tabs and the test failed on any build. It allows access first now. Today appears
   in 1.4 to 1.7 s during a sync, with this change and without it.
+
+## WP-188 — An export that fits in memory, and an honest delete screen
+
+- **The export loaded every in-app sample at once, on the main actor,** then built the whole document
+  in memory. With a year of minute data (520,000 rows, a 249 MB file) that peaked at 2.2 GB on a Mac;
+  a phone ends an app long before that. `ExportWriter` reads a day at a time in the background and
+  writes as it goes: 31 MB, and the same file to the byte.
+- It is not a `@ModelActor`: one called from the main actor runs on the main thread.
+- Leaving Settings stops the export, and a failed one leaves no file behind. While it is written the
+  file is `completeUnlessOpen`, so locking the phone doesn't fail it; then `complete`, as before.
+- **"Delete all data" said "nothing from your watch",** but it deletes the workouts recorded with
+  HealthLoom's own watch app, which can't be imported again. It says so now, and the screen scrolls:
+  at the large text sizes the explanation was cut off.

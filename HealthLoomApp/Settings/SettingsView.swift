@@ -62,6 +62,7 @@ struct SettingsView: View {
     // WP-35: export file state.
     @State private var exportURL: URL?
     @State private var isExporting = false
+    @State private var exportTask: Task<Void, Never>?
     @State private var exportError: String?
 
     @State private var pendingTypes: Set<GoogleDataType> = []
@@ -640,7 +641,10 @@ struct SettingsView: View {
                 }
             }
         }
-        .onDisappear(perform: sweepStagedExport)
+        .onDisappear {
+            exportTask?.cancel()
+            sweepStagedExport()
+        }
     }
 
     private func row(for type: GoogleDataType) -> some View {
@@ -679,33 +683,28 @@ struct SettingsView: View {
         _ = try? StoreDeleter.deleteExportFiles()
     }
 
-    /// WP-35 export: fetches every exportable row, encodes the versioned
-    /// document, and stages a temp file for the `ShareLink` above. Errors
-    /// surface inline (never a silent no-op). Previous staged files are
-    /// swept first (F3): exports must not accumulate health JSON in tmp.
+    /// WP-35 export: writes the versioned document to a temp file for the
+    /// `ShareLink` above (`ExportWriter`, off the main actor: with a long
+    /// history it takes a while). Errors surface inline (never a silent
+    /// no-op). Previous staged files are swept first (F3): exports must not
+    /// accumulate health JSON in tmp.
     private func prepareExport() {
         isExporting = true
         exportError = nil
         sweepStagedExport() // round-10 item 15: re-prepare retires the previous staged file now, not at some later export/wipe
-        Task {
+        let container = appEnvironment.modelContainer
+        exportTask = Task {
             defer { isExporting = false }
             do {
-                let context = ModelContext(appEnvironment.modelContainer)
-                let samples = try context.fetch(FetchDescriptor<LocalSample>())
-                let profile = try context.fetch(FetchDescriptor<KnowledgeProfile>()).first
-                let turns = try context.fetch(FetchDescriptor<ChatTurn>(
-                    sortBy: [SortDescriptor(\.createdAt, order: .forward)]
-                ))
-                let document = ExportBuilder.build(
-                    samples: samples,
-                    profile: profile,
-                    turns: turns,
-                    now: Date()
-                )
-                let data = try ExportBuilder.encode(document)
-                // Round-6 item 13: staged WITH Complete protection
-                // (sweep included — stale unprotected copies go here).
-                exportURL = try ExportBuilder.stageForSharing(data)
+                let url = try await ExportWriter.write(from: container)
+                // Settings was left meanwhile: nobody will share it.
+                guard !Task.isCancelled else {
+                    sweepStagedExport()
+                    return
+                }
+                exportURL = url
+            } catch is CancellationError {
+                return
             } catch {
                 exportError = "Couldn't prepare the export file."
             }
