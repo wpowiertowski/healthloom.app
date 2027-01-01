@@ -89,6 +89,11 @@ final class StubBusyProbe: BackfillBusyProbe, @unchecked Sendable {
 }
 
 enum BackfillTestFixtures {
+    /// Plain 30-day steps for every type, for the tests that count them in
+    /// `.steps`: they are about the walk, not its chunk lengths, which
+    /// BackfillChunkLengthTests pins (WP-186).
+    static let thirtyDayChunks = BackfillConfiguration(denseChunkDuration: 30 * 24 * 3600)
+
     static func date(_ iso8601: String) -> Date {
         guard let date = ISO8601DateFormatter().date(from: iso8601) else {
             preconditionFailure("Fixture date literal is not valid ISO 8601: \(iso8601)")

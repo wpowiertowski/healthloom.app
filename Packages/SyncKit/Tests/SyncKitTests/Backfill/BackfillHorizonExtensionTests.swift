@@ -31,6 +31,7 @@ import Testing
             modelContainer: container,
             clock: clock,
             horizonStore: horizonStore,
+            configuration: BackfillTestFixtures.thirtyDayChunks,
             horizon: .days30
         )
 
@@ -91,6 +92,7 @@ import Testing
             modelContainer: container,
             clock: clock,
             horizonStore: horizonStore,
+            configuration: BackfillTestFixtures.thirtyDayChunks,
             horizon: .days90
         )
 

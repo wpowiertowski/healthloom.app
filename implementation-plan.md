@@ -474,7 +474,7 @@ mark IRN/ECG rows `isClinical` so D8 excludes them from AI by default.
 **Objective:** D5 — chunked, resumable backward walk.
 **Steps:**
 1. `BackfillCoordinator` (actor): per type, walk from `min(lastSyncedAt, now)` backward in
-   30-day chunks to the user-chosen horizon (30 d / 90 d default / 1 y / all);
+   30-day chunks (WP-186: 5 for dense types) to the user-chosen horizon (30 d / 90 d default / 1 y / all);
    checkpoint `SyncState.backfillCursor` after each completed chunk; process types
    round-robin so one huge type doesn't starve others; inter-chunk delay for quota.
 2. Runs at `.utility` priority; suspends when a foreground incremental sync is active
@@ -1527,6 +1527,7 @@ A review of the whole code for speed and reuse (2026-12-31) found no slow algori
 chose its first four points.
 - *WP-184:* Google's timestamps are read a thousand times faster, to the same bit.
 - *WP-185:* indexes for the in-app samples.
+- *WP-186:* the history import takes dense data in five-day steps.
 
 ### Open questions (decide before the affected WP)
 1. D18: glass capsule kept and made pose-aware, or system `TabView`? (WP-148)

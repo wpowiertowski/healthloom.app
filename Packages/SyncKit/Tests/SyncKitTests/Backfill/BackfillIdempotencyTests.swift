@@ -102,6 +102,7 @@ import Testing
             modelContainer: container,
             clock: clock,
             horizonStore: InMemoryBackfillHorizonRecordStore(),
+            configuration: BackfillTestFixtures.thirtyDayChunks,
             horizon: .days30
         )
 

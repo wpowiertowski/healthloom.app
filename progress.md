@@ -11153,3 +11153,16 @@ Measured on a Mac with 520,000 rows (about a year of Active Minutes and Zone Min
   available history": with 520,000 rows it opened in 0.02 s.
 - The indexes take about 70 bytes a row, 37 MB for that year. Chat turns and snapshots (200 at most)
   stay without one.
+
+## WP-186 — Shorter steps in the history import
+
+The import walked every type in 30-day chunks and saved its place after each. For heart rate that is
+about half a million points: closing the app lost the whole chunk, each page copied the IDs of all
+pages before it, and a stream more than twice as dense would hit the page cap on every try.
+
+- **Dense types** (`SyncConfiguration.denseTypes`) go in 5-day chunks. Not in the sync's one-day
+  steps: each round also waits two seconds, which for a year would add 12 minutes.
+- **Where Google has nothing, the chunks double up to 30 days,** because "All available history"
+  walks back to 1970. Data, a failure, a restart or a changed range makes the next one short again. Empty means that
+  Google returned nothing; points that were already written don't count as empty.
+- The tests that count 30-day steps in `.steps` say so now (`thirtyDayChunks`).

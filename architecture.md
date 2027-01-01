@@ -156,7 +156,8 @@ summaries come back to two consecutive spans, and a per-span snapshot wrote them
 
 **D5 — Historical backfill is a separate, chunked flow.**
 First connect offers a backfill range (90 days default; 30 d / 90 d / 1 y / all).
-`BackfillCoordinator` walks backward in ~30-day chunks per type, checkpointing progress in
+`BackfillCoordinator` walks backward in chunks per type -- 30 days, or 5 for the dense streams,
+growing to 30 while Google has nothing (WP-186) -- checkpointing progress in
 `SyncState.backfillCursor`, resumable across app kills, throttled to respect API quotas.
 Regular incremental sync (D3) starts immediately and is independent of backfill progress.
 The two never write one type at once (WP-58): a chunk claims its type on `SyncEngine` for
