@@ -132,7 +132,8 @@ final class WipeCoordinator {
     /// The user asked the Apple Health step to end (`stopDeletingHealthKit`).
     private(set) var isStoppingHealthKit = false
     /// Nothing HealthLoom saved is left there: all of it was chosen, and all
-    /// of it went.
+    /// of it went. One limit: a type this install never asked about counts as
+    /// empty, though an install before it may have written some.
     private(set) var healthKitIsEmpty = false
     private var healthKitTask: Task<HealthKitWipe, Error>?
 
@@ -205,12 +206,7 @@ final class WipeCoordinator {
                 }
                 let wipe = try await task.value
                 if !wipe.failures.isEmpty {
-                    throw WipeError.healthKitPartial(
-                        deleted: wipe.deleted,
-                        failedTypeNames: wipe.failures.keys.map(HealthKitSourceDeleter.displayName(for:)).sorted(),
-                        isLocked: wipe.failures.values.contains { ($0 as? HealthKitWriterError) == .protectedDataUnavailable },
-                        isStopped: !wipe.isComplete
-                    )
+                    throw Self.partialError(for: wipe)
                 }
                 guard wipe.isComplete else {
                     return "stopped after \(wipe.deleted.formatted()) sample(s); the rest stays in Apple Health"
@@ -253,6 +249,17 @@ final class WipeCoordinator {
 
     static let notAsked =
         "The saved sign-in couldn't be changed, so Google may not have been told. Remove HealthLoom from your Google account's connections."
+
+    private static func partialError(for wipe: HealthKitWipe) -> WipeError {
+        var locked: [String] = [], refused: [String] = []
+        for (type, error) in wipe.failures {
+            let name = HealthKitSourceDeleter.displayName(for: type)
+            if (error as? HealthKitWriterError) == .protectedDataUnavailable { locked.append(name) } else { refused.append(name) }
+        }
+        return .healthKitPartial(
+            deleted: wipe.deleted, locked: locked.sorted(), refused: refused.sorted(), isStopped: !wipe.isComplete
+        )
+    }
 
     private func perform(_ step: Step, work: () async throws -> String) async {
         states[step] = .running
@@ -320,18 +327,30 @@ enum WipeQuiesce {
 }
 
 enum WipeError: Error, Equatable {
-    case healthKitPartial(deleted: Int, failedTypeNames: [String], isLocked: Bool = false, isStopped: Bool = false)
+    /// Types whose deletion the phone's lock ended, and types HealthKit
+    /// refused or couldn't answer for.
+    case healthKitPartial(deleted: Int, locked: [String], refused: [String], isStopped: Bool)
 
     var stepDetail: String {
         switch self {
-        case .healthKitPartial(let deleted, let names, let isLocked, let isStopped):
-            let listed = names.prefix(3).joined(separator: ", ")
-            let more = names.count > 3 ? " and \(names.count - 3) more" : ""
-            let stopped = isStopped ? " Stopped before the rest." : ""
-            if isLocked {
-                return "Deleted \(deleted.formatted()) sample(s), then the phone was locked during \(listed)\(more).\(stopped) Keep it unlocked and run again."
+        case .healthKitPartial(let deleted, let locked, let refused, let isStopped):
+            var text = "Deleted \(deleted.formatted()) sample(s)"
+            var advice: [String] = []
+            if !locked.isEmpty {
+                text += "; the phone was locked during \(Self.listed(locked))"
+                advice.append("keep the phone unlocked")
             }
-            return "Deleted \(deleted.formatted()) sample(s); couldn't verify \(listed)\(more).\(stopped) Re-enable HealthKit access and run again."
+            if !refused.isEmpty {
+                text += "; couldn't verify \(Self.listed(refused))"
+                advice.append("re-enable HealthKit access")
+            }
+            if isStopped { text += ". Stopped before the rest" }
+            let first = advice.joined(separator: ", ")
+            return "\(text). \(first.prefix(1).uppercased())\(first.dropFirst()) and run again."
         }
+    }
+
+    private static func listed(_ names: [String]) -> String {
+        names.prefix(3).joined(separator: ", ") + (names.count > 3 ? " and \(names.count - 3) more" : "")
     }
 }

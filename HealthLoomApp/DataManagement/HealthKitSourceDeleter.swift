@@ -91,6 +91,7 @@ struct HealthKitSourceDeleter {
     ) async -> HealthKitWipe {
         var wipe = HealthKitWipe()
         for type in types where canHold(scope, type) {
+            // Also after a stop inside the type before.
             if Task.isCancelled {
                 wipe.isComplete = false
                 break
@@ -120,25 +121,21 @@ struct HealthKitSourceDeleter {
                 onProgress(type, deleted, reached)
             }
             wipe.counts[type] = result.deleted
-            if let failure = result.failure {
-                wipe.failures[type] = failure
-            } else if !result.isComplete {
-                wipe.isComplete = false
-                break
-            } else if result.deleted == 0, status == .sharingDenied {
+            switch result.end {
+            case .finished where result.deleted == 0 && status == .sharingDenied:
                 wipe.failures[type] = WipeRevokedUnverifiable(typeIdentifier: type.identifier)
+            case .finished: break
+            case .stopped: wipe.isComplete = false
+            case .refused(let error): wipe.failures[type] = error
             }
         }
         return wipe
     }
 
-    /// What the watch app saves or has the live workout builder save
-    /// (`WatchHealthRequest.share`, which a test compares).
-    static let recordedTypes: Set<HKObjectType> = [
-        HKObjectType.workoutType(), HKSeriesType.workoutRoute(),
-        HKQuantityType(.heartRate), HKQuantityType(.activeEnergyBurned),
-        HKQuantityType(.distanceWalkingRunning), HKQuantityType(.distanceSwimming),
-    ]
+    /// What the watch app itself saves. The heart rate, energy and distance
+    /// of a workout come from the watch's own sensors and are Apple's
+    /// (WP-168); left out here, they stay whatever source a real watch names.
+    static let recordedTypes: Set<HKObjectType> = [HKObjectType.workoutType(), HKSeriesType.workoutRoute()]
 
     /// Whether `type` can hold samples of `scope`: no import writes a route.
     static func canHold(_ scope: AppDataScope, _ type: HKObjectType) -> Bool {

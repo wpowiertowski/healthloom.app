@@ -98,7 +98,7 @@ struct SettingsView: View {
     /// WP-94 (review F6): what Sync Settings says about turning a type off
     /// (it said deleting came "in a future release"; Disconnect & wipe does it).
     static let syncTypesFootnote =
-        "Turn off a type to stop syncing it. Data already in Apple Health or saved on this iPhone stays; Disconnect & wipe below deletes it."
+        "Turn off a type to stop syncing it. Data already in Apple Health or saved on this iPhone stays; Disconnect & wipe below can delete it."
 
     /// Morning insights' footnote. Apple cloud (PCC) is mentioned only once
     /// it is live -- until then insights are always generated on the iPhone.

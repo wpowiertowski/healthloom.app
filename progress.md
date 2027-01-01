@@ -11232,5 +11232,5 @@ square of the amount. In a simulator: 3 s for 20,000 samples, 40 s for 100,000, 
 - **From the review:** a failure midway reports what was deleted before it, and a locked phone by
   name. Each choice tries only the types that can hold it, so a type turned off in Health can't fail
   a wipe that wouldn't find anything there. A type without write access gets the one request and no
-  query, which might never answer. The heart rate and calories the watch measured are Apple's and
-  stay (WP-168); the screen says so.
+  query, which might never answer. Of the recordings only workouts and routes are tried: what the
+  watch measured is Apple's and stays (WP-168), and the screen says so.

@@ -303,7 +303,7 @@ import Testing
         let result = await HealthKitWriter(store: mock).deleteAppData(
             ofType: Self.stepsType, scope: .all, onProgress: { progress.append(($0, $1)) }
         )
-        #expect(result == AppDataDeletion(deleted: 2 * batch + 2, isComplete: true))
+        #expect(result == AppDataDeletion(deleted: 2 * batch + 2, end: .finished))
         #expect(mock.entries.isEmpty)
         #expect(progress.count == 2 || progress.count == 3)
         // At most a batch each, and the rest of the last start.
@@ -343,7 +343,7 @@ import Testing
         let result = await Task {
             await HealthKitWriter(store: mock).deleteAppData(ofType: Self.stepsType, scope: .all)
         }.value
-        #expect(result == AppDataDeletion(deleted: batch, isComplete: false))
+        #expect(result == AppDataDeletion(deleted: batch, end: .stopped))
         #expect(mock.entries.count == 5)
         #expect(mock.deleteAppDataRanges.count == 1)
     }
@@ -361,7 +361,7 @@ import Testing
             if mock.deleteAppDataRanges.count == 2 { mock.deleteAllAppDataError = .protectedDataUnavailable }
         }
         let result = await HealthKitWriter(store: mock).deleteAppData(ofType: Self.stepsType, scope: .all)
-        #expect(result == AppDataDeletion(deleted: batch, isComplete: true, failure: .protectedDataUnavailable))
+        #expect(result == AppDataDeletion(deleted: batch, end: .refused(.protectedDataUnavailable)))
     }
 
     // catches: the query of a type without write access, which may never
@@ -372,7 +372,7 @@ import Testing
         mock.sharingStatuses[Self.stepsType.identifier] = status
         mock.seed(Self.stepsSample(externalID: "s"), isAppWritten: true)
         let result = await HealthKitWriter(store: mock).deleteAppData(ofType: Self.stepsType, scope: .all)
-        #expect(result == AppDataDeletion(deleted: 1, isComplete: true))
+        #expect(result == AppDataDeletion(deleted: 1, end: .finished))
         #expect(mock.deleteAppDataRanges == [nil])
     }
 

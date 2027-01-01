@@ -108,7 +108,7 @@ struct HomeView: View {
         // from Data would stay on top after switching to Activities.
         .id(selection)
         // Set on the stack so pushed destinations inherit it too.
-        .environment(\.tabBarClearance, tabBarHeight)
+        .environment(\.tabBarClearance, appEnvironment.isWiping ? 0 : tabBarHeight)
         .overlay(alignment: .bottom) {
             if !appEnvironment.isWiping {
                 HomeTabBar(tabs: HomeTab.shown(isAIOn: isAIOn), selection: $selection)

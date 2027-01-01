@@ -6,7 +6,8 @@
 // not asserted here (HealthKit authorization on a simulator is
 // undetermined, so the HK row may legitimately fail; unit tests pin
 // per-step semantics) — what is deterministic is flow
-// completion. The wipe runs against the seeded in-memory container, so
+// completion. For simulators only: on a phone it would delete the imported
+// samples. The wipe runs against the seeded in-memory container, so
 // no store files exist and nothing real is at risk.
 
 import XCTest

@@ -126,7 +126,7 @@ struct WipeFlowView: View {
             )
             healthToggle(
                 "Workouts recorded on Apple Watch", isOn: $deletesRecordings, identifier: "wipe.includeRecordings",
-                note: "Saved by HealthLoom's watch app, with their routes. Nothing can bring them back. The heart rate and calories the watch measured stay."
+                note: "Saved by HealthLoom's watch app, with their routes. Nothing can bring them back. What the watch measured, such as heart rate and calories, stays."
             )
             Text("Data from other apps always stays.")
                 .font(Theme.font(Theme.Step.caption, .regular, relativeTo: .caption))
@@ -276,7 +276,6 @@ struct WipeFlowView: View {
                 try await authManager.revokeRefreshToken()
             },
             deleteAllKeys: { try await SavedKeys.deleteAll(in: keys) },
-            // N3: no copy loop — the deleter dict returns directly.
             deleteHealthKit: { scope, showProgress in
                 let types = try HealthKitSourceDeleter.wipeableTypes().map { $0 as HKObjectType }
                 // Round-4-sync item 9: server-side delete-by-source —

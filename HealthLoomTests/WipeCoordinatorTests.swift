@@ -113,6 +113,8 @@ private final class RecordingWipeStore: HealthStoreProtocol, @unchecked Sendable
     /// One per type, however many requests it took.
     private(set) var deletedTypes: [HKObjectType] = []
     private(set) var scopes: Set<AppDataScope> = []
+    /// Runs during each delete request.
+    var onDelete: (() -> Void)?
     var deleteError: [String: HealthKitWriterError] = [:]
     var cannedCounts: [String: Int] = [:]
 
@@ -137,6 +139,7 @@ private final class RecordingWipeStore: HealthStoreProtocol, @unchecked Sendable
             deletedTypes.append(objectType)
             scopes.insert(scope)
         }
+        onDelete?()
         if let error = deleteError[objectType.identifier] { throw error }
         return cannedCounts[objectType.identifier] ?? 0
     }
@@ -230,19 +233,46 @@ struct HealthKitSourceDeleterLiveTests {
     @Test("each scope tries only the types that can hold it")
     func typesFollowTheScope() async throws {
         let steps = try StubSource.stepsType()
+        let heartRate = HKQuantityType(.heartRate) // the watch measures it; Apple saves it
         let route = HKSeriesType.workoutRoute(), workout = HKObjectType.workoutType()
         func deleted(_ scope: AppDataScope) async -> (types: Set<HKObjectType>, failed: Int) {
             let store = RecordingWipeStore()
             let wipe = await HealthKitSourceDeleter.deleteAppWrittenLive(
-                types: [steps, route, workout], writer: HealthKitWriter(store: store), scope: scope,
-                authorizationStatus: { $0 == (scope == .recorded ? steps : route) ? .sharingDenied : .sharingAuthorized }
+                types: [steps, heartRate, route, workout], writer: HealthKitWriter(store: store), scope: scope,
+                authorizationStatus: { scope == .recorded && ($0 == steps || $0 == heartRate) || scope != .recorded && $0 == route ? .sharingDenied : .sharingAuthorized }
             )
             return (Set(store.deletedTypes), wipe.failures.count)
         }
-        #expect(await deleted(.imported) == ([steps, workout], 0))
+        #expect(await deleted(.imported) == ([steps, heartRate, workout], 0))
         #expect(await deleted(.recorded) == ([route, workout], 0))
-        #expect(await deleted(.all) == ([steps, route, workout], 1))
-        #expect(HealthKitSourceDeleter.recordedTypes == Set(WatchHealthRequest.share.map { $0 as HKObjectType }))
+        #expect(await deleted(.all) == ([steps, heartRate, route, workout], 1))
+    }
+
+    // catches (WP-190): a stopped wipe reported as finished -- and with it
+    // "everything is deleted" -- or going on with the next type.
+    @Test("a stop keeps the count, begins no other type and isn't complete")
+    func stopEndsTheWalkOverTypes() async throws {
+        let steps = try StubSource.stepsType()
+        let workout = HKObjectType.workoutType()
+        func stopped(failing: HealthKitWriterError?) async -> (wipe: HealthKitWipe, types: [HKObjectType]) {
+            let store = RecordingWipeStore()
+            store.cannedCounts = [steps.identifier: 7, workout.identifier: 7]
+            store.onDelete = { withUnsafeCurrentTask { $0?.cancel() } }
+            if let failing { store.deleteError = [steps.identifier: failing] }
+            let wipe = await Task {
+                await HealthKitSourceDeleter.deleteAppWrittenLive(
+                    types: [steps, workout], writer: HealthKitWriter(store: store), scope: .all,
+                    authorizationStatus: { _ in .sharingAuthorized }
+                )
+            }.value
+            return (wipe, store.deletedTypes)
+        }
+        let plain = await stopped(failing: nil)
+        #expect(plain.wipe.counts == [steps: 7] && plain.wipe.failures.isEmpty && !plain.wipe.isComplete)
+        #expect(plain.types == [steps])
+        let failed = await stopped(failing: .notAuthorized)
+        #expect(Array(failed.wipe.failures.keys) == [steps] && !failed.wipe.isComplete)
+        #expect(failed.types == [steps])
     }
 
     // catches: "Health data: 1,000 deleted" -- the line is there to say what.
@@ -610,13 +640,21 @@ struct WipeCoordinatorTests {
 
         let locked = await run(HealthKitWipe(counts: [heartRate: 900], failures: [heartRate: HealthKitWriterError.protectedDataUnavailable]))
         #expect(locked.state == .failed(
-            "Deleted 900 sample(s), then the phone was locked during heart rate. Keep it unlocked and run again."
+            "Deleted 900 sample(s); the phone was locked during heart rate. Keep the phone unlocked and run again."
         ) && !locked.isEmpty)
         let refused = await run(HealthKitWipe(
             counts: [heartRate: 5], failures: [heartRate: HealthKitWriterError.notAuthorized], isComplete: false
         ))
         #expect(refused.state == .failed(
             "Deleted 5 sample(s); couldn't verify heart rate. Stopped before the rest. Re-enable HealthKit access and run again."
+        ))
+        let steps = try #require(HKObjectType.quantityType(forIdentifier: .stepCount))
+        let both = await run(HealthKitWipe(failures: [
+            heartRate: HealthKitWriterError.protectedDataUnavailable, steps: HealthKitWriterError.notAuthorized,
+        ]))
+        #expect(both.state == .failed(
+            "Deleted 0 sample(s); the phone was locked during heart rate; couldn't verify steps. "
+                + "Keep the phone unlocked, re-enable HealthKit access and run again."
         ))
     }
 

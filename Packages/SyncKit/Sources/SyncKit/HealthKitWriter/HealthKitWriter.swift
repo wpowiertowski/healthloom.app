@@ -365,10 +365,12 @@ public final class HealthKitWriter: Sendable {
         var counts: [String: Int] = [:]
         for type in types {
             let result = await deleteAppData(ofType: type, scope: .all)
-            if let failure = result.failure { throw failure }
+            switch result.end {
+            case .finished: counts[type.identifier] = result.deleted
             // A caller that marks itself done must not take a part for all.
-            guard result.isComplete else { throw .underlying("deletion stopped") }
-            counts[type.identifier] = result.deleted
+            case .stopped: throw .underlying("deletion stopped")
+            case .refused(let error): throw error
+            }
         }
         return AppDataWipeReport(deletedCounts: counts)
     }
@@ -403,13 +405,13 @@ public final class HealthKitWriter: Sendable {
                     onProgress(deleted, batch.upperBound)
                 }
             }
-            if Task.isCancelled { return AppDataDeletion(deleted: deleted, isComplete: false) }
+            if Task.isCancelled { return AppDataDeletion(deleted: deleted, end: .stopped) }
             // Once without a range: a type HealthKit refuses throws here even
             // when there was no walk, or nothing on it.
             deleted += try await store.deleteAppData(ofType: type, scope: scope, starting: nil)
-            return AppDataDeletion(deleted: deleted, isComplete: true)
+            return AppDataDeletion(deleted: deleted, end: .finished)
         } catch {
-            return AppDataDeletion(deleted: deleted, isComplete: true, failure: error)
+            return AppDataDeletion(deleted: deleted, end: .refused(error))
         }
     }
 
