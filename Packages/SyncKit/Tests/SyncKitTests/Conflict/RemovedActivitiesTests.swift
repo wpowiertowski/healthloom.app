@@ -94,9 +94,10 @@ import Testing
         let file = FileManager.default.temporaryDirectory.appending(path: "removed-\(UUID().uuidString).json")
         defer { try? FileManager.default.removeItem(at: file) }
         let stored = StoredRemovedActivities(fileURL: file)
+        let recording = Self.recording
         await confirmation(expectedCount: 1...) { announced in
             let token = NotificationCenter.default.addObserver(forName: StoredRemovedActivities.didChange, object: nil, queue: nil) { _ in
-                if stored.removedActivities().all == [Self.recording] { announced() }
+                if stored.removedActivities().all == [recording] { announced() }
             }
             stored.add(Self.recording)
             NotificationCenter.default.removeObserver(token)

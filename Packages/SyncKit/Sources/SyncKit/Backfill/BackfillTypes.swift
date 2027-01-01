@@ -78,10 +78,10 @@ public nonisolated struct BackfillConfiguration: Sendable, Equatable {
     /// for the dense streams (`denseChunkDuration`).
     public var chunkDuration: TimeInterval
     /// WP-186: the chunk of the dense streams (`SyncConfiguration.denseTypes`).
-    /// Thirty days of heart rate is up to a million points: an interrupted
-    /// chunk started over from nothing, every page copied the IDs of all
-    /// before it, and a stream twice as dense would run into the walk's page
-    /// cap every time. Not one day, as in the sync: each round also waits
+    /// Thirty days of heart rate is about half a million points: an
+    /// interrupted chunk started over from nothing, every page copied the
+    /// IDs of all before it, and a stream more than twice as dense would run
+    /// into the walk's page cap every time. Not one day, as in the sync: each round also waits
     /// `interChunkDelay`, and a year of days would wait for 12 minutes.
     public var denseChunkDuration: TimeInterval
     /// Delay between chunks/rounds, real production quota throttling --

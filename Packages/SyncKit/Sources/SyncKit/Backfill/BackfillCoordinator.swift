@@ -68,8 +68,9 @@ import SwiftData
 /// already reserved, `SyncState.backfillCursor`): a non-`nil` cursor is the
 /// earliest point this type's backward walk has reached *so far* -- the
 /// next chunk to pull is `[max(horizonDate, cursor - chunk), cursor)`, where
-/// `chunk` is `BackfillConfiguration.chunkDuration(for:afterEmptyChunks:)`. `nil` means either "never started" or "fully caught up to
-/// whatever horizon was last completed" (honoring `SyncState.backfillCursor`'s
+/// `chunk` is `BackfillConfiguration.chunkDuration(for:afterEmptyChunks:)`.
+/// `nil` means either "never started" or "fully caught up to whatever
+/// horizon was last completed" (honoring `SyncState.backfillCursor`'s
 /// own doc comment literally); telling those two `nil` cases apart, and
 /// resuming an "extend" (a deeper horizon chosen after a shallower one
 /// completed) from the *old* horizon's boundary rather than from scratch,
@@ -538,6 +539,9 @@ public actor BackfillCoordinator {
                 }
             }
             horizonStore.setCompletedHorizon(horizon, for: type)
+            // A deeper horizon goes on from this one's boundary, not from
+            // the empty stretch the walk may have reached beyond it.
+            emptyChunks[type] = nil
             return .alreadyDone
         }
 

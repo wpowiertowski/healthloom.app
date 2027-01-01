@@ -1,7 +1,7 @@
 // BackfillChunkLengthTests.swift
 //
 // WP-186: a dense stream is walked in short chunks, so that an interrupted
-// import loses little and no chunk outgrows the page cap.
+// import loses little, and one that outgrew the page cap is retried short.
 
 #if canImport(HealthKit)
 import CoreModel
@@ -107,6 +107,19 @@ import Testing
         // The failed chunk was the long one, and the retry begins where it did.
         #expect(mock.calls[3].since == Self.now.addingTimeInterval(-65 * Self.day))
         #expect(mock.calls[4].until == mock.calls[3].until)
+    }
+
+    // catches: the long chunks of an empty stretch used in the middle of the
+    // data, after the range was narrowed (which ends the walk) and widened.
+    @Test func aWiderRangeAfterANarrowOneBeginsShort() async throws {
+        let mock = MockGoogleReconcileClient()
+        let coordinator = Self.coordinator(client: mock, container: try CoreModel.makeContainer(inMemory: true))
+        #expect(try await Self.lengths(of: coordinator, count: 5) == [5, 10, 20, 30, 30])
+        await coordinator.setHorizon(.days90)
+        #expect(await coordinator.runNextChunk(for: .steps) == .alreadyDone)
+        await coordinator.setHorizon(.year1)
+        mock.setPage(type: .steps, pageToken: nil, page: Self.page(daysAgo: 91...120))
+        #expect(try await Self.lengths(of: coordinator, count: 2) == [5, 5])
     }
 
     // catches: a restarted history beginning with the long chunks of the

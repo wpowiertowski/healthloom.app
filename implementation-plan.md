@@ -474,7 +474,7 @@ mark IRN/ECG rows `isClinical` so D8 excludes them from AI by default.
 **Objective:** D5 — chunked, resumable backward walk.
 **Steps:**
 1. `BackfillCoordinator` (actor): per type, walk from `min(lastSyncedAt, now)` backward in
-   30-day chunks to the user-chosen horizon (30 d / 90 d default / 1 y / all);
+   30-day chunks (WP-186: 5 for dense types) to the user-chosen horizon (30 d / 90 d default / 1 y / all);
    checkpoint `SyncState.backfillCursor` after each completed chunk; process types
    round-robin so one huge type doesn't starve others; inter-chunk delay for quota.
 2. Runs at `.utility` priority; suspends when a foreground incremental sync is active
