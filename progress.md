@@ -11166,3 +11166,20 @@ pages before it, and a stream more than twice as dense would hit the page cap on
   walks back to 1970. Data, a failure, a restart or a changed range makes the next one short again. Empty means that
   Google returned nothing; points that were already written don't count as empty.
 - The tests that count 30-day steps in `.steps` say so now (`thirtyDayChunks`).
+
+## WP-187 — Today and the Data tab refresh with less work
+
+- **Today read its rows one after another,** behind the slowest query (30 nights of HRV), and read
+  last night's sleep twice. Everything runs side by side now, and the sleep row and the readiness
+  score share one read (`LastNightSleep.fetch`), as they already did for HRV. With Apple Health in a
+  simulator (three types allowed, 20,000 heart-rate samples) the values were the same, in 5 ms
+  instead of 12. Not measured on a phone.
+- **The Data tab read all its rows again after every save of a sync or import,** and each save
+  cancelled the read before it: with saves closer together than a read takes, nothing was shown until
+  they stopped. `PacedRefresh` runs one read at a time, at most one every ten seconds, and a save
+  never cancels it. It doesn't wait when Sync Now starts or ends, or when the tab opens. A read the
+  phone's lock refused is tried again. (The first version only spaced the waits; its review found
+  that a save still cancelled the read.)
+- **`make stress` tests something again.** Since the app asks for Apple Health at its first launch, the
+  sheet lay over the tabs and the test failed on any build. It allows access first now. Today appears
+  in 1.4 to 1.7 s during a sync, with this change and without it.

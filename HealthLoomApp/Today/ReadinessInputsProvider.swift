@@ -101,20 +101,23 @@ final class ReadinessInputsProvider {
         )
     }
 
-    /// Fetches last night's HRV itself -- for callers without Today's
-    /// shared snapshot (the morning insight).
+    /// Fetches last night's HRV and sleep itself -- for callers without
+    /// Today's shared ones (the morning insight).
     func aggregates(now: Date = Date()) async -> ReadinessAggregates {
         guard HKHealthStore.isHealthDataAvailable() else { return ReadinessAggregates() }
-        let nightly = await NightlyHRV.fetchSnapshot(
+        async let nightly = NightlyHRV.fetchSnapshot(
             from: healthStore, preference: SleepSourcePreference.current(), timeZone: calendar.timeZone, now: now
         )
-        return await aggregates(now: now, nightlyHRV: nightly)
+        async let slept = LastNightSleep.fetch(from: healthStore, calendar: calendar, now: now)
+        return await aggregates(now: now, nightlyHRV: nightly, lastNight: slept)
     }
 
     /// WP-65: last night's average HRV (the Today tile's number) against
     /// the mean of the 30 nights before it -- from the same device since
     /// WP-74 (`NightlyHRV.Snapshot`).
-    func aggregates(now: Date = Date(), nightlyHRV nightly: NightlyHRV.Snapshot?) async -> ReadinessAggregates {
+    func aggregates(
+        now: Date = Date(), nightlyHRV nightly: NightlyHRV.Snapshot?, lastNight slept: LastNightSleep.Summary?
+    ) async -> ReadinessAggregates {
         guard HKHealthStore.isHealthDataAvailable() else { return ReadinessAggregates() }
         let thirtyDaysAgo = calendar.date(byAdding: .day, value: -30, to: now) ?? now
         async let rhrLatest = latestQuantity(.restingHeartRate, unit: HKUnit.count().unitDivided(by: .minute()), now: now)
@@ -122,9 +125,7 @@ final class ReadinessInputsProvider {
             .restingHeartRate, unit: HKUnit.count().unitDivided(by: .minute()),
             from: thirtyDaysAgo, to: now
         )
-        async let sleep = lastNightSleep(now: now)
         async let strain = yesterdayWorkoutKcal(now: now)
-        let slept = await sleep
         return ReadinessAggregates(
             hrvLatestMs: nightly?.average.milliseconds,
             hrvBaselineMs: nightly?.baseline,
@@ -179,27 +180,6 @@ final class ReadinessInputsProvider {
                     return
                 }
                 continuation.resume(returning: average.doubleValue(for: unit))
-            }
-            healthStore.execute(query)
-        }
-    }
-
-    private func lastNightSleep(now: Date) async -> LastNightSleep.Summary? {
-        guard let type = HKObjectType.categoryType(forIdentifier: .sleepAnalysis),
-              let window = LastNightSleep.window(now: now, calendar: calendar)
-        else { return nil }
-        let predicate = HKQuery.predicateForSamples(withStart: window.start, end: window.end, options: [])
-        let preference = SleepSourcePreference.current()
-        return await withCheckedContinuation { continuation in
-            let query = HKSampleQuery(
-                sampleType: type,
-                predicate: predicate,
-                limit: HKObjectQueryNoLimit,
-                sortDescriptors: nil
-            ) { _, samples, _ in
-                continuation.resume(returning: LastNightSleep.summary(
-                    of: SleepStageSample.from(samples), in: window, preference: preference
-                ))
             }
             healthStore.execute(query)
         }

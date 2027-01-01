@@ -1528,6 +1528,8 @@ chose its first four points.
 - *WP-184:* Google's timestamps are read a thousand times faster, to the same bit.
 - *WP-185:* indexes for the in-app samples.
 - *WP-186:* the history import takes dense data in five-day steps.
+- *WP-187:* Today reads its figures side by side; the Data tab refreshes at most every ten
+  seconds while a sync lands data.
 
 ### Open questions (decide before the affected WP)
 1. D18: glass capsule kept and made pose-aware, or system `TabView`? (WP-148)

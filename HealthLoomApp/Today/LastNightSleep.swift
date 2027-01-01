@@ -35,7 +35,7 @@ nonisolated struct SleepStageSample: Equatable, Sendable {
 }
 
 nonisolated enum LastNightSleep {
-    struct Summary: Equatable {
+    struct Summary: Equatable, Sendable {
         /// Asleep seconds inside the window, overlaps counted once.
         var asleep: Double
         /// Asleep ÷ the span from the first to the last sample (in-bed and
@@ -58,6 +58,29 @@ nonisolated enum LastNightSleep {
         let end = min(now, noon)
         guard end > start else { return nil }
         return DateInterval(start: start, end: end)
+    }
+
+    /// Last night from Apple Health; nil without data or HealthKit. Today
+    /// reads it once for the sleep row and the readiness score (WP-187: each
+    /// fetched it), the morning insight for its score.
+    static func fetch(from healthStore: HKHealthStore, calendar: Calendar, now: Date) async -> Summary? {
+        guard HKHealthStore.isHealthDataAvailable(),
+              let type = HKObjectType.categoryType(forIdentifier: .sleepAnalysis),
+              let window = window(now: now, calendar: calendar)
+        else { return nil }
+        let predicate = HKQuery.predicateForSamples(withStart: window.start, end: window.end, options: [])
+        let preference = SleepSourcePreference.current()
+        return await withCheckedContinuation { continuation in
+            let query = HKSampleQuery(
+                sampleType: type,
+                predicate: predicate,
+                limit: HKObjectQueryNoLimit,
+                sortDescriptors: nil
+            ) { _, samples, _ in
+                continuation.resume(returning: summary(of: SleepStageSample.from(samples), in: window, preference: preference))
+            }
+            healthStore.execute(query)
+        }
     }
 
     /// The night inside `window`, or nil with no asleep time there. Samples
