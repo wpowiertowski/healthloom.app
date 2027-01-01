@@ -100,25 +100,58 @@ struct StoreProtectionTests {
         #expect(try StoreDeleter.deleteExportFiles(in: folder).isEmpty)
     }
 
-    // catches (WP-188): an export going on after Settings is left, or its
-    // file staying -- also when it is cancelled with nothing left to read.
-    @Test("a cancelled export stops and leaves no file", arguments: [0, 400])
-    func cancelledExportLeavesNothing(days: Int) async throws {
-        let folder = try exportFolder()
-        defer { try? FileManager.default.removeItem(at: folder) }
+    // catches (WP-188): an export reading on through years of history after
+    // Settings is left.
+    @Test("a cancelled export stops at the next day")
+    func cancelledExportStops() async throws {
         let container = try CoreModel.makeContainer(inMemory: true)
         let context = ModelContext(container)
-        for day in 0..<days {
+        for day in 0..<5 {
             let end = Date(timeIntervalSince1970: 1_700_000_000 + Double(day) * 86_400)
             context.insert(LocalSample(
                 externalID: "\(day)", dataType: "active-minutes", payloadJSON: Data("{}".utf8), start: end, end: end, source: "Fitbit Air"
             ))
         }
         try context.save()
-        let export = Task { try await ExportWriter.write(from: container, in: folder) }
-        export.cancel()
+        var days = 0
+        let export = Task {
+            try ExportWriter.eachDay(in: container) { _ in
+                days += 1
+                withUnsafeCurrentTask { $0?.cancel() }
+            }
+        }
+        await #expect(throws: CancellationError.self) { try await export.value }
+        #expect(days == 1)
+    }
+
+    // catches (WP-188): the file of an export cancelled when everything was
+    // already written.
+    @Test("an export cancelled at the end leaves no file")
+    func cancelledAtTheEndLeavesNothing() async throws {
+        let folder = try exportFolder()
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let export = Task {
+            try ExportBuilder.stageForSharing(in: folder) { output in
+                try output(Data("all".utf8))
+                withUnsafeCurrentTask { $0?.cancel() }
+            }
+        }
         await #expect(throws: CancellationError.self) { try await export.value }
         #expect(try StoreDeleter.deleteExportFiles(in: folder).isEmpty)
+    }
+
+    // catches (WP-188): an export left behind by a closed Settings sweeping
+    // away the one prepared since.
+    @Test("a cancelled export leaves the next one's file alone")
+    func cancelledExportDoesNotSweep() async throws {
+        let folder = try exportFolder()
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let next = try ExportBuilder.stageForSharing(in: folder) { try $0(Data("next".utf8)) }
+        let container = try CoreModel.makeContainer(inMemory: true)
+        let left = Task { try await ExportWriter.write(from: container, in: folder) }
+        left.cancel()
+        await #expect(throws: CancellationError.self) { try await left.value }
+        #expect(FileManager.default.fileExists(atPath: next.path))
     }
 
     @Test("dismissal sweep empties the staged inventory")

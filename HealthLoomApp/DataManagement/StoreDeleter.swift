@@ -145,7 +145,11 @@ enum StoreDeleter {
             $0.lastPathComponent.hasPrefix("healthloom-export-") && $0.pathExtension == "json"
         }
         for url in staged {
-            try FileManager.default.removeItem(at: url)
+            do {
+                try FileManager.default.removeItem(at: url)
+            } catch CocoaError.fileNoSuchFile {
+                // A stopped export has just removed its own.
+            }
         }
         return staged
     }

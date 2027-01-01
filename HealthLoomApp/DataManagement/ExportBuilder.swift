@@ -138,9 +138,11 @@ nonisolated enum ExportBuilder {
     /// when that throws, or the task is cancelled by the end, nothing of it
     /// stays. `directory` nil is the sandbox's tmp, which the sweeps cover.
     static func stageForSharing(in directory: URL? = nil, _ write: ((Data) throws -> Void) throws -> Void) throws -> URL {
+        // Before the sweep: an export left behind by a closed Settings must
+        // not delete the next one's file.
+        try Task.checkCancellation()
         try StoreDeleter.deleteExportFiles(in: directory)
-        // Its own name: an export left behind by a closed Settings deletes
-        // its file, never the next one's.
+        // Its own name, so that it removes its own file too.
         let url = (directory ?? FileManager.default.temporaryDirectory).appending(
             path: "healthloom-export-\(UUID().uuidString).json",
             directoryHint: .notDirectory
@@ -189,7 +191,8 @@ nonisolated enum ExportWriter {
     /// Not one snapshot: a sample whose end a running sync moves meanwhile
     /// can be missed or come twice, and one an import adds behind the day
     /// being read is left out.
-    private static func eachDay(in container: ModelContainer, _ body: ([ExportBuilder.SampleRecord]) throws -> Void) throws {
+    /// Internal for the cancellation test.
+    static func eachDay(in container: ModelContainer, _ body: ([ExportBuilder.SampleRecord]) throws -> Void) throws {
         var from = Date.distantPast
         while let start = try firstEnd(from: from, in: container) {
             try Task.checkCancellation()
